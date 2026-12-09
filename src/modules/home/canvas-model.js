@@ -39,30 +39,21 @@
     return !!(stage && 'x' in stage && 'y' in stage && 'w' in stage && 'h' in stage);
   }
 
-  /**
-   * 一键整理：按数组顺序横排一行，直接写回 stages。
-   * 返回是否发生了改变（用于判断要不要落盘）。
-   */
-  function arrange(stages, opts) {
-    if (!Array.isArray(stages) || !stages.length) return false;
-    opts = opts || {};
-    var gap = opts.gap === undefined ? GAP : Number(opts.gap);
-    var changed = false;
-    var x = ORIGIN_X;
-    stages.forEach(function (s) {
-      if (!s || typeof s !== 'object') return;
-      var w = clamp(s.w === undefined ? DEFAULT_W : s.w, MIN_W, MAX_W);
-      var h = clamp(s.h === undefined ? DEFAULT_H : s.h, MIN_H, MAX_H);
-      if (s.x !== x || s.y !== ORIGIN_Y || s.w !== w || s.h !== h) {
-        s.x = x;
-        s.y = ORIGIN_Y;
-        s.w = w;
-        s.h = h;
-        changed = true;
-      }
-      x += w + gap;
-    });
-    return changed;
+  // 背景点阵与拖动吸附共用同一步长；相位锚定在 (ORIGIN_X, ORIGIN_Y)，
+  // 即默认落点 48 本身就是网格点，首次拖动不会被吸到最近格点而跳 4px。
+  var GRID = 22;
+
+  /** 吸附到网格：返回 ORIGIN 相位对齐的网格值（左右上下共用同一个相位）。 */
+  function snapToGrid(v) {
+    var n = Number(v);
+    if (!isFinite(n)) n = ORIGIN_X;
+    return ORIGIN_X + Math.round((n - ORIGIN_X) / GRID) * GRID;
+  }
+
+  /** 吸附几何：x/y 吸到网格后再走统一的边界与尺寸约束。 */
+  function snapGeom(g) {
+    g = g || {};
+    return clampGeom({ x: snapToGrid(g.x), y: snapToGrid(g.y), w: g.w, h: g.h });
   }
 
   function center(r) {
@@ -168,9 +159,11 @@
     MAX_W: MAX_W,
     MIN_H: MIN_H,
     MAX_H: MAX_H,
+    GRID: GRID,
     clamp: clamp,
     complete: complete,
-    arrange: arrange,
+    snapToGrid: snapToGrid,
+    snapGeom: snapGeom,
     pickSides: pickSides,
     linkPath: linkPath,
     rectsOverlap: rectsOverlap,

@@ -4,7 +4,7 @@
  * 画布交互冒烟（需 Electron，无界面）
  * ---------------------------------------------------------------
  * 在真实渲染进程里派发鼠标/键盘事件，验证：
- *   旧数据横排一行 → 拖节点落盘 → 端口拉线 → 删线 → 一键整理 → 缩放不落盘
+ *   旧数据横排一行 → 拖节点落盘 → 端口拉线 → 删线 → 滚轮缩放 → 拖动吸附 → 缩放不落盘
  * 全程使用临时数据目录，不触碰真实 %APPDATA%\Workbench。
  *
  * 运行：npx electron scripts/canvas-smoke.js
@@ -347,21 +347,6 @@ app.whenReady().then(async () => {
   }, 5000);
   check('拖动节点后坐标落盘', !!moved, moved ? 'x=' + moved.x + ' y=' + moved.y : '未变化');
 
-  // ---- 一键整理 ----
-  await run(`(function(){
-    var btn = document.querySelector('button[data-act="arrange"]');
-    btn.click();
-  })()`);
-  const arranged = await waitFor(async () => {
-    const stages = disk().projects[0].stages;
-    const ys = new Set(stages.map((s) => s.y));
-    const sorted = stages.slice().sort((a, b) => a.x - b.x);
-    let ok = ys.size === 1 && ys.has(48);
-    for (let i = 1; i < sorted.length; i++) if (sorted[i].x < sorted[i - 1].x + sorted[i - 1].w) ok = false;
-    return ok ? stages.map((s) => [s.x, s.y]) : null;
-  }, 4000);
-  check('一键整理后回到横排一行并落盘', !!arranged, arranged ? JSON.stringify(arranged) : '坐标未整齐');
-
   // ---- 新建阶段 ----
   await run("document.querySelector('button[data-act=\"add\"]').click()");
   const added = await waitFor(async () => {
@@ -371,18 +356,90 @@ app.whenReady().then(async () => {
   check('新建阶段落在最右侧并落盘', !!added && added.x > 900, added ? 'x=' + added.x + ' y=' + added.y : '未新增');
   await run("(function(){ var b=document.querySelector('.wb-close'); if(b) b.click(); })()");
 
-  // ---- 缩放不落盘 ----
+  // ---- 滚轮缩放 / 纯横向滚轮平移 ----
   const savedBefore = disk().savedAt;
   const scaleInfo = await run(`(function(){
     var host = document.querySelector('.cv-host');
     var before = document.querySelector('.cv-world').style.transform;
-    host.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120, ctrlKey: true, clientX: 400, clientY: 300 }));
+    host.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120, clientX: 400, clientY: 300 }));
     var after = document.querySelector('.cv-world').style.transform;
     return { before: before, after: after };
   })()`);
-  await sleep(400);
-  check('Ctrl+滚轮缩放生效', scaleInfo.before !== scaleInfo.after, scaleInfo.after);
-  check('缩放不写盘', disk().savedAt === savedBefore, 'savedAt ' + savedBefore + ' → ' + disk().savedAt);
+  await sleep(200);
+  check('普通滚轮缩放生效（无需 Ctrl）', scaleInfo.before !== scaleInfo.after, scaleInfo.after);
+
+  const ctrlScale = await run(`(function(){
+    var host = document.querySelector('.cv-host');
+    var before = document.querySelector('.cv-world').style.transform;
+    host.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 120, ctrlKey: true, clientX: 400, clientY: 300 }));
+    var after = document.querySelector('.cv-world').style.transform;
+    return { before: before, after: after };
+  })()`);
+  check('Ctrl+滚轮（触控板捏合）同样缩放', ctrlScale.before !== ctrlScale.after, ctrlScale.after);
+
+  const scaleOf = (t) => {
+    const m = /scale\(([-0-9.]+)\)/.exec(t || '');
+    return m ? parseFloat(m[1]) : NaN;
+  };
+  const hWheel = await run(`(function(){
+    var host = document.querySelector('.cv-host');
+    var before = document.querySelector('.cv-world').style.transform;
+    host.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 0, deltaX: -120, clientX: 400, clientY: 300 }));
+    var after = document.querySelector('.cv-world').style.transform;
+    return { before: before, after: after };
+  })()`);
+  check(
+    '纯横向滚轮（deltaX）横向平移、不缩放',
+    hWheel.before !== hWheel.after && scaleOf(hWheel.before) === scaleOf(hWheel.after),
+    hWheel.before + ' → ' + hWheel.after
+  );
+  check('缩放/平移不写盘', disk().savedAt === savedBefore, 'savedAt ' + savedBefore + ' → ' + disk().savedAt);
+
+  // ---- 网格随视图对齐 ----
+  // 独立断言：不复算实现公式，而是把「可见圆点的屏幕中心」换回世界坐标，
+  // 检查它是否落在 ORIGIN + 22k 上（可见点即吸附点）。
+  // radial-gradient 的圆心在 tile 中心，故圆点中心 = bgPos + cell/2。
+  const gridProbeJs = `(function(){
+    var world = document.querySelector('.cv-world');
+    var vp = document.querySelector('.cv-viewport');
+    var t = world.style.transform || '';
+    var m = t.match(/translate\\(([-0-9.]+)px,\\s*([-0-9.]+)px\\)\\s*scale\\(([-0-9.]+)\\)/);
+    if (!m) return { error: t };
+    var ox = parseFloat(m[1]), oy = parseFloat(m[2]), sc = parseFloat(m[3]);
+    var cs = getComputedStyle(vp);
+    var cell = parseFloat(cs.backgroundSize.split(' ')[0]);
+    var bx = parseFloat(cs.backgroundPosition.split(' ')[0]);
+    var by = parseFloat(cs.backgroundPosition.split(' ')[1]);
+    var dotX = bx + cell / 2, dotY = by + cell / 2;
+    var wx = (dotX - ox) / sc, wy = (dotY - oy) / sc;
+    var kx = Math.round((wx - 48) / 22), ky = Math.round((wy - 48) / 22);
+    var expX = ox + (48 + 22 * kx) * sc, expY = oy + (48 + 22 * ky) * sc;
+    return { ox: ox, oy: oy, sc: sc, cell: cell, bx: bx, by: by,
+             dotX: dotX, dotY: dotY, worldX: wx, worldY: wy,
+             errX: Math.abs(expX - dotX), errY: Math.abs(expY - dotY) };
+  })()`;
+  const gridOk = (g) => !!g && !g.error && Math.abs(g.cell - 22 * g.sc) <= 0.5 && g.errX <= 0.5 && g.errY <= 0.5;
+
+  const gridAtOne = await run(gridProbeJs);
+  check(
+    '网格随视图对齐（scale≈1：圆点中心落在世界网格点上）',
+    gridOk(gridAtOne) && Math.abs(gridAtOne.sc - 1) <= 0.02,
+    JSON.stringify(gridAtOne)
+  );
+
+  // 制造非 1 缩放再验一次：3 次向下滚轮 ≈ 0.58
+  await run(`(function(){
+    var host = document.querySelector('.cv-host');
+    for (var i = 0; i < 3; i++) {
+      host.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 120, clientX: 500, clientY: 320 }));
+    }
+  })()`);
+  const gridZoomed = await run(gridProbeJs);
+  check(
+    '网格随视图对齐（缩放后：圆点仍与吸附网格重合）',
+    gridOk(gridZoomed) && gridZoomed.sc < 0.75 && gridZoomed.sc > 0.45,
+    JSON.stringify(gridZoomed)
+  );
 
   // ---- 视图状态在数据刷新后保留 ----
   const keepView = await run(`(function(){
@@ -460,6 +517,115 @@ app.whenReady().then(async () => {
   );
   win.setSize(1440, 900);
   await sleep(400);
+
+  // ---- 端口命中区扩大到约 24 屏幕像素 ----
+  // 先静态断言：未 hover / 未选中时端口 computed pointer-events 必须是 auto，
+  // 否则圆点外侧那半区（在卡片盒外）点不到，起线会退化成框选。
+  const portPe = await run(`(function(){
+    var ports = document.querySelectorAll('.cv-port');
+    var sampled = 0, bad = [];
+    for (var i = 0; i < ports.length; i++) {
+      var node = ports[i].closest('.cv-node');
+      if (node.matches(':hover') || node.classList.contains('is-selected')) continue;
+      sampled++;
+      var pe = getComputedStyle(ports[i]).pointerEvents;
+      if (pe !== 'auto') bad.push(node.dataset.id + ':' + pe);
+    }
+    return { sampled: sampled, bad: bad };
+  })()`);
+  check(
+    '端口未 hover / 未选中时仍接收鼠标事件（外半区可达）',
+    !!portPe && portPe.sampled > 0 && portPe.bad.length === 0,
+    JSON.stringify(portPe)
+  );
+
+  // 在可见圆点中心外侧 8px 处仍应命中端口（命中区 24px，半径 12px），并能从那里拉线。
+  // 起点取 DOM 里最后一个节点：节点是绝对定位的兄弟，后者天然压在先者之上，
+  // 自由排版下节点可能互相重叠，只有最后一个的端口不会被别的卡片盖住。
+  const portProbe = await run(`(function(){
+    var nodes = document.querySelectorAll('.cv-node');
+    var a = nodes[nodes.length - 1];
+    var port = a.querySelector('.cv-port-r');
+    var pr = port.getBoundingClientRect();
+    var cx = pr.left + pr.width / 2, cy = pr.top + pr.height / 2;
+    var target = null;
+    for (var i = 0; i < nodes.length - 1 && !target; i++) {
+      var r = nodes[i].getBoundingClientRect();
+      var probes = [
+        [r.left + r.width / 2, r.top + 28],
+        [r.left + r.width / 2, r.top + r.height / 2],
+        [r.left + r.width / 2, r.top + r.height - 24]
+      ];
+      for (var k = 0; k < probes.length; k++) {
+        var t = document.elementFromPoint(probes[k][0], probes[k][1]);
+        var n = t && t.closest ? t.closest('.cv-node') : null;
+        if (n === nodes[i]) { target = { x: probes[k][0], y: probes[k][1], id: nodes[i].dataset.id }; break; }
+      }
+    }
+    return { cx: cx, cy: cy, portW: pr.width, portH: pr.height, from: a.dataset.id, target: target };
+  })()`);
+
+  const probeX = portProbe ? Math.round(portProbe.cx + 8) : 0;
+  const probeY = portProbe ? Math.round(portProbe.cy) : 0;
+  const portHit = await run(`(function(){
+    var p = document.elementFromPoint(${probeX}, ${probeY});
+    var port = p && p.closest ? p.closest('.cv-port') : null;
+    var node = port ? port.closest('.cv-node') : null;
+    return { hit: p && (p.className || p.tagName), isPort: !!port, side: port ? port.dataset.side : '',
+             owner: node ? node.dataset.id : '' };
+  })()`);
+  check(
+    '端口命中区约 24 屏幕像素：可见点外侧 8px 仍命中',
+    !!portProbe && portProbe.portW >= 20 && portProbe.portW <= 26 && portHit.isPort &&
+      portHit.side === 'r' && portHit.owner === portProbe.from,
+    'portW=' + (portProbe ? portProbe.portW.toFixed(2) : '?') + ' hit=' + JSON.stringify(portHit)
+  );
+
+  const portDrag = await run(`(function(){
+    var p = document.elementFromPoint(${probeX}, ${probeY});
+    var port = p && p.closest ? p.closest('.cv-port') : null;
+    if (!port) return { ok: false };
+    var node = port.closest('.cv-node');
+    var tx = ${portProbe && portProbe.target ? Math.round(portProbe.target.x) : 0};
+    var ty = ${portProbe && portProbe.target ? Math.round(portProbe.target.y) : 0};
+    port.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: ${probeX}, clientY: ${probeY}, button: 0 }));
+    document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: tx, clientY: ty }));
+    var draft = document.querySelector('.cv-link.is-draft');
+    var drafting = !!draft && draft.style.display !== 'none';
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: tx, clientY: ty }));
+    return { ok: true, drafting: drafting, from: node.dataset.id, to: ${portProbe && portProbe.target ? JSON.stringify(portProbe.target.id) : 'null'} };
+  })()`);
+  const portLinked = await waitFor(async () => {
+    const l = disk().projects[0].links;
+    if (!Array.isArray(l)) return null;
+    return portDrag && portDrag.to ? l.filter((x) => x.from === portDrag.from && x.to === portDrag.to)[0] || null : null;
+  }, 5000);
+  check(
+    '从扩大后的命中区起线并落盘',
+    !!portDrag && portDrag.ok === true && portDrag.drafting === true && !!portLinked,
+    portDrag ? 'draft=' + portDrag.drafting + ' ' + portDrag.from + '→' + portDrag.to : '未命中端口'
+  );
+
+  // ---- 拖动吸附到 22px 网格 ----
+  const snapDrag = await run(`(function(){
+    var n = document.querySelectorAll('.cv-node')[0];
+    var r = n.getBoundingClientRect();
+    var cx = r.left + r.width / 2, cy = r.top + 40;
+    n.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0 }));
+    document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: cx + 61, clientY: cy + 37 }));
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: cx + 61, clientY: cy + 37 }));
+    return n.dataset.id;
+  })()`);
+  const snapped = await waitFor(async () => {
+    const s = disk().projects[0].stages.find((x) => x.id === snapDrag);
+    if (!s) return null;
+    return (s.x - 48) % 22 === 0 && (s.y - 48) % 22 === 0 ? s : null;
+  }, 5000);
+  check(
+    '拖动奇数像素后坐标吸附到 22px 网格',
+    !!snapped,
+    snapped ? 'x=' + snapped.x + ' y=' + snapped.y + ' 相位=' + ((snapped.x - 48) % 22) + ',' + ((snapped.y - 48) % 22) : '未落盘或未吸附'
+  );
 
   // ---- 保存失败：回滚 + alert 只弹一次 ----
   const failMode = await run(`(function(){

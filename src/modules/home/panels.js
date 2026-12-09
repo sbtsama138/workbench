@@ -43,9 +43,8 @@
    */
   function renderMindmap(host, project, api) {
     host.appendChild(
-      panelHead('工作流', '拖动节点排版 · 边缘圆点拉线 · Ctrl+滚轮缩放', [
+      panelHead('工作流', '滚轮缩放 · 拖动节点排版 · 边缘圆点拉线', [
         { act: 'add', label: '＋ 阶段' },
-        { act: 'arrange', label: '整理', title: '按现有顺序横排一行' },
         { act: 'fit', label: '适应窗口', title: '缩放并居中显示全部节点' },
         { act: 'settings', label: '⚙', title: '设置', icon: true },
       ])
@@ -76,9 +75,6 @@
     if (ro) ro.observe(body);
 
     host.querySelector('button[data-act="add"]').addEventListener('click', api.onAddStage);
-    host.querySelector('button[data-act="arrange"]').addEventListener('click', function () {
-      view.arrange();
-    });
     host.querySelector('button[data-act="fit"]').addEventListener('click', function () {
       view.fit();
     });

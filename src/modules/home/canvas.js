@@ -8,7 +8,8 @@
  *   - 拖节点移动；Shift 点击加选；空白拖动框选
  *   - 节点右下角手柄改大小；四边圆点拖出连线
  *   - 点击连线选中，端点可拖动改接，Delete 删除，空白右键新建阶段
- *   - Ctrl+滚轮缩放，滚轮平移，空格 / 中键拖动平移
+ *   - 滚轮缩放（含 Ctrl/⌘ 触控板捏合），Shift+滚轮横向平移，空格 / 中键拖动平移
+ *   - 拖动与改大小按 22px 网格吸附，背景点阵随缩放/平移与网格重合
  *
  * 落盘约定：
  *   拖动过程只改 DOM；mouseup 一次性写坐标，写入带 skipPanels，
@@ -142,9 +143,25 @@
       draftPath.style.display = 'none';
 
       // ---------------- 视图 ----------------
+      /** 正模：offset 为负时也要得到 [0, m) 内的相位；非有限值不参与运算。 */
+      function posMod(v, m) {
+        if (!isFinite(v) || !isFinite(m) || !m) return 0;
+        var r = v % m;
+        return r < 0 ? r + m : r;
+      }
+
       function applyView() {
         world.style.transform =
           'translate(' + state.offsetX + 'px,' + state.offsetY + 'px) scale(' + state.scale + ')';
+        // 端口命中区按屏幕尺寸反算世界尺寸，需要把缩放暴露给 CSS
+        host.style.setProperty('--cv-scale', String(state.scale));
+        // 点阵背景跟随缩放/平移：radial-gradient 的圆心在 tile 中心，
+        // 所以相位要减去 cell/2，可见圆点才落回 ORIGIN + 22k 的网格点上
+        var cell = M.GRID * state.scale;
+        var px = posMod(state.offsetX + M.ORIGIN_X * state.scale - cell / 2, cell);
+        var py = posMod(state.offsetY + M.ORIGIN_Y * state.scale - cell / 2, cell);
+        viewport.style.backgroundSize = cell + 'px ' + cell + 'px';
+        viewport.style.backgroundPosition = px + 'px ' + py + 'px';
       }
 
       function viewRect() {
@@ -527,11 +544,15 @@
             return;
           }
           drag.moved = true;
+          // 以被按下的节点为吸附基准：先吸附它，再把「吸附后 - 原始」的差值加到所有选中节点
+          var lead = drag.leadItem;
+          var shiftX = M.snapToGrid(lead.x + dx) - lead.x;
+          var shiftY = M.snapToGrid(lead.y + dy) - lead.y;
           drag.items.forEach(function (it) {
             var n = state.nodeEls[it.id];
             if (!n) return;
-            n.style.left = Math.round(it.x + dx) + 'px';
-            n.style.top = Math.round(it.y + dy) + 'px';
+            n.style.left = Math.round(it.x + shiftX) + 'px';
+            n.style.top = Math.round(it.y + shiftY) + 'px';
           });
           paintLinks();
           return;
@@ -540,7 +561,13 @@
         if (drag.mode === 'resize') {
           var gx = (e.clientX - drag.sx) / state.scale;
           var gy = (e.clientY - drag.sy) / state.scale;
-          var g = M.clampGeom({ x: drag.x, y: drag.y, w: drag.w + gx, h: drag.h + gy });
+          // 右/下边先吸到网格再反算宽高；clamp 生效时以 clamp 结果为准，不再回弹
+          var g = M.clampGeom({
+            x: drag.x,
+            y: drag.y,
+            w: M.snapToGrid(drag.x + drag.w + gx) - drag.x,
+            h: M.snapToGrid(drag.y + drag.h + gy) - drag.y,
+          });
           var n = state.nodeEls[drag.id];
           if (n) {
             n.style.width = g.w + 'px';
@@ -606,7 +633,9 @@
         if (drag.mode === 'node' && drag.moved) {
           var patch = drag.items.map(function (it) {
             var g = readGeom(it.id);
-            return { id: it.id, x: g.x, y: g.y, w: g.w, h: g.h };
+            // mouseup 收口再校一次：吸附 + clampGeom，保证落盘值始终落在网格上且在边界内
+            var s = M.snapGeom({ x: g.x, y: g.y, w: g.w, h: g.h });
+            return { id: it.id, x: s.x, y: s.y, w: s.w, h: s.h };
           });
           persistCanvas({ stages: patch });
         }
@@ -706,7 +735,17 @@
           var g = readGeom(sid);
           return { id: sid, x: g.x, y: g.y };
         });
-        state.drag = { mode: 'node', sx: e.clientX, sy: e.clientY, items: items, moved: false };
+        var leadItem = items.filter(function (it) {
+          return it.id === id;
+        })[0];
+        state.drag = {
+          mode: 'node',
+          sx: e.clientX,
+          sy: e.clientY,
+          items: items,
+          leadItem: leadItem,
+          moved: false,
+        };
         bindMove();
       }
 
@@ -805,22 +844,33 @@
         startMarquee(e);
       }
 
+      /** 单次滚轮归一成像素位移，并截断到 ±240，避免触控板抖动或一次滚太远。 */
+      function wheelDeltaPx(e) {
+        var d = num(e.deltaY);
+        if (e.deltaMode === 1) d *= 16; // 行
+        else if (e.deltaMode === 2) d *= viewport.clientHeight || 0; // 页
+        return Math.max(-240, Math.min(240, d));
+      }
+
       function onWheel(e) {
-        if (e.ctrlKey || e.metaKey) {
-          e.preventDefault();
-          var factor = e.deltaY > 0 ? 0.92 : 1.08;
-          zoomAt(e.clientX, e.clientY, factor);
-          return;
-        }
-        // 普通滚轮平移；Shift 横向
         e.preventDefault();
+        // Shift+滚轮横向平移（保留原行为）
         if (e.shiftKey) {
           state.offsetX -= e.deltaY;
-        } else {
-          state.offsetX -= e.deltaX;
-          state.offsetY -= e.deltaY;
+          applyView();
+          return;
         }
-        applyView();
+        // 纯横向滚轮（触控板横扫）不再缩放，改为横向平移
+        if (!e.deltaY && e.deltaX) {
+          state.offsetX -= e.deltaX;
+          applyView();
+          return;
+        }
+        // 其余滚轮一律缩放：向上放大、向下缩小；触控板捏合上报为 ctrl+wheel，走同一条分支
+        var d = wheelDeltaPx(e);
+        if (!d) return;
+        var factor = Math.max(0.8, Math.min(1.25, Math.exp(-d * 0.0015)));
+        zoomAt(e.clientX, e.clientY, factor);
       }
 
       function onContextMenu(e) {
@@ -838,7 +888,6 @@
               if (state.api.onAddStageAt) state.api.onAddStageAt(worldPoint.x, worldPoint.y);
             },
           },
-          { label: '一键整理（横排）', onClick: arrangeAll },
           { label: '适应窗口', onClick: fit },
         ];
         if (state.selectedLink) {
@@ -875,20 +924,6 @@
           }
           document.addEventListener('mousedown', once, true);
         }, 0);
-      }
-
-      function arrangeAll() {
-        var stages = ((state.project && state.project.stages) || []).map(function (s) {
-          var g = readGeom(s.id);
-          return { id: s.id, x: g.x, y: g.y, w: g.w, h: g.h };
-        });
-        if (!M.arrange(stages)) return;
-        stages.forEach(function (g) {
-          applyGeom(g.id, g);
-        });
-        paintLinks();
-        persistCanvas({ stages: stages });
-        fit();
       }
 
       function onDblClick(e) {
@@ -961,7 +996,6 @@
       return {
         update: update,
         fit: fit,
-        arrange: arrangeAll,
         destroy: function () {
           state.destroyed = true;
           endDrag();

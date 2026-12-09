@@ -646,16 +646,20 @@ button {
   overflow: hidden;
   outline: none;
   background-color: #fbfcfe;
-  background-image: radial-gradient(circle, #e4e9f1 1px, transparent 1px);
-  background-size: 22px 22px;
+  /* 缩放比例由 canvas.js 的 applyView() 写入，供端口命中区反算世界尺寸 */
+  --cv-scale: 1;
   user-select: none;
 }
 
+/* 点阵背景放在视口层：applyView() 按 scale/offset 同步 background-size/position，
+   保证可见圆点与 22px 吸附网格在任意缩放、平移下都重合 */
 .cv-viewport {
   position: absolute;
   inset: 0;
   overflow: hidden;
   cursor: grab;
+  background-image: radial-gradient(circle, #e4e9f1 1px, transparent 1px);
+  background-size: 22px 22px;
 }
 
 .cv-world {
@@ -760,6 +764,7 @@ button {
   position: absolute;
   right: 2px;
   bottom: 2px;
+  z-index: 3; /* 永远压在端口之上：小卡片上下端口放大后不会盖住缩放手柄 */
   width: 14px;
   height: 14px;
   cursor: nwse-resize;
@@ -775,22 +780,41 @@ button {
   opacity: 0.45;
 }
 
+/* 端口：自身是透明命中区（屏幕约 24px，按缩放反算世界尺寸、上限 40px），
+   可见圆点由 ::after 画（约 8px）。命中区始终接收鼠标事件，
+   否则卡片外的那半区点不到，从外半区起线会变成框选；
+   圆点可见性只在卡片 hover / 选中时打开。 */
 .cv-port {
   position: absolute;
-  width: 10px;
-  height: 10px;
+  width: min(calc(24px / var(--cv-scale, 1)), 40px);
+  height: min(calc(24px / var(--cv-scale, 1)), 40px);
   border-radius: 50%;
-  background: #fff;
-  border: 2px solid var(--brand);
-  opacity: 0;
-  transform: translate(-50%, -50%);
-  transition: opacity 0.12s;
+  background: transparent;
+  border: 0;
+  pointer-events: auto;
   cursor: crosshair;
+  transform: translate(-50%, -50%);
   box-sizing: border-box;
 }
 
-.cv-node:hover .cv-port,
-.cv-node.is-selected .cv-port {
+.cv-port::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--brand);
+  box-sizing: border-box;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.cv-node:hover .cv-port::after,
+.cv-node.is-selected .cv-port::after {
   opacity: 1;
 }
 

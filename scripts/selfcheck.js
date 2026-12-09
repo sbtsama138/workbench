@@ -321,16 +321,42 @@ check('连线从右侧出、左侧入；垂直时走上/下', () => {
   assert.strictEqual(q.y2, 300);
 });
 
-check('一键整理：按顺序横排并报告变化', () => {
-  const stages = [
-    { x: 999, y: 999, w: 200, h: 100 },
-    { x: 5, y: 5, w: 150, h: 80 },
-  ];
-  assert.strictEqual(canvas.arrange(stages), true);
-  assert.strictEqual(stages[0].x, 48);
-  assert.strictEqual(stages[0].y, 48);
-  assert.strictEqual(stages[1].x, 48 + 200 + 36);
-  assert.strictEqual(canvas.arrange(stages), false);
+check('网格吸附：默认落点 48 本身就是网格点', () => {
+  assert.strictEqual(canvas.GRID, 22);
+  assert.strictEqual(canvas.snapToGrid(48), 48);
+  assert.strictEqual(canvas.snapToGrid(48 + 22), 70);
+  assert.strictEqual(canvas.snapToGrid(47), 48);
+  assert.strictEqual(canvas.snapToGrid(40), 48);
+  assert.strictEqual(canvas.snapToGrid(26), 26);
+  assert.strictEqual(canvas.snapToGrid(25), 26);
+  assert.strictEqual(canvas.snapToGrid(249), 246);
+});
+
+check('网格吸附：负数与非法值', () => {
+  assert.strictEqual(canvas.snapToGrid(-100), -106);
+  assert.strictEqual(canvas.snapToGrid(-48), -40); // 相位是 48，-48 不在网格上
+  assert.strictEqual(canvas.snapToGrid(-40), -40);
+  assert.strictEqual(canvas.snapToGrid(-59), -62);
+  assert.strictEqual(canvas.snapToGrid(NaN), canvas.ORIGIN_X);
+  assert.strictEqual(canvas.snapToGrid('abc'), canvas.ORIGIN_X);
+});
+
+check('snapGeom：先吸附再 clamp（越界与尺寸边界）', () => {
+  const g = canvas.snapGeom({ x: 19999.5, y: -19999.5, w: 99999, h: 1 });
+  assert.strictEqual(g.x, 20000);
+  assert.strictEqual(g.y, -19994);
+  assert.strictEqual(g.w, canvas.MAX_W);
+  assert.strictEqual(g.h, canvas.MIN_H);
+
+  const phase = canvas.snapGeom({ x: 300, y: 200, w: 240, h: 96 });
+  assert.strictEqual((phase.x - canvas.ORIGIN_X) % canvas.GRID, 0);
+  assert.strictEqual((phase.y - canvas.ORIGIN_Y) % canvas.GRID, 0);
+  assert.strictEqual(phase.w, 240);
+  assert.strictEqual(phase.h, 96);
+
+  const empty = canvas.snapGeom({});
+  assert.strictEqual(empty.x, canvas.ORIGIN_X);
+  assert.strictEqual(empty.y, canvas.ORIGIN_Y);
 });
 
 check('新节点落点接在最右侧', () => {
