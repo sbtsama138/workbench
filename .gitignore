@@ -1,0 +1,10 @@
+node_modules/
+dist/
+release/
+.verify/
+.workbuddy/
+build/*.png
+build/*.ico
+build/*.lnk
+*.lnk
+*.log

@@ -1,0 +1,16 @@
+{
+  "name": "workbench",
+  "productName": "Workbench",
+  "version": "0.0.1",
+  "description": "中文个人工作台 - 模块化桌面应用",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "pack": "node scripts/pack.js"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-packager": "^17.1.2"
+  }
+}

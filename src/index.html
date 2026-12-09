@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>工作台</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="sidebar">
+        <div class="brand">
+          <div class="brand-mark">工</div>
+          <div class="brand-text">
+            <strong>工作台</strong>
+            <span>PERSONAL WORKBENCH</span>
+          </div>
+        </div>
+
+        <div class="nav-group-title">功能模块</div>
+        <nav id="nav" class="nav"></nav>
+
+        <div class="sidebar-foot">
+          <div class="foot-line"><span class="foot-dot"></span>模块化 · 总线调度</div>
+          <div class="foot-sub">新增功能只需注册模块</div>
+        </div>
+      </aside>
+
+      <main id="main">
+        <header class="topbar">
+          <h1 id="view-title">首页</h1>
+          <div class="topbar-actions" id="topbar-actions"></div>
+        </header>
+
+        <section id="view" class="view"></section>
+
+        <footer class="statusbar">
+          <span id="save-state" class="save-state">正在加载…</span>
+          <span class="sep"></span>
+          <span id="bus-state" class="bus-state">总线 0 条消息</span>
+        </footer>
+      </main>
+    </div>
+
+    <script src="core/bus.js"></script>
+    <script src="core/storage.js"></script>
+    <script src="core/kernel.js"></script>
+    <script src="modules/manifest.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
