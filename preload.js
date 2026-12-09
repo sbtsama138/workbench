@@ -1,6 +1,6 @@
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 /**
  * 渲染层与主进程之间唯一的通道。
@@ -10,4 +10,32 @@ contextBridge.exposeInMainWorld('wbHost', {
   load: () => ipcRenderer.invoke('store:load'),
   save: (data) => ipcRenderer.invoke('store:save', data),
   platform: process.platform,
+});
+
+/**
+ * 项目管理模块的宿主能力（文件层，实现在 lib/project-fs.js）。
+ * 一一对应 main.js 的 wb-project:* 通道。
+ *
+ * getDroppedPath：Electron 32 起拖拽事件不再补 file.path，只能用 webUtils.getPathForFile，
+ * 且必须在 preload 里调用后再经 contextBridge 交给渲染层。同步返回，取不到返回空串。
+ */
+contextBridge.exposeInMainWorld('wbProject', {
+  pickDirectory: () => ipcRenderer.invoke('wb-project:pick-directory'),
+  createTree: (rootPath) => ipcRenderer.invoke('wb-project:create-tree', rootPath),
+  ensureIndex: (dirPath, indexName) => ipcRenderer.invoke('wb-project:ensure-index', dirPath, indexName),
+  appendEntry: (dirPath, indexName, fileName, stamp) =>
+    ipcRenderer.invoke('wb-project:append-entry', dirPath, indexName, fileName, stamp),
+  readHistory: (dirPath, indexName) => ipcRenderer.invoke('wb-project:read-history', dirPath, indexName),
+  moveFiles: (dirPath, filePaths, options) =>
+    ipcRenderer.invoke('wb-project:move-files', dirPath, filePaths, options),
+  trashIndex: (dirPath, indexName) => ipcRenderer.invoke('wb-project:trash-index', dirPath, indexName),
+  openPath: (dirPath) => ipcRenderer.invoke('wb-project:open-path', dirPath),
+  pathInfo: (targetPath) => ipcRenderer.invoke('wb-project:path-info', targetPath),
+  getDroppedPath: (file) => {
+    try {
+      return webUtils.getPathForFile(file) || '';
+    } catch (_) {
+      return '';
+    }
+  },
 });

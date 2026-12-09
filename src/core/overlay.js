@@ -1,0 +1,222 @@
+/**
+ * 通用浮层（core）：对话框、锚点下拉
+ * ---------------------------------------------------------------
+ * 从 modules/home/ui.js 抽出，供首页与项目管理模块共用。
+ * 浮层挂在 document.body 上，不在模块容器内，因此 store 重绘不会
+ * 把正在编辑的表单清掉；模块卸载时调用 closeTransient() 统一收口。
+ *
+ * 对外：
+ *   WBOverlay.ui = { openDialog, dropdown, closeMenus, closeTransient }
+ *   WBOverlay.pressClick(el, fn)       统一点击规则：mouseup 触发，按下超过 500ms 不触发
+ *   WBOverlay.suppressNextClick(el, ms) 暂时屏蔽某元素的下一次 pressClick（拖放落点用）
+ */
+(function (root) {
+  'use strict';
+  var O = (root.WBOverlay = root.WBOverlay || {});
+
+  var openDialogs = [];
+  var openMenus = [];
+
+  // 统一点击规则参数：按下到松开超过该时长视为「长按」，不触发点击
+  var PRESS_MAX_MS = 500;
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function makeButton(opt) {
+    var btn = el('button', 'btn' + (opt.primary ? ' btn-primary' : '') + (opt.danger ? ' is-danger' : ''), opt.label);
+    btn.type = 'button';
+    if (typeof opt.onClick === 'function') btn.addEventListener('click', opt.onClick);
+    return btn;
+  }
+
+  /**
+   * @param {{title:string, body:Node, footer?:Array, width?:number, onClose?:Function}} opts
+   */
+  function openDialog(opts) {
+    var overlay = el('div', 'wb-modal');
+    var mask = el('div', 'wb-mask');
+    var dialog = el('div', 'wb-dialog');
+    if (opts.width) dialog.style.maxWidth = opts.width + 'px';
+
+    var head = el('header', 'wb-dialog-head');
+    var title = el('h3', 'wb-dialog-title', opts.title || '');
+    var closeBtn = el('button', 'wb-close', '×');
+    closeBtn.type = 'button';
+    closeBtn.title = '关闭';
+    head.appendChild(title);
+    head.appendChild(closeBtn);
+
+    var body = el('div', 'wb-dialog-body');
+    body.appendChild(opts.body);
+
+    var foot = el('footer', 'wb-dialog-foot');
+
+    overlay.appendChild(mask);
+    overlay.appendChild(dialog);
+    dialog.appendChild(head);
+    dialog.appendChild(body);
+    dialog.appendChild(foot);
+
+    var handle = {
+      el: overlay,
+      body: body,
+      footer: foot,
+      close: close,
+      addButton: function (opt) {
+        var btn = makeButton(opt);
+        foot.appendChild(btn);
+        return btn;
+      },
+    };
+
+    function close() {
+      var i = openDialogs.indexOf(handle);
+      if (i >= 0) openDialogs.splice(i, 1);
+      document.removeEventListener('keydown', onKey, true);
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+      if (typeof opts.onClose === 'function') opts.onClose();
+    }
+
+    function onKey(e) {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        close();
+      }
+    }
+
+    mask.addEventListener('click', close);
+    closeBtn.addEventListener('click', close);
+    document.addEventListener('keydown', onKey, true);
+
+    if (opts.footer)
+      opts.footer.forEach(function (opt) {
+        handle.addButton(opt);
+      });
+
+    document.body.appendChild(overlay);
+    openDialogs.push(handle);
+    return handle;
+  }
+
+  /**
+   * 锚点下拉菜单。items: [{label, danger?, onClick}]
+   * opts 可选：{left, top, align}，用于右键菜单按坐标定位（此时 anchor 可为 null）
+   */
+  function dropdown(anchor, items, opts) {
+    closeMenus();
+    var menu = el('div', 'wb-menu');
+    items.forEach(function (item) {
+      var btn = el('button', 'wb-menu-item' + (item.danger ? ' is-danger' : ''), item.label);
+      btn.type = 'button';
+      btn.addEventListener('click', function () {
+        close();
+        if (typeof item.onClick === 'function') item.onClick();
+      });
+      menu.appendChild(btn);
+    });
+    document.body.appendChild(menu);
+
+    var mw = menu.offsetWidth;
+    var mh = menu.offsetHeight;
+    var left, top;
+    var rect = null;
+    if (opts && (opts.left != null || opts.top != null)) {
+      left = opts.left || 0;
+      top = opts.top || 0;
+    } else if (anchor && typeof anchor.getBoundingClientRect === 'function') {
+      rect = anchor.getBoundingClientRect();
+      left = Math.min(window.innerWidth - mw - 8, Math.max(8, rect.right - mw));
+      top = rect.bottom + 6;
+    } else {
+      left = 8;
+      top = 8;
+    }
+    left = Math.max(8, Math.min(window.innerWidth - mw - 8, left));
+    // 菜单贴底时上翻：等价于旧实现的 rect.top - mh - 6（top = rect.bottom + 6），
+    // 即再回退锚点高度与上下各 6px 间距，首页下拉位置与改动前一致
+    if (top + mh > window.innerHeight - 8) top = Math.max(8, rect ? top - mh - rect.height - 12 : top - mh);
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+
+    var handle = { el: menu, close: close };
+
+    function onDocDown(e) {
+      if (!menu.contains(e.target) && e.target !== anchor) close();
+    }
+    function onScroll() {
+      close();
+    }
+
+    function close() {
+      var i = openMenus.indexOf(handle);
+      if (i >= 0) openMenus.splice(i, 1);
+      document.removeEventListener('mousedown', onDocDown, true);
+      window.removeEventListener('resize', onScroll);
+      if (menu.parentNode) menu.parentNode.removeChild(menu);
+    }
+
+    document.addEventListener('mousedown', onDocDown, true);
+    window.addEventListener('resize', onScroll);
+    openMenus.push(handle);
+    return handle;
+  }
+
+  function closeMenus() {
+    openMenus.slice().forEach(function (m) {
+      m.close();
+    });
+  }
+
+  function closeTransient() {
+    closeMenus();
+    openDialogs.slice().forEach(function (d) {
+      d.close();
+    });
+  }
+
+  /**
+   * 统一点击规则：mousedown 记录时间，mouseup 在 500ms 内才触发。
+   * 只响应左键；子元素上的事件冒泡同样有效。
+   */
+  function pressClick(node, handler) {
+    var downAt = 0;
+    node.addEventListener('mousedown', function (e) {
+      if (e.button !== undefined && e.button !== 0) {
+        downAt = 0;
+        return;
+      }
+      downAt = Date.now();
+    });
+    node.addEventListener('mouseup', function (e) {
+      if (e.button !== undefined && e.button !== 0) return;
+      var t = downAt ? Date.now() - downAt : -1;
+      downAt = 0;
+      if (t < 0 || t > PRESS_MAX_MS) return;
+      if (node.__wbPressSuppressUntil && Date.now() < node.__wbPressSuppressUntil) return;
+      handler(e);
+    });
+    node.addEventListener('mouseleave', function () {
+      downAt = 0;
+    });
+  }
+
+  /** 拖放结束后暂时屏蔽点击，避免松手时打开目录 */
+  function suppressNextClick(node, ms) {
+    if (!node) return;
+    node.__wbPressSuppressUntil = Date.now() + (ms || 400);
+  }
+
+  O.ui = {
+    openDialog: openDialog,
+    dropdown: dropdown,
+    closeMenus: closeMenus,
+    closeTransient: closeTransient,
+  };
+  O.pressClick = pressClick;
+  O.suppressNextClick = suppressNextClick;
+})(window);

@@ -1,0 +1,99 @@
+/**
+ * 项目管理 · 顶部项目标签
+ * ---------------------------------------------------------------
+ * 固定在视口：挂 document.body（.module-host 的入场动画带 transform，
+ * 放容器里 position:fixed 会错位）。模块卸载时必须 destroy() 摘掉。
+ *
+ * 点击弹下拉：项目列表（当前项打勾）+「＋ 新建项目…」。
+ * 项目未绑定目录时旁边出现「未设置目录」标记，点击直接进选目录流程。
+ */
+(function (root) {
+  'use strict';
+  var O = root.WBOverlay;
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function create(opts) {
+    var options = opts || {};
+    var wrap = el('div', 'proj-bar');
+
+    var btn = el('button', 'proj-bar-btn');
+    btn.type = 'button';
+    var nameEl = el('span', 'proj-bar-name', '未选择项目');
+    var caret = el('span', 'proj-bar-caret', '▾');
+    btn.appendChild(nameEl);
+    btn.appendChild(caret);
+
+    var warn = el('button', 'proj-bar-warn', '未设置目录');
+    warn.type = 'button';
+    warn.hidden = true;
+    warn.title = '该项目还没有绑定资料目录，点击选择';
+
+    wrap.appendChild(btn);
+    wrap.appendChild(warn);
+
+    var menuHandle = null;
+
+    function closeMenu() {
+      if (menuHandle) {
+        menuHandle.close();
+        menuHandle = null;
+      }
+    }
+
+    function openMenu() {
+      var projects = typeof options.getProjects === 'function' ? options.getProjects() : [];
+      var activeId = typeof options.getActiveId === 'function' ? options.getActiveId() : '';
+
+      var items = projects.map(function (p) {
+        var current = p.id === activeId;
+        return {
+          label: (current ? '✓ ' : '　') + (p.name || '未命名项目'),
+          onClick: function () {
+            if (current) return;
+            if (typeof options.onSwitchProject === 'function') options.onSwitchProject(p.id);
+          },
+        };
+      });
+      items.push({
+        label: '＋ 新建项目…',
+        onClick: function () {
+          if (typeof options.onNewProject === 'function') options.onNewProject();
+        },
+      });
+
+      menuHandle = O.ui.dropdown(btn, items);
+    }
+
+    O.pressClick(btn, openMenu);
+    O.pressClick(warn, function () {
+      if (typeof options.onFixRoot === 'function') options.onFixRoot();
+    });
+
+    document.body.appendChild(wrap);
+
+    /** @param {{project:object|null}} state */
+    function render(state) {
+      var project = (state && state.project) || null;
+      nameEl.textContent = project ? project.name || '未命名项目' : '未选择项目';
+      var unbound = !!(project && !project.rootPath);
+      warn.hidden = !unbound;
+      if (project && project.rootPath) btn.title = project.rootPath;
+      else btn.title = '点击切换项目或新建项目';
+    }
+
+    function destroy() {
+      closeMenu();
+      if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
+    }
+
+    return { el: wrap, render: render, destroy: destroy, closeMenu: closeMenu };
+  }
+
+  root.WBProjectBar = { create: create };
+})(window);

@@ -3,7 +3,9 @@
 /**
  * 自检脚本（无需 Electron）
  * ---------------------------------------------------------------
- * 覆盖：v1→v3 迁移（含落盘）、数据校验、默认数据、超期判断、画布几何与连线、配色换算。
+ * 覆盖：v1→v3 迁移（含落盘）、数据校验、默认数据、超期判断、画布几何与连线、配色换算，
+ *       以及项目管理模块的纯逻辑（模板清单、标签校验、时间戳、md 解析、日期聚合、
+ *       项目级字段迁移、失效索引台账）。
  * 全程使用临时目录，不会读写真实的 %APPDATA%\Workbench 数据。
  *
  * 运行：node scripts/selfcheck.js
@@ -526,6 +528,326 @@ check('新目录主文件损坏且本地 .bak 不可用时，退到旧目录的 
     assert.strictEqual(res.data.projects[0].name, '旧目录备份');
     fs.rmSync(appData, { recursive: true, force: true });
   });
+});
+
+console.log('[11] 项目管理 · 模板清单');
+const projectModel = require('../src/modules/project/model');
+const projectTemplate = require('../assets/project-template.json');
+const TEMPLATE_TOP_DIRS = ['1_INCOMING_DATA', '2_WIP', '3_DELIVERY', '4_DOCS', '5_MISCELLANEOUS'];
+
+check('模板 45 条目录、无 Thumbs.db、无重复项', () => {
+  assert.ok(Array.isArray(projectTemplate.dirs), '模板应有 dirs 数组');
+  assert.strictEqual(projectTemplate.dirs.length, 45);
+  const lower = projectTemplate.dirs.map((d) => String(d).toLowerCase());
+  assert.ok(
+    lower.every((d) => d.indexOf('thumbs.db') === -1),
+    '模板不应包含 Thumbs.db'
+  );
+  assert.strictEqual(new Set(projectTemplate.dirs).size, projectTemplate.dirs.length, '模板目录不应重复');
+});
+
+check('模板全部为相对路径、正斜杠、以五个顶层目录开头', () => {
+  projectTemplate.dirs.forEach((dir) => {
+    assert.strictEqual(typeof dir, 'string');
+    assert.ok(dir.length > 0 && dir === dir.trim(), '不能有空项或首尾空格: ' + JSON.stringify(dir));
+    assert.ok(!path.isAbsolute(dir), '不能是绝对路径: ' + dir);
+    assert.ok(!/^[A-Za-z]:/.test(dir), '不能带盘符: ' + dir);
+    assert.ok(dir.indexOf('\\') === -1, '必须用正斜杠: ' + dir);
+    assert.ok(!dir.endsWith('/'), '不能以斜杠结尾: ' + dir);
+    assert.ok(
+      dir.split('/').every((seg) => seg && seg !== '.' && seg !== '..'),
+      '路径段非法: ' + dir
+    );
+    assert.ok(TEMPLATE_TOP_DIRS.indexOf(dir.split('/')[0]) !== -1, '顶层目录不合法: ' + dir);
+  });
+});
+
+console.log('[12] 项目管理 · 标签表单校验');
+check('名称 / 索引名 / 路径任一为空白都不通过，并指明字段', () => {
+  const blank = projectModel.validateTagInput({ name: '  ', index: '\t', path: ' ' });
+  assert.strictEqual(blank.ok, false);
+  assert.deepStrictEqual(Object.keys(blank.errors).sort(), ['index', 'name', 'path']);
+  assert.ok(blank.errors.name && blank.errors.index && blank.errors.path);
+
+  const none = projectModel.validateTagInput();
+  assert.strictEqual(none.ok, false);
+  assert.deepStrictEqual(Object.keys(none.errors).sort(), ['index', 'name', 'path']);
+
+  const good = projectModel.validateTagInput({ name: '前保险杠', index: 'a-B_9', path: 'D:\\p\\2_WIP\\02_3D' });
+  assert.strictEqual(good.ok, true);
+  assert.deepStrictEqual(good.errors, {});
+  assert.strictEqual(good.value.name, '前保险杠');
+});
+
+check('只缺其中两项时只报缺失的字段', () => {
+  const r = projectModel.validateTagInput({ name: '前保险杠', index: ' ', path: '   ' });
+  assert.strictEqual(r.ok, false);
+  assert.deepStrictEqual(Object.keys(r.errors).sort(), ['index', 'path']);
+  assert.ok(!r.errors.name, '名称已填不应报错');
+});
+
+check('索引名只放行英文数字下划线短横线', () => {
+  const mk = (index) => projectModel.validateTagInput({ name: '前保险杠', index: index, path: 'D:\\p' });
+  assert.strictEqual(mk('a-B_9').ok, true);
+  ['中文', 'a b', 'a.b', '../x', 'a/b', ''].forEach((bad) => {
+    const r = mk(bad);
+    assert.strictEqual(r.ok, false, '应拒绝索引名: ' + JSON.stringify(bad));
+    assert.ok(r.errors.index, '应给出 index 错误: ' + JSON.stringify(bad));
+  });
+});
+
+console.log('[13] 项目管理 · 时间戳');
+check('formatStamp 严格 YYYY-MM-DD HH:mm 且补零', () => {
+  assert.strictEqual(projectModel.formatStamp(new Date(2026, 0, 5, 8, 7)), '2026-01-05 08:07');
+  assert.strictEqual(projectModel.formatStamp(new Date(2026, 11, 9, 18, 30, 59)), '2026-12-09 18:30');
+  assert.strictEqual(projectModel.formatStamp(new Date(2026, 9, 10, 0, 0)), '2026-10-10 00:00');
+  assert.strictEqual(projectModel.formatDateTime(0), '');
+  assert.strictEqual(projectModel.formatDateTime(NaN), '');
+});
+
+console.log('[14] 项目管理 · md 记录解析');
+check('带时间戳的记录行解析出 title / date / time', () => {
+  const e = projectModel.parseEntryLine('# 前保险杠总成.stp 2026-12-09 18:30');
+  assert.ok(e);
+  assert.strictEqual(e.title, '前保险杠总成.stp');
+  assert.strictEqual(e.date, '2026-12-09');
+  assert.strictEqual(e.time, '18:30');
+});
+
+check('二级标题 / 空行 / 表格行 / 正文不被误判为记录', () => {
+  assert.strictEqual(projectModel.parseEntryLine('## 二级标题'), null);
+  assert.strictEqual(projectModel.parseEntryLine(''), null);
+  assert.strictEqual(projectModel.parseEntryLine('    '), null);
+  assert.strictEqual(projectModel.parseEntryLine(null), null);
+  assert.strictEqual(projectModel.parseEntryLine('| 时间 | 文件 |'), null);
+  assert.strictEqual(projectModel.parseEntryLine('普通正文 2026-12-09 18:30'), null);
+  // 设计约定（见 model.js 注释）：没有时间戳的一级标题仍算条目，归入「未标注日期」
+  const undated = projectModel.parseEntryLine('# 没有时间');
+  assert.ok(undated, '一级标题应被识别');
+  assert.strictEqual(undated.date, '');
+  assert.strictEqual(undated.time, '');
+  assert.strictEqual(undated.title, '没有时间');
+});
+
+console.log('[15] 项目管理 · 按日期聚合');
+check('同日期聚合成条数，不同日期分开，组内保持出现顺序', () => {
+  const groups = projectModel.groupByDate([
+    { date: '2026-12-09', time: '18:30', title: 'A' },
+    { date: '2026-12-09', time: '09:05', title: 'B' },
+    { date: '2026-12-08', time: '20:00', title: 'C' },
+  ]);
+  assert.strictEqual(groups.length, 2);
+  assert.strictEqual(groups[0].date, '2026-12-09');
+  assert.strictEqual(groups[0].count, 2);
+  assert.deepStrictEqual(groups[0].items.map((i) => i.title), ['A', 'B']);
+  assert.strictEqual(groups[1].date, '2026-12-08');
+  assert.strictEqual(groups[1].count, 1);
+});
+
+check('未标注日期的分组排最后，空输入不报错', () => {
+  const groups = projectModel.groupByDate([
+    { date: '', time: '', title: '无日期' },
+    { date: '2026-12-09', time: '18:30', title: 'A' },
+  ]);
+  assert.strictEqual(groups.length, 2);
+  assert.strictEqual(groups[groups.length - 1].date, '');
+  assert.strictEqual(groups[groups.length - 1].count, 1);
+  assert.deepStrictEqual(projectModel.groupByDate([]), []);
+  assert.deepStrictEqual(projectModel.groupByDate(null), []);
+});
+
+console.log('[16] 项目管理 · 旧数据的项目级字段迁移');
+function legacyProjectData() {
+  const data = store.migrate(v1Data()).data;
+  data.settings.mindmap.currentColor = '#123456';
+  const p = data.projects[0];
+  p.name = '老项目';
+  delete p.rootPath;
+  delete p.tags;
+  delete p.orphanIndexes;
+  delete data.settings.project;
+  return data;
+}
+
+check('migrate 补齐 rootPath / tags / orphanIndexes / settings.project，原值不动', () => {
+  const out = store.migrate(legacyProjectData());
+  assert.strictEqual(out.changed, true);
+  const p = out.data.projects[0];
+  assert.strictEqual(p.rootPath, '');
+  assert.deepStrictEqual(p.tags, []);
+  assert.deepStrictEqual(p.orphanIndexes, []);
+  assert.ok(Array.isArray(out.data.settings.project.dockOrder), 'settings.project.dockOrder 应为数组');
+  assert.strictEqual(p.name, '老项目');
+  assert.strictEqual(p.stages.length, 3);
+  assert.strictEqual(out.data.settings.mindmap.currentColor, '#123456');
+  assert.strictEqual(store.validateShape(out.data), null);
+});
+
+check('旧数据经 load 落盘后同样带上默认值', () => {
+  withoutDataDir(() => {
+    const appData = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-proj-'));
+    const legacyDir = path.join(appData, 'Workbench');
+    fs.mkdirSync(legacyDir, { recursive: true });
+    fs.writeFileSync(path.join(legacyDir, 'workbench-data.json'), JSON.stringify(legacyProjectData()), 'utf8');
+
+    const inst = store.init({ getPath: () => appData });
+    const res = inst.load();
+    assert.strictEqual(res.ok, true);
+    assert.strictEqual(res.data.version, 3);
+    const p = res.data.projects[0];
+    assert.strictEqual(p.rootPath, '');
+    assert.deepStrictEqual(p.tags, []);
+    assert.deepStrictEqual(p.orphanIndexes, []);
+    assert.ok(Array.isArray(res.data.settings.project.dockOrder));
+
+    const onDisk = JSON.parse(fs.readFileSync(inst.file, 'utf8'));
+    assert.strictEqual(onDisk.projects[0].rootPath, '');
+    assert.deepStrictEqual(onDisk.projects[0].tags, []);
+    assert.deepStrictEqual(onDisk.projects[0].orphanIndexes, []);
+    assert.ok(Array.isArray(onDisk.settings.project.dockOrder));
+    assert.strictEqual(onDisk.projects[0].name, '老项目');
+    assert.strictEqual(onDisk.settings.mindmap.currentColor, '#123456');
+    fs.rmSync(appData, { recursive: true, force: true });
+  });
+});
+
+console.log('[17] 项目管理 · 失效索引台账');
+check('可清理集合只含台账登记项，未登记的 md 不在其中', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-orphan-'));
+  const project = projectModel.normalizeProject({
+    id: 'p1',
+    name: 'P',
+    rootPath: dir,
+    orphanIndexes: [
+      { path: dir, index: 'OLD_A', removedAt: 1765200000000 },
+      { path: dir, index: 'OLD_B', removedAt: 1765200000001 },
+    ],
+  });
+  // 目录里另有 1 个未登记的 md：只用于证明它不会被纳入清理集合
+  fs.writeFileSync(path.join(dir, 'OLD_A.md'), '# a', 'utf8');
+  fs.writeFileSync(path.join(dir, 'OLD_B.md'), '# b', 'utf8');
+  fs.writeFileSync(path.join(dir, '随手笔记.md'), '# keep', 'utf8');
+
+  // 与 cleanup.js 一致：清理目标只由 project.orphanIndexes 推导，不扫描目录
+  const cleanable = project.orphanIndexes.map((o) => projectModel.joinPath(o.path, projectModel.mdFileName(o.index)));
+  const names = cleanable.map((f) => path.basename(f)).sort();
+  assert.strictEqual(cleanable.length, 2);
+  assert.deepStrictEqual(names, ['OLD_A.md', 'OLD_B.md']);
+  assert.ok(names.indexOf('随手笔记.md') === -1, '未登记的 md 不应进入清理集合');
+  assert.strictEqual(
+    fs.readdirSync(dir).filter((f) => f.toLowerCase().endsWith('.md')).length,
+    3,
+    '目录里应有 3 个 md'
+  );
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+check('normalizeProject 兜底：缺字段取默认值，非法台账项被过滤', () => {
+  const empty = projectModel.normalizeProject();
+  assert.strictEqual(empty.rootPath, '');
+  assert.deepStrictEqual(empty.tags, []);
+  assert.deepStrictEqual(empty.orphanIndexes, []);
+
+  const messy = projectModel.normalizeProject({
+    rootPath: 123,
+    tags: [{ id: 't1' }, null, 'x'],
+    orphanIndexes: [{ index: 'A' }, 0, null],
+  });
+  assert.strictEqual(messy.rootPath, '', '非字符串 rootPath 应回落到空串');
+  assert.strictEqual(messy.tags.length, 1);
+  assert.strictEqual(messy.orphanIndexes.length, 1);
+});
+
+console.log('[18] 项目管理 · 清理失效索引的结算（model.summarize / pathKey）');
+const orphanOf = (p, index, removedAt) => ({ path: p, index: index, removedAt: removedAt });
+const outcomeOf = (key, extra) => Object.assign({ key: key, ok: false, missing: false, error: '' }, extra);
+const CLEAN_DIR = 'D:\\proj\\2_WIP';
+
+function threeOrphans() {
+  return [orphanOf(CLEAN_DIR, 'A', 1), orphanOf(CLEAN_DIR, 'B', 2), orphanOf(CLEAN_DIR, 'C', 3)];
+}
+
+check('全部成功：3 项勾选 3 项 ok → 剩余为空、removedCount=3', () => {
+  const list = threeOrphans();
+  const keys = list.map((o) => projectModel.orphanKey(o));
+  const out = projectModel.summarize(
+    list,
+    keys,
+    keys.map((k) => outcomeOf(k, { ok: true }))
+  );
+  assert.strictEqual(out.remaining.length, 0);
+  assert.strictEqual(out.removedCount, 3);
+  assert.deepStrictEqual(out.failed, []);
+  assert.strictEqual(out.statusText, '已清理 3 项');
+});
+
+check('部分失败：成功的出账，outside-dir 的留在剩余台账并进失败明细', () => {
+  const list = threeOrphans();
+  const keys = list.map((o) => projectModel.orphanKey(o));
+  const out = projectModel.summarize(list, keys, [
+    outcomeOf(keys[0], { ok: true }),
+    outcomeOf(keys[1], { ok: true }),
+    outcomeOf(keys[2], { ok: false, error: 'outside-dir' }),
+  ]);
+  assert.strictEqual(out.remaining.length, 1);
+  assert.strictEqual(out.remaining[0].index, 'C');
+  assert.strictEqual(out.removedCount, 2);
+  assert.strictEqual(out.failed.length, 1);
+  assert.strictEqual(out.failed[0].key, keys[2]);
+  assert.strictEqual(out.failed[0].orphan.index, 'C');
+  assert.strictEqual(out.failed[0].errorText, '文件不在该目录下，已跳过');
+  assert.strictEqual(out.statusText, '已清理 2 项，1 项未处理（见下）');
+});
+
+check('missing 计成功：文件本就不在，台账该条同样清掉', () => {
+  const list = [orphanOf(CLEAN_DIR, 'GONE', 1)];
+  const key = projectModel.orphanKey(list[0]);
+  const out = projectModel.summarize(list, [key], [outcomeOf(key, { ok: false, missing: true, error: 'not-found' })]);
+  assert.strictEqual(out.remaining.length, 0);
+  assert.strictEqual(out.removedCount, 1);
+  assert.deepStrictEqual(out.failed, []);
+  assert.strictEqual(out.statusText, '已清理 1 项');
+});
+
+check('未勾选不动：3 项只勾 1 项，清完后仍剩 2 项（原样保留）', () => {
+  const list = threeOrphans();
+  const key = projectModel.orphanKey(list[0]);
+  const out = projectModel.summarize(list, [key], [outcomeOf(key, { ok: true })]);
+  assert.strictEqual(out.remaining.length, 2);
+  assert.strictEqual(out.remaining[0], list[1]);
+  assert.strictEqual(out.remaining[1], list[2]);
+  assert.strictEqual(out.removedCount, 1);
+  assert.deepStrictEqual(out.failed, []);
+});
+
+check('空勾选：一条都不动，文案为「没有勾选任何条目」', () => {
+  const list = threeOrphans();
+  const out = projectModel.summarize(list, [], []);
+  assert.strictEqual(out.statusText, '没有勾选任何条目');
+  assert.strictEqual(out.remaining.length, list.length);
+  assert.strictEqual(out.remaining[0], list[0]);
+  assert.strictEqual(out.removedCount, 0);
+  assert.deepStrictEqual(out.failed, []);
+});
+
+check('路径判重同一口径：盘符大小写 / 分隔符 / 尾斜杠都不影响', () => {
+  assert.strictEqual(projectModel.pathKey('D:\\A\\b'), projectModel.pathKey('d:/a/b/'));
+  assert.strictEqual(projectModel.pathKey('D:\\A\\b'), projectModel.pathKey('d:\\a\\b\\\\'));
+  assert.strictEqual(projectModel.pathKey('D:/A/B'), projectModel.pathKey('D:\\a\\b'));
+  // 旧的两套口径（cleanup.keyOf 连 removedAt 一起比、sameOrphan 要求 removedAt 相等）会把同一条判成不同
+  const a = orphanOf(CLEAN_DIR, 'A', 1);
+  const b = orphanOf(CLEAN_DIR, 'A', 2);
+  assert.strictEqual(projectModel.orphanKey(a), projectModel.orphanKey(b), '同一目录同一索引名应判为同一条');
+  const legacyKeyOf = (o) => [o && o.path, o && o.index, o && o.removedAt].join('|');
+  assert.notStrictEqual(legacyKeyOf(a), legacyKeyOf(b), '旧 keyOf 口径确实判不同');
+});
+
+check('主进程错误码翻成中文短语，未知码不裸奔', () => {
+  assert.strictEqual(projectModel.cleanupErrorText('invalid-index'), '索引名非法，已跳过');
+  assert.strictEqual(projectModel.cleanupErrorText('not-a-file'), '目标不是 .md 文件，已跳过');
+  assert.strictEqual(projectModel.cleanupErrorText('outside-dir'), '文件不在该目录下，已跳过');
+  assert.strictEqual(projectModel.cleanupErrorText('eacces'), '未能移入回收站');
+  assert.strictEqual(projectModel.cleanupErrorText(''), '未能移入回收站');
 });
 
 console.log('\n全部通过：' + passed + ' 项');

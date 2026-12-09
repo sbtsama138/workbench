@@ -9,6 +9,7 @@
 const { app, BrowserWindow, ipcMain, Menu, screen } = require('electron');
 const path = require('node:path');
 const createStore = require('./lib/store');
+const projectFs = require('./lib/project-fs');
 
 const APP_TITLE = '工作台';
 
@@ -40,6 +41,30 @@ function registerIpc() {
   ipcMain.handle('store:load', () => store.load());
 
   ipcMain.handle('store:save', (_evt, payload) => store.save(payload));
+
+  // ---------- 项目管理（文件层，见 lib/project-fs.js） ----------
+  // 统一前缀 wb-project:*，preload 侧一一对应 window.wbProject
+  ipcMain.handle('wb-project:pick-directory', (evt) =>
+    projectFs.pickDirectory(BrowserWindow.fromWebContents(evt.sender))
+  );
+  ipcMain.handle('wb-project:create-tree', (_evt, rootPath) => projectFs.createTree(rootPath));
+  ipcMain.handle('wb-project:ensure-index', (_evt, dirPath, indexName) =>
+    projectFs.ensureIndex(dirPath, indexName)
+  );
+  ipcMain.handle('wb-project:append-entry', (_evt, dirPath, indexName, fileName, stamp) =>
+    projectFs.appendEntry(dirPath, indexName, fileName, stamp)
+  );
+  ipcMain.handle('wb-project:read-history', (_evt, dirPath, indexName) =>
+    projectFs.readHistory(dirPath, indexName)
+  );
+  ipcMain.handle('wb-project:move-files', (_evt, dirPath, filePaths, options) =>
+    projectFs.moveFiles(dirPath, filePaths, options)
+  );
+  ipcMain.handle('wb-project:trash-index', (_evt, dirPath, indexName) =>
+    projectFs.trashIndex(dirPath, indexName)
+  );
+  ipcMain.handle('wb-project:open-path', (_evt, dirPath) => projectFs.openPath(dirPath));
+  ipcMain.handle('wb-project:path-info', (_evt, targetPath) => projectFs.pathInfo(targetPath));
 }
 
 // ---------- 窗口 ----------

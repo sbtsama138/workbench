@@ -1,0 +1,491 @@
+'use strict';
+
+/**
+ * 项目流程冒烟（真实 Electron 窗口，show:false）
+ * ---------------------------------------------------------------
+ * 在真实渲染进程 + 真实主进程 IPC 上跑完「建项目 → 建标签 → 界面反映 → 移动文件
+ * → 查历史 → 删标签+清理 → 重启保持」七段，验证项目管理模块的端到端行为。
+ *
+ * 隔离红线（见 AGENTS.md 第 6 节）：
+ *   - 全程 WB_DATA_DIR 指向 os.tmpdir() 下的临时目录，不碰真实 %APPDATA%\Workbench
+ *   - pickDirectory 换成「直接返回临时根」，绝不弹系统对话框
+ *   - 回收站换成替身：记录调用 + 把文件搬进临时目录下的假回收站（不进系统回收站）
+ *   - 所有文件操作目标都必须落在临时根内，越界直接抛错
+ *
+ * 运行：npm run smoke:project
+ */
+
+// 用纯 node 启动时自举成真实 electron 进程：ELECTRON_RUN_AS_NODE=1 会让 electron
+// 退化成纯 Node，app / ipcMain 都不存在（与 scripts/run-smoke.js 同一处理）。
+if (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE) {
+  const { spawn } = require('node:child_process');
+  const pathMod = require('node:path');
+  const electron = require('electron');
+  const env = Object.assign({}, process.env);
+  delete env.ELECTRON_RUN_AS_NODE;
+  const child = spawn(electron, [pathMod.join(__dirname, 'project-flow-smoke.js')], {
+    stdio: 'inherit',
+    env: env,
+  });
+  child.on('exit', (code) => process.exit(code === null ? 1 : code));
+  return;
+}
+
+const { app, BrowserWindow, ipcMain } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-project-smoke-'));
+process.env.WB_DATA_DIR = path.join(tmpRoot, 'data');
+
+const store = require('../lib/store');
+const inst = store.init({ getPath: () => process.env.WB_DATA_DIR });
+const { createProjectFs } = require('../lib/project-fs');
+// 只用纯逻辑（pathKey / orphanKey / summarize / formatStamp），不碰界面
+const M = require('../src/modules/project/model');
+
+// 「重启保持」要销毁最后一个窗口再重建。Electron 默认在「所有窗口关闭」时退出应用，
+// 不挂这个空监听的话，新窗口的 loadFile 会因进程正在退出而报 ERR_FAILED(-2)。
+app.on('window-all-closed', () => {});
+
+const TEMPLATE = path.join(__dirname, '..', 'assets', 'project-template.json');
+const fakeBin = path.join(tmpRoot, '.fake-recycle-bin');
+const trashCalls = [];
+
+const pfs = createProjectFs({
+  templatePath: TEMPLATE,
+  // 替身回收站：记录调用，并把文件搬到临时目录里的假回收站。
+  // 必须真的搬走文件，否则「文件已不在原处」这条断言就成了假通过。
+  trash: async (target) => {
+    trashCalls.push(target);
+    fs.mkdirSync(fakeBin, { recursive: true });
+    fs.renameSync(target, path.join(fakeBin, path.basename(target)));
+  },
+});
+
+let pickTarget = tmpRoot; // pickDirectory 的返回：临时根，绝不弹对话框
+let win = null;
+const errors = [];
+const results = [];
+let failed = 0;
+
+// ---------------- 断言与等待 ----------------
+
+function check(section, name, ok, detail) {
+  results.push({ section: section, name: name, ok: !!ok });
+  if (!ok) failed++;
+  console.log((ok ? 'PASS ' : 'FAIL ') + '[' + section + '] ' + name + (ok || !detail ? '' : '  · ' + detail));
+}
+
+function sec(no, title) {
+  console.log('\n--- ' + no + '. ' + title + ' ---');
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function waitFor(fn, timeoutMs) {
+  const deadline = Date.now() + (timeoutMs || 8000);
+  while (Date.now() < deadline) {
+    try {
+      const v = await fn();
+      if (v) return v;
+    } catch (_) {}
+    await sleep(80);
+  }
+  return null;
+}
+
+function run(js) {
+  return win.webContents.executeJavaScript(js, true);
+}
+
+function diskData() {
+  return JSON.parse(fs.readFileSync(inst.file, 'utf8'));
+}
+
+function diskProject() {
+  const d = diskData();
+  return d.projects.find((p) => p.id === d.activeProjectId) || d.projects[0] || null;
+}
+
+/** 越界守卫：任何文件操作都不许跑出临时根 */
+function inside(p) {
+  const abs = path.resolve(String(p));
+  const base = path.resolve(tmpRoot);
+  if (abs !== base && abs.indexOf(base + path.sep) !== 0) throw new Error('越界路径: ' + abs);
+  return abs;
+}
+
+function walk(root, out) {
+  const acc = out || { dirs: [], files: [] };
+  fs.readdirSync(root).forEach((name) => {
+    const p = path.join(root, name);
+    if (fs.lstatSync(p).isDirectory()) {
+      acc.dirs.push(p);
+      walk(p, acc);
+    } else {
+      acc.files.push(p);
+    }
+  });
+  return acc;
+}
+
+const today = () => M.formatStamp(new Date()).slice(0, 10);
+
+// ---------------- 窗口 ----------------
+
+async function bootWindow() {
+  win = new BrowserWindow({
+    width: 1280,
+    height: 860,
+    show: false, // 全程不可见，不抢焦点、不弹任何窗口
+    webPreferences: {
+      preload: path.join(__dirname, '..', 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  win.webContents.on('console-message', (_e, level, message) => {
+    if (message && message.indexOf('Electron Security Warning') !== -1) return;
+    if (level >= 2) errors.push(message);
+  });
+  win.webContents.on('render-process-gone', (_e, d) => errors.push('renderer gone: ' + d.reason));
+
+  await win.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
+  return !!(await waitFor(
+    async () => run("!!(window.Workbench && window.Workbench.kernel && document.querySelector('#nav .nav-item'))"),
+    15000
+  ));
+}
+
+/** 走真实界面新建项目：点悬浮按钮 → 填名称 → 下一步（pickDirectory 走替身） */
+async function newProjectViaUi(name) {
+  const clicked = await run(`(function(){
+    var b = document.querySelector('.proj-dock-btn[data-dock="new-project"]');
+    if (!b) return false;
+    var opt = { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: 0 };
+    b.dispatchEvent(new PointerEvent('pointerdown', opt));
+    b.dispatchEvent(new PointerEvent('pointerup', opt));
+    return true;
+  })()`);
+  if (!clicked) return false;
+
+  const shown = await waitFor(async () => run("document.querySelectorAll('.wb-dialog .fd-input').length"), 5000);
+  if (!shown) return false;
+
+  await run(`(function(){
+    var input = document.querySelector('.wb-dialog .fd-input');
+    input.value = ${JSON.stringify(name)};
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    var btns = document.querySelectorAll('.wb-dialog-foot button');
+    btns[btns.length - 1].click();
+  })()`);
+  return true;
+}
+
+/** 关掉「项目已创建」这类单按钮提示（只点最后那个按钮，等价于用户点「我知道了」） */
+async function closeMessageDialog() {
+  await waitFor(async () => run("document.querySelectorAll('.wb-dialog-foot button').length"), 5000);
+  await run(`(function(){
+    var btns = document.querySelectorAll('.wb-dialog-foot button');
+    if (btns.length) btns[btns.length - 1].click();
+  })()`);
+  await waitFor(async () => run("document.querySelectorAll('.wb-dialog').length === 0"), 3000);
+}
+
+// ---------------- 主流程 ----------------
+
+app.whenReady().then(mainFlow).catch((e) => {
+  console.log('FAIL [流程] 冒烟脚本执行异常  · ' + (e && e.stack ? e.stack : e));
+  failed++;
+  finish();
+});
+
+async function mainFlow() {
+  const S0 = '0 环境准备';
+  const S1 = '1 建项目';
+  const S2 = '2 建标签';
+  const S3 = '3 界面反映';
+  const S4 = '4 移动文件';
+  const S5 = '5 查历史';
+  const S6 = '6 删标签+清理';
+  const S7 = '7 重启保持';
+
+  sec('0', '环境准备');
+  check(S0, '数据目录指向临时根（不写真实 workbench-data.json）', inside(process.env.WB_DATA_DIR) === path.resolve(process.env.WB_DATA_DIR), process.env.WB_DATA_DIR);
+  const booted = await bootWindow();
+  check(S0, '窗口就绪且内核已启动', booted, '期望 #nav 里有模块按钮，实际超时未出现');
+  if (!booted) return finish();
+
+  await run("window.Workbench.kernel.open('project')");
+  const mounted = await waitFor(async () => run("!!document.querySelector('.proj-dock')"), 8000);
+  check(S0, '项目管理模块已挂载（悬浮按钮区出现）', mounted, '期望 .proj-dock，实际未渲染');
+
+  // ---- 段 1：建项目 ----
+  sec('1', '建项目');
+  const projDir = path.join(tmpRoot, 'proj');
+  const tree = await run(`window.wbProject.createTree(${JSON.stringify(projDir)})`);
+  const walked = walk(projDir);
+  check(
+    S1,
+    'createTree 建出恰好 45 个目录',
+    !!tree && tree.ok === true && walked.dirs.length === 45,
+    '期望 ok=true 且 45 个目录，实际 ok=' + (tree && tree.ok) + ' error=' + (tree && tree.error) + ' 目录数=' + walked.dirs.length
+  );
+  const topDirs = fs.readdirSync(projDir).filter((n) => fs.statSync(path.join(projDir, n)).isDirectory());
+  check(
+    S1,
+    '5 个顶层目录齐全且含 4_DOCS/229 其他',
+    topDirs.length === 5 && walked.dirs.some((p) => path.relative(projDir, p) === path.join('4_DOCS', '229 其他')),
+    '期望 5 个顶层 + 4_DOCS/229 其他，实际顶层=' + JSON.stringify(topDirs)
+  );
+  const thumbs = walked.files.filter((f) => path.basename(f).toLowerCase() === 'thumbs.db');
+  check(S1, '目录里没有 Thumbs.db', thumbs.length === 0, '期望 0 个，实际 ' + thumbs.length + ' 个：' + thumbs.join(','));
+
+  const picked = await run('window.wbProject.pickDirectory()');
+  check(S1, 'pickDirectory 走替身：直接返回临时根，不弹系统对话框', picked === tmpRoot, '期望 ' + tmpRoot + '，实际 ' + picked);
+
+  const projName = '冒烟项目';
+  const uiDone = await newProjectViaUi(projName);
+  const created = uiDone
+    ? await waitFor(async () => {
+        const p = diskProject();
+        return p && p.name === projName && p.rootPath ? p : null;
+      }, 8000)
+    : null;
+  check(
+    S1,
+    '界面新建项目后落盘（名字 + rootPath 指向临时根下同名目录）',
+    !!created && path.resolve(created.rootPath) === path.resolve(path.join(tmpRoot, projName)),
+    '期望 rootPath=' + path.join(tmpRoot, projName) + '，实际 ' + (created ? created.rootPath : '未落盘')
+  );
+  await closeMessageDialog();
+  const uiTree = created ? walk(created.rootPath) : { dirs: [] };
+  check(S1, '界面新建的项目目录同样是 45 个目录', uiTree.dirs.length === 45, '期望 45，实际 ' + uiTree.dirs.length);
+
+  const rootPath = created ? created.rootPath : path.join(tmpRoot, projName);
+  const dirA = path.join(rootPath, '2_WIP', '01_2D');
+  const dirB = path.join(rootPath, '2_WIP', '02_3D');
+  const projA = JSON.stringify(dirA);
+  const projB = JSON.stringify(dirB);
+
+  // ---- 段 2：建标签 ----
+  sec('2', '建标签');
+  const tagsWritten = await run(`window.Workbench.storage.update(function (d) {
+    var p = d.projects.find(function (x) { return x.id === d.activeProjectId; });
+    p.tags = [
+      { id: 'tag_a', section: 'parts',    name: '零件 2D', index: 'index-a', path: ${projA}, createdAt: Date.now() },
+      { id: 'tag_b', section: 'env',      name: '环境件',  index: 'index-b', path: ${projB}, createdAt: Date.now() },
+      { id: 'tag_c', section: 'delivery', name: '交付物',  index: 'index-c', path: ${projB}, createdAt: Date.now() }
+    ];
+  })`);
+  check(S2, '3 个标签写入 storage（parts/env/delivery 各一）', !!tagsWritten && tagsWritten.ok === true, '期望 ok=true，实际 ' + JSON.stringify(tagsWritten));
+
+  const ensured = [];
+  for (const item of [
+    { dir: dirA, index: 'index-a' },
+    { dir: dirB, index: 'index-b' },
+    { dir: dirB, index: 'index-c' },
+  ]) {
+    const res = await run(`window.wbProject.ensureIndex(${JSON.stringify(item.dir)}, ${JSON.stringify(item.index)})`);
+    ensured.push(!!res && res.ok === true && fs.existsSync(path.join(item.dir, item.index + '.md')));
+  }
+  check(S2, 'ensureIndex 真实创建 3 个 md 文件', ensured.every(Boolean), '期望 3/3，实际 ' + ensured.filter(Boolean).length + '/3');
+
+  // ---- 段 3：界面反映 ----
+  sec('3', '界面反映');
+  await run("window.Workbench.kernel.open('project')");
+  const cards = await waitFor(async () => run("document.querySelectorAll('.proj-card').length"), 8000);
+  check(S3, '版块里出现 3 张标签卡片', cards === 3, '期望 3 张，实际 ' + cards);
+  const secCount = await run("document.querySelectorAll('.proj-sec').length");
+  check(S3, '3 个版块都在', secCount === 3, '期望 3 个，实际 ' + secCount);
+  const barName = await run("(function(){ var n = document.querySelector('.proj-bar-name'); return n ? n.textContent : ''; })()");
+  check(S3, '顶部项目标签显示项目名', barName === projName, '期望 ' + projName + '，实际 ' + barName);
+  const cardNames = await run("[].map.call(document.querySelectorAll('.proj-card-name'), function(n){ return n.textContent; })");
+  check(
+    S3,
+    '卡片名称与标签一致',
+    Array.isArray(cardNames) && ['零件 2D', '环境件', '交付物'].every((n) => cardNames.indexOf(n) !== -1),
+    '期望含三张标签名，实际 ' + JSON.stringify(cardNames)
+  );
+
+  // ---- 段 4：移动文件 ----
+  sec('4', '移动文件');
+  const inbox = path.join(tmpRoot, 'inbox');
+  fs.mkdirSync(inbox, { recursive: true });
+  const names = ['前保险杠.stp', '后视镜支架.stp'];
+  const srcs = names.map((n) => path.join(inbox, n));
+  srcs.forEach((p, i) => fs.writeFileSync(p, 'ISO-10303-21;\n// ' + names[i] + '\n', 'utf8'));
+
+  const mv = await run(`window.wbProject.moveFiles(${projA}, ${JSON.stringify(srcs)}, { overwrite: false })`);
+  const sourcesGone = srcs.every((p) => !fs.existsSync(p));
+  const targetsThere = names.every((n) => fs.existsSync(path.join(dirA, n)));
+  check(
+    S4,
+    'moveFiles 搬走 2 个 .stp（源消失、目标出现）',
+    !!mv && mv.ok === true && Array.isArray(mv.moved) && mv.moved.length === 2 && sourcesGone && targetsThere,
+    '期望 moved=2 且源消失目标存在，实际 moved=' + (mv && mv.moved && mv.moved.length) + ' 源已删=' + sourcesGone + ' 目标就位=' + targetsThere
+  );
+
+  const stamp = M.formatStamp(new Date());
+  const appended = [];
+  for (const n of names) {
+    const res = await run(`window.wbProject.appendEntry(${projA}, 'index-a', ${JSON.stringify(n)}, ${JSON.stringify(stamp)})`);
+    appended.push(!!res && res.ok === true);
+  }
+  const mdText = fs.readFileSync(path.join(dirA, 'index-a.md'), 'utf8');
+  const headings = mdText.split(/\r?\n/).filter((l) => l.trim());
+  const headingOk = headings.every((l) => /^# .+ \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(l.trim()));
+  check(
+    S4,
+    'appendEntry 写入 2 条「# 文件名 时间」一级标题',
+    appended.every(Boolean) && headings.length === 2 && headingOk,
+    '期望 2 条合法一级标题，实际 ' + headings.length + ' 条：' + JSON.stringify(headings)
+  );
+
+  const histA = await run(`window.wbProject.readHistory(${projA}, 'index-a')`);
+  check(
+    S4,
+    'readHistory 读回 2 条',
+    !!histA && histA.ok === true && histA.entries.length === 2,
+    '期望 2 条，实际 ' + (histA && histA.entries && histA.entries.length) + ' error=' + (histA && histA.error)
+  );
+
+  // ---- 段 5：查历史 ----
+  sec('5', '查历史');
+  const titles = histA && histA.entries ? histA.entries.map((e) => e.title) : [];
+  check(
+    S5,
+    '历史条目标题与写入的文件名一致（顺序一致）',
+    titles.length === 2 && titles[0] === names[0] && titles[1] === names[1],
+    '期望 ' + JSON.stringify(names) + '，实际 ' + JSON.stringify(titles)
+  );
+  const dates = histA && histA.entries ? histA.entries.map((e) => e.date) : [];
+  check(
+    S5,
+    '条目日期为今天',
+    dates.length === 2 && dates.every((d) => d === today()),
+    '期望 ' + today() + '，实际 ' + JSON.stringify(dates)
+  );
+
+  // ---- 段 6：删标签 + 清理 ----
+  sec('6', '删标签+清理');
+  const deleted = await run(`window.Workbench.storage.update(function (d) {
+    var p = d.projects.find(function (x) { return x.id === d.activeProjectId; });
+    var tag = p.tags.find(function (t) { return t.id === 'tag_b'; });
+    p.tags = p.tags.filter(function (t) { return t.id !== 'tag_b'; });
+    var record = { path: tag.path, index: tag.index, removedAt: Date.now() };
+    var key = window.WBProjectModel.orphanKey(record);
+    var same = p.orphanIndexes.find(function (o) { return o && window.WBProjectModel.orphanKey(o) === key; });
+    if (same) same.removedAt = record.removedAt;
+    else p.orphanIndexes.push(record);
+  })`);
+  const orphans = diskProject().orphanIndexes;
+  check(
+    S6,
+    '删标签后台账记 1 条（path + index + removedAt）',
+    !!deleted && deleted.ok === true && Array.isArray(orphans) && orphans.length === 1 &&
+      orphans[0].index === 'index-b' && path.resolve(orphans[0].path) === path.resolve(dirB) && !!orphans[0].removedAt,
+    '期望 1 条 index-b@' + dirB + '，实际 ' + JSON.stringify(orphans)
+  );
+
+  const mdB = path.join(dirB, 'index-b.md');
+  const tr = await run(`window.wbProject.trashIndex(${projB}, 'index-b')`);
+  check(
+    S6,
+    'trashIndex 走替身：收到 1 次调用，md 已不在原处',
+    !!tr && tr.ok === true && trashCalls.length === 1 && path.resolve(trashCalls[0]) === path.resolve(mdB) && !fs.existsSync(mdB),
+    '期望 ok=true、1 次调用、文件消失，实际 ok=' + (tr && tr.ok) + ' 调用=' + JSON.stringify(trashCalls) + ' 仍在=' + fs.existsSync(mdB)
+  );
+
+  const key = M.orphanKey(orphans[0]);
+  const sum = M.summarize(orphans, [key], [{ key: key, ok: true, missing: false, error: '' }]);
+  check(
+    S6,
+    'summarize 正确出账（remaining 为空、removedCount=1）',
+    sum.remaining.length === 0 && sum.removedCount === 1 && sum.failed.length === 0,
+    '期望 remaining=[] removedCount=1，实际 remaining=' + sum.remaining.length + ' removedCount=' + sum.removedCount
+  );
+
+  const cardsAfterDelete = await waitFor(async () => {
+    const n = await run("document.querySelectorAll('.proj-card').length");
+    return n === 2 ? n : null;
+  }, 5000);
+  check(S6, '删标签后界面剩 2 张卡片', cardsAfterDelete === 2, '期望 2 张，实际 ' + cardsAfterDelete);
+
+  // ---- 段 7：重启保持 ----
+  sec('7', '重启保持');
+  win.destroy();
+  win = null;
+  const rebooted = await bootWindow();
+  check(S7, '同一 WB_DATA_DIR 重新建窗口可用', rebooted, '期望内核启动，实际超时');
+  if (!rebooted) return finish();
+
+  await run("window.Workbench.kernel.open('project')");
+  const cards2 = await waitFor(async () => run("document.querySelectorAll('.proj-card').length"), 8000);
+  check(S7, '重启后标签只剩 2 个', cards2 === 2, '期望 2 张，实际 ' + cards2);
+  const barName2 = await run("(function(){ var n = document.querySelector('.proj-bar-name'); return n ? n.textContent : ''; })()");
+  check(S7, '重启后项目名仍在', barName2 === projName, '期望 ' + projName + '，实际 ' + barName2);
+  const after = diskProject();
+  const idx = after && Array.isArray(after.tags) ? after.tags.map((t) => t.index) : [];
+  check(
+    S7,
+    '重启后 rootPath 与剩余索引都在（磁盘为准）',
+    !!after && path.resolve(after.rootPath) === path.resolve(rootPath) && idx.join(',') === 'index-a,index-c',
+    '期望 rootPath=' + rootPath + ' 索引=index-a,index-c，实际 ' + (after ? after.rootPath : '无项目') + ' ' + JSON.stringify(idx)
+  );
+  const info = await run(`window.wbProject.pathInfo(${JSON.stringify(rootPath)})`);
+  check(S7, '重启后项目目录仍可访问', !!info && info.exists === true && info.isDirectory === true, '期望存在且是目录，实际 ' + JSON.stringify(info));
+
+  check('整体', '运行期间无渲染进程报错', errors.length === 0, '期望 0 条，实际 ' + errors.join(' | '));
+  finish();
+}
+
+// ---------------- 收尾 ----------------
+
+function finish() {
+  console.log('\n===== 项目流程冒烟 =====');
+  const bySection = {};
+  results.forEach((r) => {
+    if (!bySection[r.section]) bySection[r.section] = { pass: 0, fail: 0 };
+    if (r.ok) bySection[r.section].pass++;
+    else bySection[r.section].fail++;
+  });
+  Object.keys(bySection).forEach((s) => {
+    console.log('  ' + s + ': ' + bySection[s].pass + ' 通过' + (bySection[s].fail ? ' / ' + bySection[s].fail + ' 失败' : ''));
+  });
+  const passed = results.length - failed;
+  console.log(failed ? '通过 ' + passed + ' 项，失败 ' + failed + ' 项' : '通过 ' + passed + ' 项（全部通过）');
+  if (failed) console.log('临时目录未清理，便于排查: ' + tmpRoot);
+  else {
+    try {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    } catch (_) {}
+  }
+  app.exit(failed ? 1 : 0);
+}
+
+// ---------------- IPC（与 main.js 一一对应，只换了 pickDirectory 与回收站） ----------------
+
+function handle(channel, fn) {
+  ipcMain.handle(channel, (_evt, ...args) => fn(...args));
+}
+
+handle('store:load', () => inst.load());
+handle('store:save', (payload) => inst.save(payload));
+handle('wb-project:pick-directory', () => pickTarget);
+handle('wb-project:create-tree', (rootPath) => pfs.createTree(inside(rootPath)));
+handle('wb-project:ensure-index', (dirPath, indexName) => pfs.ensureIndex(inside(dirPath), indexName));
+handle('wb-project:append-entry', (dirPath, indexName, fileName, stamp) =>
+  pfs.appendEntry(inside(dirPath), indexName, fileName, stamp)
+);
+handle('wb-project:read-history', (dirPath, indexName) => pfs.readHistory(inside(dirPath), indexName));
+handle('wb-project:move-files', (dirPath, filePaths, options) =>
+  pfs.moveFiles(inside(dirPath), (filePaths || []).map(inside), options)
+);
+handle('wb-project:trash-index', (dirPath, indexName) => pfs.trashIndex(inside(dirPath), indexName));
+handle('wb-project:open-path', (dirPath) => pfs.openPath(inside(dirPath)));
+handle('wb-project:path-info', (targetPath) => pfs.pathInfo(inside(targetPath)));

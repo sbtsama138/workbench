@@ -9,6 +9,7 @@
     "start": "electron .",
     "check": "node scripts/selfcheck.js",
     "smoke": "node scripts/run-smoke.js",
+    "smoke:project": "node scripts/project-flow-smoke.js",
     "pack": "node scripts/pack.js"
   },
   "devDependencies": {
