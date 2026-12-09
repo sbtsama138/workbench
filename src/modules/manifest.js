@@ -1,0 +1,23 @@
+/**
+ * 模块清单
+ * ---------------------------------------------------------------
+ * 新增功能的标准动作：在 modules/ 下新建目录并实现 module.js，
+ * 然后把模块 id 加进下面的数组。框架会自动加载、注册并出现在侧栏。
+ * 不需要改动 kernel、bus 或其他任何已有模块。
+ *
+ * 条目两种写法：
+ *   'home'            模块入口，加载 modules/home/module.js
+ *   'home/model.js'   模块内部拆分出来的辅助脚本，按清单顺序先于入口加载
+ * 模块内部的辅助脚本不要调用 register，也不要在顶层访问 storage（此时数据还没就绪）。
+ */
+window.WorkbenchManifest = {
+  modules: [
+    'home/model.js',
+    'home/fields.js',
+    'home/ui.js',
+    'home/canvas-model.js',
+    'home/canvas.js',
+    'home/panels.js',
+    'home/module.js',
+  ],
+};
