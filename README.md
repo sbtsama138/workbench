@@ -56,7 +56,8 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 - `scripts/size-check.js`：文件行数棘轮（配置 `scripts/size-baseline.json`）
 - `scripts/canvas-smoke.js`：真实 Electron 画布交互冒烟（拖动吸附/连线/删除/滚轮缩放，40 项）
 - `scripts/project-flow-smoke.js`：窗口级项目流程冒烟（建项目/标签/移动/历史/清理/重启，30 项）
-- `scripts/pack.js`：打包为 Windows 独立应用（优先用本机 Electron 缓存，离线可打）
+- `scripts/pack.js`：打包为 Windows 独立应用（优先用本机 Electron 缓存，离线可打；成功后只保留最近 2 个产物目录）
+- `scripts/pack-prune-check.js`：产物清理逻辑自检（7 项，用临时目录，不碰真实 `release/`）
 - `scripts/make-shortcut.js`：创建桌面快捷方式
 
 ## 开发
@@ -64,7 +65,7 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 ```bash
 npm install
 npm start
-npm run check       # 纯 Node 快测，约 2 秒：selfcheck(62) + project-fs-check(81) + size-check(3)
+npm run check       # 纯 Node 快测，约 3 秒：selfcheck(62) + project-fs-check(81) + size-check(3) + pack-prune(7)
 npm run verify      # 快测 + 两个真实 Electron 冒烟(40+30)，约 10 秒，合并前跑一次
 npm run smoke       # 只跑画布交互冒烟；真实 Electron、临时目录
 npm run smoke:project  # 只跑项目流程冒烟；真实 Electron、临时目录
@@ -84,6 +85,8 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm install
 ```bash
 ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm run pack
 ```
+
+产物落在 `release/<YYYYMMDD-HHmmss>/Workbench-win32-x64/`。打包成功后脚本自动清理旧产物，只保留最近 **2** 个时间戳目录（`pack.js` 的 `KEEP_RELEASES`），刚打包出来的那个一定保留；删除失败（例如 exe 正在运行）只告警，不影响本次打包结果。
 
 ## 数据格式（v3）
 

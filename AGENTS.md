@@ -24,7 +24,7 @@
 | `assets/` | 内置资源：`project-template.json`（新项目资料树模板，随产物发布） |
 | `docs/` | 专题规范与 `archive/` 历史留档；不进产物（`pack.js:18` 排除） |
 | `.workbuddy/` | 本机 AI 工作记忆，**不入仓**（`.gitignore` 已排除）；跨会话有用的约定写进本文件 |
-| `scripts/` | 自检、冒烟、打包、行数棘轮、快捷方式脚本 |
+| `scripts/` | 自检、冒烟、打包（含产物保留策略）、行数棘轮、快捷方式脚本 |
 
 ## 3. 模块机制
 
@@ -51,15 +51,15 @@
 
 | 命令 | 真实入口 | 耗时 | 启窗口 | 说明 |
 | --- | --- | --- | --- | --- |
-| `npm run check` | `selfcheck` + `project-fs-check` + `size-check` | 约 2 秒 | 否 | 纯 Node 快测，146 项 |
+| `npm run check` | `selfcheck` + `project-fs-check` + `size-check` + `pack-prune-check` | 约 3 秒 | 否 | 纯 Node 快测，153 项 |
 | `npm run verify` | 上面三个 + 两个冒烟 | 约 10 秒 | 是，`show:false` | 合并前跑一次的完整门禁 |
 | `npm run smoke` | `scripts/run-smoke.js` → `canvas-smoke.js` | 约 7 秒 | 是，`show:false` | 派发鼠标事件验证拖动/连线/缩放，40 项 |
 | `npm run smoke:project` | `scripts/project-flow-smoke.js` | 约 4 秒 | 是，`show:false` | 建项目/标签/移动/历史/清理/重启，30 项 |
 | `npm run check:fs` / `check:size` | 同名脚本 | <1 秒 | 否 | 只跑文件层（81 项）或只跑行数棘轮 |
-| `npm run pack` | `scripts/pack.js` | 约 5 秒 | 否 | 产物 `release/<YYYYMMDD-HHmmss>/Workbench-win32-x64/Workbench.exe`；`overwrite:false`，每次一个新时间戳目录 |
+| `npm run pack` | `scripts/pack.js` | 约 5 秒 | 否 | 产物 `release/<YYYYMMDD-HHmmss>/Workbench-win32-x64/Workbench.exe`；`overwrite:false`，打包成功后只留最近 `KEEP_RELEASES`（2）个时间戳目录 |
 | `npm start` | `main.js` | 秒级 | 是 | 日常开发启动 |
 
-打包：产物 `release/<YYYYMMDD-HHmmss>/Workbench-win32-x64/`（`pack.js:62`），`overwrite:false`（`:63`），排除见 `pack.js:18`（`assets/` 必须随包），版本读 `package.json`（`:21`）。
+打包：产物 `release/<YYYYMMDD-HHmmss>/Workbench-win32-x64/`（`pack.js:128`），`overwrite:false`（`:129`），排除见 `pack.js:18`（`assets/` 必须随包），版本读 `package.json`（`:21`）。产物清理 `pruneReleases()`（`pack.js:73` 起）只认 `\d{8}-\d{6}` 目录、按名字典序留最新 2 个、刚打包的那个一票保留、删除失败只告警。
 
 ## 6. 开发约定（oil-dev）
 
@@ -77,6 +77,7 @@
 - 不进系统回收站：`trash` 可注入（`lib/project-fs.js:121`），测试传 stub 记录调用，可模拟失败。
 - 不调真实外部服务；不依赖真实桌面交互，DOM 层用 `executeJavaScript` 驱动（`scripts/canvas-smoke.js`）。
 - `size-check.js` 只读文件行数；判定逻辑是纯函数 `evaluate()`，失败分支用合成数据覆盖。
+- 产物清理用 `os.tmpdir()` 造 fixture（`scripts/pack-prune-check.js`），**不得**对仓库里的 `release/` 跑测试删除。
 
 ## 8. 风险目录与高风险操作
 
@@ -101,4 +102,5 @@
 - `src/styles.css` 2148 行是最大单体（无构建、纯 CSS，拆分要同步改引用）。
 - `home/canvas.js` 1015、`home/module.js` 949、`project/module.js` 871 行仍偏大；拖放已拆到 `drop.js`（manifest 里登记在 `module.js` 之前）。
 - 清理弹窗的勾选交互仍靠人手点（`cleanup.js` 只剩 DOM）；`model.summarize` 有纯函数用例、`smoke:project` 覆盖流程。
-- `release/` 历史产物累积（当前 3 个目录 806MB），需手动删旧时间戳目录；`docs/archive/` 两篇留档可整目录删。
+- `release/` 每个产物约 269MB；`pack.js` 已按 `KEEP_RELEASES=2` 自动保留最新 2 个，历史遗留目录仍需手动删。
+- `docs/archive/` 两篇留档可整目录删。
