@@ -64,7 +64,7 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 ```bash
 npm install
 npm start
-npm run check       # 纯 Node 快测，约 2 秒：selfcheck(62) + project-fs-check(81) + size-check(2)
+npm run check       # 纯 Node 快测，约 2 秒：selfcheck(62) + project-fs-check(81) + size-check(3)
 npm run verify      # 快测 + 两个真实 Electron 冒烟(40+30)，约 10 秒，合并前跑一次
 npm run smoke       # 只跑画布交互冒烟；真实 Electron、临时目录
 npm run smoke:project  # 只跑项目流程冒烟；真实 Electron、临时目录

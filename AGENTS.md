@@ -51,7 +51,7 @@
 
 | 命令 | 真实入口 | 耗时 | 启窗口 | 说明 |
 | --- | --- | --- | --- | --- |
-| `npm run check` | `selfcheck` + `project-fs-check` + `size-check` | 约 2 秒 | 否 | 纯 Node 快测，145 项 |
+| `npm run check` | `selfcheck` + `project-fs-check` + `size-check` | 约 2 秒 | 否 | 纯 Node 快测，146 项 |
 | `npm run verify` | 上面三个 + 两个冒烟 | 约 10 秒 | 是，`show:false` | 合并前跑一次的完整门禁 |
 | `npm run smoke` | `scripts/run-smoke.js` → `canvas-smoke.js` | 约 7 秒 | 是，`show:false` | 派发鼠标事件验证拖动/连线/缩放，40 项 |
 | `npm run smoke:project` | `scripts/project-flow-smoke.js` | 约 4 秒 | 是，`show:false` | 建项目/标签/移动/历史/清理/重启，30 项 |
