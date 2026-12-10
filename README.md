@@ -11,15 +11,25 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 - **超期报警**：每次渲染检查「未完成且已过截止日期」的节点，汇总成列表；画布节点同步标红
 - **标签配色**：工作流面板右上角 ⚙ → 更改标签颜色，用 RGB 三个值分别设置「当前阶段」「非当前阶段」底色
 - **可调布局**：点「编辑布局」进入色块预览，拖动色块右下角调整宽高，退出即保存；新面板登记后自动纳入
+- **项目管理**（第 2 个模块，左侧栏切换；与本页共用同一份项目列表，切换项目两边同步）：
+  - 顶部固定项目标签，点击下拉切换项目或「＋ 新建项目…」；新建时选父目录，按 `assets/project-template.json` 建标准资料树（`1_INCOMING_DATA` / `2_WIP` 七个分类 / `3_DELIVERY` / `4_DOCS` 33 个编号目录 / `5_MISCELLANEOUS`）
+  - 三个版块（零件管理 / 环境件管理 / 交付物管理），可逐个隐藏；每个版块下建「标签」＝名称 + 索引名 + 目标目录，建标签时同步生成同名 `.md` 索引
+  - 文件拖进标签卡片即移动归档，并向该 md 追加 `# 文件名 2026-12-09 18:30`；同名冲突逐个选覆盖或跳过
+  - 右键标签：改名、改绑路径、打开目录、查看历史、删除；历史按日期聚合 md 的一级标题
+  - 目录失效的标签标红并可重选根目录；失效索引进 `orphanIndexes` 台账，清理弹窗里勾选后移入系统回收站，并给出失败明细
+  - 右下角悬浮按钮区（设置 / 新建 / 清理），按住 1 秒进入拖拽排序
 - 模块化框架 + 统一通信总线；单个模块崩溃不影响其他模块
 
 ## 目录
 
-- `main.js`：主进程，窗口生命周期与 IPC
+- `main.js`：主进程，窗口生命周期与 `store:*` / `wb-project:*` IPC
+- `preload.js`：contextBridge 暴露 `wbHost`（数据读写）与 `wbProject`（文件层能力 + `getDroppedPath`）
 - `lib/store.js`：本地数据读写、v1→v3 迁移、校验、画布几何补齐与清洗
+- `lib/project-fs.js`：主进程文件能力（建树、索引 md、批量移动、回收站，均可注入替身）
 - `src/core/bus.js`：通信总线
 - `src/core/kernel.js`：模块加载、导航、崩溃隔离
 - `src/core/storage.js`：渲染进程唯一数据写入口
+- `src/core/overlay.js`：弹窗与下拉菜单（`openDialog` / `dropdown` / `closeTransient` / `pressClick`）
 - `src/modules/manifest.js`：模块与模块内部脚本清单
 - `src/modules/home/`：首页模块
   - `module.js`：骨架、布局编辑、对话框、事件编排
@@ -29,9 +39,23 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
   - `fields.js`：字段类型注册表（展示 + 编辑控件）
   - `ui.js`：对话框、下拉菜单
   - `model.js`：日期、超期、配色、堆叠坐标（纯函数，可被 Node 直接测）
-- `docs/canvas-v3.md`：画布与数据 v3 的规格说明
-- `scripts/selfcheck.js`：数据迁移与纯逻辑自检
-- `scripts/canvas-smoke.js`：真实 Electron 画布交互冒烟（拖动吸附/连线/删除/滚轮缩放）
+- `src/modules/project/`：项目管理模块
+  - `module.js`：骨架、项目切换、标签增删改、设置与清理入口（拖放已拆到 `drop.js`）
+  - `drop.js`：拖文件归档（拖放闸门、冲突处理、批量移动、统计文案）
+  - `board.js`：三个版块与标签卡片（只管画与转发交互）
+  - `projectbar.js`：顶部固定项目标签与下拉
+  - `dock.js`：右下角悬浮按钮区（按住 1 秒拖拽排序）
+  - `dialogs.js`：新建项目 / 标签表单 / 消息框
+  - `history.js`：查看索引历史（按日期聚合）
+  - `cleanup.js`：清理失效索引弹窗（勾选、执行、结果区）
+  - `model.js`：纯逻辑（版块配置、标签校验、md 解析、清理结算、路径判重，可被 Node 直接测）
+- `assets/project-template.json`：新建项目的标准目录树模板（随产物发布，改动即改变所有新项目结构）
+- `docs/canvas-v3.md`：画布与数据 v3 的规格说明；`docs/archive/` 存已落地方案的历史留档，不再维护
+- `scripts/selfcheck.js`：数据迁移与纯逻辑自检（62 项）
+- `scripts/project-fs-check.js`：文件层建树 / 移动 / 回收站 / 路径判定检查（81 项）
+- `scripts/size-check.js`：文件行数棘轮（配置 `scripts/size-baseline.json`）
+- `scripts/canvas-smoke.js`：真实 Electron 画布交互冒烟（拖动吸附/连线/删除/滚轮缩放，40 项）
+- `scripts/project-flow-smoke.js`：窗口级项目流程冒烟（建项目/标签/移动/历史/清理/重启，30 项）
 - `scripts/pack.js`：打包为 Windows 独立应用（优先用本机 Electron 缓存，离线可打）
 - `scripts/make-shortcut.js`：创建桌面快捷方式
 
@@ -40,9 +64,14 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 ```bash
 npm install
 npm start
-npm run check   # 数据迁移 / 画布几何 / 连线清洗自检，使用临时目录
-npm run smoke   # 真实 Electron 里跑拖动吸附、连线、删除、滚轮缩放，使用临时目录
+npm run check       # 纯 Node 快测，约 2 秒：selfcheck(62) + project-fs-check(81) + size-check(2)
+npm run verify      # 快测 + 两个真实 Electron 冒烟(40+30)，约 10 秒，合并前跑一次
+npm run smoke       # 只跑画布交互冒烟；真实 Electron、临时目录
+npm run smoke:project  # 只跑项目流程冒烟；真实 Electron、临时目录
+npm run check:fs    # 只跑文件层检查；npm run check:size 只跑行数棘轮
 ```
+
+全部测试都用临时目录，不会碰真实的 `%APPDATA%\Workbench` 数据。
 
 国内镜像安装 Electron：
 
@@ -61,11 +90,13 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm run pack
 `%APPDATA%\Workbench\data\workbench-data.json`，原子写入并保留 `.bak` 备份。旧版本的文件在
 `%APPDATA%\Workbench\`（与 Electron 缓存同目录），首次启动自动搬到 `data\` 子目录。
 
-- 项目：`{ id, name, fields[], stages[], links[] }`
+- 项目：`{ id, name, createdAt, fields[], stages[], links[], rootPath, tags[], orphanIndexes[] }`
 - 字段：`{ id, name, type, options? }`（全项目共用）
 - 阶段：`{ id, name, status: 'pending'|'done', deadline: 'YYYY-MM-DD'|'', isCurrent, values{}, x, y, w, h }`
 - 连线：`{ id, from, to, label }`（纯视觉，不参与超期判断；`from/to` 指向阶段 id）
-- 全局：`settings.mindmap.{currentColor,normalColor}`、`layout.home.panels.{id}.{span,height}`
+- 资料树：`rootPath` 为项目根目录（空串＝未绑定）；`tags[]` 为 `{ id, section: 'parts'|'env'|'delivery', name, index, path, createdAt }`，`index` 只允许 `[A-Za-z0-9_-]` 且对应目录下的 `<index>.md`
+- 失效索引台账：`orphanIndexes[]` 记 `{ path, index, removedAt }`，清理成功即移除
+- 全局：`settings.mindmap.{currentColor,normalColor}`、`settings.project.{dockOrder,hiddenSections}`、`layout.home.panels.{id}.{span,height}`
 
 旧数据启动时自动迁移，结果立即落盘，原文件先备份为 `.bak`：
 
