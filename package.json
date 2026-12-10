@@ -7,7 +7,8 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "check": "node scripts/selfcheck.js && node scripts/project-fs-check.js && node scripts/size-check.js && node scripts/pack-prune-check.js",
+    "prepare": "node scripts/install-hooks.js",
+    "check": "node scripts/selfcheck.js && node scripts/project-fs-check.js && node scripts/size-check.js && node scripts/size-check-cases.js && node scripts/pack-prune-check.js",
     "check:fs": "node scripts/project-fs-check.js",
     "check:size": "node scripts/size-check.js",
     "verify": "npm run check && node scripts/run-smoke.js && node scripts/project-flow-smoke.js",

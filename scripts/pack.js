@@ -15,7 +15,7 @@ const ROOT = path.join(__dirname, '..');
 // 产物内排除：产物目录/构建产物/脚本/校验与临时目录/node_modules/内部方案文档，
 // 以及任何 .lnk 快捷方式、.gitignore 与开发约定文档 AGENTS.md（产物给最终用户，不需要开发说明）。
 // assets 不在排除范围内，模板必须随产物带上。
-const IGNORE = /(^|\/)(release|dist|build|scripts|docs|\.verify|\.workbuddy|node_modules)(\/|$)|\.lnk$|(^|\/)(\.gitignore|AGENTS\.md)$/;
+const IGNORE = /(^|\/)(release|dist|build|scripts|docs|\.verify|\.workbuddy|\.githooks|\.github|node_modules)(\/|$)|\.lnk$|(^|\/)(\.gitignore|AGENTS\.md)$/;
 
 /** 版本号以 package.json 为准，保证产物名与关于页一致 */
 const APP_VERSION = require(path.join(ROOT, 'package.json')).version;

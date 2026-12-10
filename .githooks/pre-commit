@@ -1,0 +1,10 @@
+#!/bin/sh
+# 提交前门禁：纯 Node 快测（约 3 秒，不启窗口）
+# 为什么在这里：213 项测试以前全靠人记着跑；这里把「不跑就提交不了」变成默认。
+# 紧急情况可 git commit --no-verify 跳过（有意保留的逃生口）。
+echo "[pre-commit] npm run check ..."
+if ! npm run check; then
+  echo ""
+  echo "[pre-commit] 快测未通过，已阻止提交。修好再提交；确需跳过用：git commit --no-verify"
+  exit 1
+fi

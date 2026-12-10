@@ -1,0 +1,9 @@
+#!/bin/sh
+# 推送前门禁：完整门禁（快测 + 两个真实 Electron 冒烟，约 11 秒）
+# 为什么放在推送前而不是提交前：冒烟要起窗口，速度不该压到每次提交上。
+echo "[pre-push] npm run verify ..."
+if ! npm run verify; then
+  echo ""
+  echo "[pre-push] 完整门禁未通过，已阻止推送。修好再推；确需跳过用：git push --no-verify"
+  exit 1
+fi

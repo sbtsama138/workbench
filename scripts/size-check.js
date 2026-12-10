@@ -9,8 +9,10 @@
  * 三条规则：
  *   1. 未登记在基线表里的文件，超过本目录上限即失败（新文件一律不得膨胀）。
  *   2. 登记在基线表里的存量文件，只允许变小（当前行数 > 基线即失败）。
- *   3. 基线值本身不许被改高：与 git HEAD 里的基线表逐项比较，任何一项上升即失败。
- *      （没有 git 或首次引入基线表时自动跳过，只提示）
+ *   3. 基线值本身不许被改高：与「历史基线」逐项比较，任何一项上升即失败。
+ *      历史基线按 ref 优先级取：WB_BASELINE_REF → origin/<GITHUB_BASE_REF> → origin/main → HEAD。
+ *      为什么不只比 HEAD：抬高基线一旦提交，HEAD 里就是抬高后的值，规则永远通过；
+ *      比 origin/main 才能抓到「已提交但未合并」的抬高。优先级全落空时输出提示并跳过（不再静默）。
  *
  * 上限分两档：源码 500，scripts/ 800。测试脚本按用例数合法增长，用 500 会天天误报。
  * 口径是物理行数，与 git diff 的观感一致，不做注释/空行折算。
@@ -115,13 +117,14 @@ function assert(cond, msg) {
 
 /**
  * 纯判定：不读磁盘，只吃数据，方便用例覆盖失败分支。
- * @param {{current:Object, baseline:Object|null, head:Object|null}} input
+ * @param {{current:Object, baseline:Object|null, history?:{ref:string,map:Object}|null, head?:Object|null}} input
+ *   history 优先；head 仅为兼容旧调用（等价于 history.ref = 'HEAD'）。
  * @returns {{results:Array<{level:string,name:string,detail:string}>}}
  */
 function evaluate(input) {
   const current = input.current || {};
   const baseline = input.baseline || {};
-  const head = input.head || null;
+  const history = input.history || (input.head ? { ref: 'HEAD', map: input.head } : null);
   const results = [];
 
   // 1. 基线棘轮
@@ -169,47 +172,70 @@ function evaluate(input) {
     }
   }
 
-  // 4. 基线值不许被改高（需 git HEAD 里的同一个文件）
-  if (head && Object.keys(head).length) {
+  // 4. 基线值不许被改高（对照历史基线，见文件头第 3 条）
+  if (history && Object.keys(history.map).length) {
+    const was = history.map;
     let raised = 0;
-    for (const rel of Object.keys(head)) {
-      const was = head[rel];
-      const now = baseline[rel];
-      if (now !== undefined && now > was) {
+    for (const rel of Object.keys(was)) {
+      if (baseline[rel] !== undefined && baseline[rel] > was[rel]) {
         raised++;
-        results.push({ level: 'fail', name: '基线被调高：' + rel, detail: 'HEAD ' + was + ' → 现在 ' + now + '，棘轮只许收紧' });
+        results.push({ level: 'fail', name: '基线被调高：' + rel, detail: was[rel] + ' → ' + baseline[rel] + '（对照 ' + history.ref + '），棘轮只许收紧' });
       }
     }
-    if (raised === 0) results.push({ level: 'ok', name: '基线未被调高（对照 git HEAD）', detail: '' });
+    if (raised === 0) results.push({ level: 'ok', name: '基线未被调高（对照 ' + history.ref + '）', detail: '' });
+  } else {
+    results.push({
+      level: 'notice',
+      name: '基线抬高检查未生效',
+      detail: '读不到 ' + BASELINE_REL + ' 的历史版本（无 git / shallow clone / 首次引入），本条规则本轮跳过',
+    });
   }
 
   return { results };
 }
 
-function readHeadBaseline() {
-  try {
-    const txt = execFileSync('git', ['show', 'HEAD:' + BASELINE_REL], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    const raw = JSON.parse(txt);
-    const map = {};
-    for (const k of Object.keys(raw)) {
-      const n = Number(raw[k]);
-      if (Number.isFinite(n) && n > 0) map[toPosix(k)] = n;
-    }
-    return Object.keys(map).length ? map : null;
-  } catch (_) {
-    return null; // 无 git、无 .git 或首次引入基线表：跳过第 4 条
+/** 候选历史 ref，按可信度排序：显式覆盖 → CI 的 PR 基分支 → 本地远端跟踪 → 本地 HEAD */
+function candidateRefs() {
+  const out = [];
+  if (process.env.WB_BASELINE_REF) out.push(process.env.WB_BASELINE_REF);
+  if (process.env.GITHUB_BASE_REF) out.push('origin/' + process.env.GITHUB_BASE_REF);
+  out.push('origin/main', 'HEAD');
+  return out;
+}
+
+function parseBaselineText(txt) {
+  const raw = JSON.parse(txt);
+  const map = {};
+  for (const k of Object.keys(raw)) {
+    const n = Number(raw[k]);
+    if (Number.isFinite(n) && n > 0) map[toPosix(k)] = n;
   }
+  return Object.keys(map).length ? map : null;
+}
+
+/** 取历史基线：返回 { ref, map }，全部候选都读不到返回 null */
+function readHistoryBaseline() {
+  for (const ref of candidateRefs()) {
+    try {
+      const txt = execFileSync('git', ['show', ref + ':' + BASELINE_REL], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      const map = parseBaselineText(txt);
+      if (map) return { ref, map };
+    } catch (_) {
+      // ref 不存在或该 ref 里还没有基线表：试下一个候选
+    }
+  }
+  return null;
 }
 
 function main() {
   const current = collect();
   const baseline = readBaseline();
-  const head = readHeadBaseline();
+  const history = readHistoryBaseline();
 
   console.log('文件行数棘轮（src/lib/main/preload 上限 500，scripts 上限 800）');
   if (!baseline) console.log('  提示  未找到基线表 ' + BASELINE_REL + '，按空表处理');
 
-  const { results } = evaluate({ current, baseline, head });
+  const { results } = evaluate({ current, baseline, history });
   let failed = 0;
   let passed = 0;
   for (const r of results) {
@@ -234,4 +260,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { collect, readBaseline, evaluate, limitOf, LIMITS, ROOT_FILES };
+module.exports = { collect, readBaseline, readHistoryBaseline, candidateRefs, evaluate, limitOf, LIMITS, ROOT_FILES };

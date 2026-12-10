@@ -1,0 +1,40 @@
+# 远端门禁：只跑纯 Node 快测（163 项 / 约 5 秒），不启 Electron 窗口
+# ---------------------------------------------------------------
+# 为什么不跑 npm run verify：verify 里的两个冒烟要起真实窗口，
+# GitHub 的 windows-latest 没有交互桌面，Electron 能否起来未验证；
+# 那 70 项冒烟留在本地 pre-push 钩子上跑。
+#
+# 为什么不缓存 Electron 二进制：check 不碰 Electron，用
+# ELECTRON_SKIP_BINARY_DOWNLOAD 省掉每次 ~110MB 下载。
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - name: 检出（含完整历史，基线抬高检查需要读到 origin/main）
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 纯 Node 快测（selfcheck / 文件层 / 行数棘轮 / 棘轮用例 / 产物清理）
+        run: npm run check

@@ -53,26 +53,42 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 - `docs/canvas-v3.md`：画布与数据 v3 的规格说明；`docs/archive/` 存已落地方案的历史留档，不再维护
 - `scripts/selfcheck.js`：数据迁移与纯逻辑自检（62 项）
 - `scripts/project-fs-check.js`：文件层建树 / 移动 / 回收站 / 路径判定检查（81 项）
-- `scripts/size-check.js`：文件行数棘轮（配置 `scripts/size-baseline.json`）
+- `scripts/size-check.js`：文件行数棘轮（配置 `scripts/size-baseline.json`；历史基线按 ref 回退链取，防止提交后抬高基线绕过）
+- `scripts/size-check-cases.js`：棘轮判定用例（10 项，纯函数，不碰磁盘与 git）
 - `scripts/canvas-smoke.js`：真实 Electron 画布交互冒烟（拖动吸附/连线/删除/滚轮缩放，40 项）
 - `scripts/project-flow-smoke.js`：窗口级项目流程冒烟（建项目/标签/移动/历史/清理/重启，30 项）
 - `scripts/pack.js`：打包为 Windows 独立应用（优先用本机 Electron 缓存，离线可打；成功后只保留最近 2 个产物目录）
 - `scripts/pack-prune-check.js`：产物清理逻辑自检（7 项，用临时目录，不碰真实 `release/`）
 - `scripts/make-shortcut.js`：创建桌面快捷方式
+- `scripts/install-hooks.js`：启用 `.githooks/`（挂 npm `prepare`，`core.hooksPath` 是本地配置不能随仓库传播）
+- `.githooks/pre-commit`：提交前跑 `npm run check`；`.githooks/pre-push`：推送前跑 `npm run verify`
+- `.github/workflows/verify.yml`：远端门禁，`windows-latest` 跑 `npm run check`；需 `fetch-depth: 0` 才能读到 `origin/main` 的基线
 
 ## 开发
 
 ```bash
-npm install
+npm install         # 顺带装好 Git 钩子（.githooks：提交跑 check、推送跑 verify）
 npm start
-npm run check       # 纯 Node 快测，约 3 秒：selfcheck(62) + project-fs-check(81) + size-check(3) + pack-prune(7)
-npm run verify      # 快测 + 两个真实 Electron 冒烟(40+30)，约 10 秒，合并前跑一次
+npm run check       # 纯 Node 快测，约 5 秒：selfcheck(62) + project-fs-check(81) + size-check(3) + 棘轮用例(10) + pack-prune(7)
+npm run verify      # 快测 + 两个真实 Electron 冒烟(40+30)，实测 11~19 秒，推送前跑一次
 npm run smoke       # 只跑画布交互冒烟；真实 Electron、临时目录
 npm run smoke:project  # 只跑项目流程冒烟；真实 Electron、临时目录
 npm run check:fs    # 只跑文件层检查；npm run check:size 只跑行数棘轮
 ```
 
 全部测试都用临时目录，不会碰真实的 `%APPDATA%\Workbench` 数据。
+
+门禁三层，不依赖「记得跑」：
+
+| 层 | 触发 | 内容 |
+| --- | --- | --- |
+| 本地提交前 | `git commit` → `.githooks/pre-commit` | `npm run check`（163 项 / 约 5 秒） |
+| 本地推送前 | `git push` → `.githooks/pre-push` | `npm run verify`（233 项 / 约 15 秒） |
+| 远端 | `.github/workflows/verify.yml` | `windows-latest` 跑 `npm run check`，推送/PR 触发 |
+
+钩子的 `core.hooksPath` 是本地配置、不随仓库传播，所以由 `scripts/install-hooks.js` 挂在 npm 的 `prepare` 上，`npm install` / `npm ci` 后自动生效。急用可 `git commit --no-verify` / `git push --no-verify` 跳过。
+
+远端 CI 只跑纯 Node 的 `check`：两组冒烟要起真实窗口，GitHub 的 Windows runner 没有交互桌面，Electron 能否启动未验证，那 70 项留在本地 `pre-push`。
 
 国内镜像安装 Electron：
 

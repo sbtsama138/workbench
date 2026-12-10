@@ -23,8 +23,10 @@
 | `lib/project-fs.js` | 主进程文件能力：建树、索引 md、批量移动、回收站（可注入） |
 | `assets/` | 内置资源：`project-template.json`（新项目资料树模板，随产物发布） |
 | `docs/` | 专题规范与 `archive/` 历史留档；不进产物（`pack.js:18` 排除） |
+| `.githooks/` | 仓库自带 Git 钩子：`pre-commit` 跑 `npm run check`，`pre-push` 跑 `npm run verify`；由 `scripts/install-hooks.js` 经 npm `prepare` 自动装（`core.hooksPath` 是本地配置，不随仓库生效） |
+| `.github/workflows/` | CI：`verify.yml` 在 `windows-latest` 跑 `npm run check`（`fetch-depth: 0`，否则基线抬高检查退化） |
 | `.workbuddy/` | 本机 AI 工作记忆，**不入仓**（`.gitignore` 已排除）；跨会话有用的约定写进本文件 |
-| `scripts/` | 自检、冒烟、打包（含产物保留策略）、行数棘轮、快捷方式脚本 |
+| `scripts/` | 自检、冒烟、打包（含产物保留策略）、行数棘轮及其用例、钩子安装、快捷方式脚本 |
 
 ## 3. 模块机制
 
@@ -51,8 +53,8 @@
 
 | 命令 | 真实入口 | 耗时 | 启窗口 | 说明 |
 | --- | --- | --- | --- | --- |
-| `npm run check` | `selfcheck` + `project-fs-check` + `size-check` + `pack-prune-check` | 约 3 秒 | 否 | 纯 Node 快测，153 项 |
-| `npm run verify` | 上面三个 + 两个冒烟 | 约 10 秒 | 是，`show:false` | 合并前跑一次的完整门禁 |
+| `npm run check` | `selfcheck` + `project-fs-check` + `size-check` + `size-check-cases` + `pack-prune-check` | 约 5 秒（实测 2.6–4.9） | 否 | 纯 Node 快测，163 项 |
+| `npm run verify` | 上面五个 + 两个冒烟 | 约 15 秒（实测 11–19） | 是，`show:false` | 合并/推送前的完整门禁，233 项 |
 | `npm run smoke` | `scripts/run-smoke.js` → `canvas-smoke.js` | 约 7 秒 | 是，`show:false` | 派发鼠标事件验证拖动/连线/缩放，40 项 |
 | `npm run smoke:project` | `scripts/project-flow-smoke.js` | 约 4 秒 | 是，`show:false` | 建项目/标签/移动/历史/清理/重启，30 项 |
 | `npm run check:fs` / `check:size` | 同名脚本 | <1 秒 | 否 | 只跑文件层（81 项）或只跑行数棘轮 |
@@ -63,9 +65,11 @@
 
 ## 6. 开发约定（oil-dev）
 
-- 快测：`npm run check`（纯 Node、无窗口，约 2 秒，见上表）
-- 重测：`npm run verify`（追加两个真实 Electron 冒烟，约 10 秒）
-- 门禁：`npm run verify && npm run pack`
+- 快测：`npm run check`（纯 Node、无窗口，约 5 秒，见上表）
+- 重测：`npm run verify`（追加两个真实 Electron 冒烟，约 15 秒）
+- 门禁：`pre-commit` 自动跑 `check`、`pre-push` 自动跑 `verify`（`.githooks/`，`npm install` 时自动装）；远端 CI（`.github/workflows/verify.yml`）跑 `check`。发布前另跑 `npm run pack`
+- 逃生口：`git commit --no-verify` / `git push --no-verify`（有意保留，用完在提交说明里写明原因）
+- 基线抬高：`size-check` 按 `WB_BASELINE_REF` → `origin/<GITHUB_BASE_REF>` → `origin/main` → `HEAD` 取历史基线；本地 `origin/main` 是上次 fetch 的快照，久不 fetch 时判定只会更严不会更松
 - 高风险：`lib/store.js`、`lib/project-fs.js`、`main.js`、`preload.js`、`src/core/**`、`assets/project-template.json`
 - 禁改：`docs/archive/**`（历史留档，只读）、`node_modules/`
 - 文件上限：`500`（`scripts/` 为 `800`；存量见 `scripts/size-baseline.json`，只降不升）
@@ -76,15 +80,16 @@
 - 不弹系统对话框：`pickDirectory` 会开原生 dialog（`lib/project-fs.js:125`）。用例走 `createProjectFs({ ... })` 注入替身，或只测下层函数。
 - 不进系统回收站：`trash` 可注入（`lib/project-fs.js:121`），测试传 stub 记录调用，可模拟失败。
 - 不调真实外部服务；不依赖真实桌面交互，DOM 层用 `executeJavaScript` 驱动（`scripts/canvas-smoke.js`）。
-- `size-check.js` 只读文件行数；判定逻辑是纯函数 `evaluate()`，失败分支用合成数据覆盖。
+- `size-check.js` 只读文件行数；判定逻辑是纯函数 `evaluate()`，失败分支用合成数据覆盖（`scripts/size-check-cases.js`，10 项，不碰 git）。
 - 产物清理用 `os.tmpdir()` 造 fixture（`scripts/pack-prune-check.js`），**不得**对仓库里的 `release/` 跑测试删除。
+- 钩子安装脚本（`scripts/install-hooks.js`）刻意「失败不阻塞」：非 git 目录、无写权限、打包产物内都直接跳过。
 
 ## 8. 风险目录与高风险操作
 
 | 等级 | 文件 / 操作 |
 | --- | --- |
 | 高 | `lib/store.js`、`lib/project-fs.js`、`main.js` 与 `preload.js` 的 IPC 通道、`scripts/pack.js` 打包配置、`assets/project-template.json`、任何删除/移动文件（`moveFiles` / `trashIndex`） |
-| 中 | `src/core/*`（影响所有模块）、`src/modules/manifest.js`（漏登记 = 模块静默消失）、`scripts/size-baseline.json`（改高基线等于放闸） |
+| 中 | `src/core/*`（影响所有模块）、`src/modules/manifest.js`（漏登记 = 模块静默消失）、`scripts/size-baseline.json`（改高基线等于放闸）、`.githooks/*`（影响每一次提交/推送）、`.github/workflows/*`（影响远端门禁） |
 
 改高风险项先补测试；改完至少跑 `npm run check`，动 IPC 或交互再加 `npm run verify`。
 
@@ -104,3 +109,5 @@
 - 清理弹窗的勾选交互仍靠人手点（`cleanup.js` 只剩 DOM）；`model.summarize` 有纯函数用例、`smoke:project` 覆盖流程。
 - `release/` 每个产物约 269MB；`pack.js` 已按 `KEEP_RELEASES=2` 自动保留最新 2 个，历史遗留目录仍需手动删。
 - `docs/archive/` 两篇留档可整目录删。
+- 两组 Electron 冒烟（70 项）**只在本地 `pre-push` 跑**，CI 只跑纯 Node 的 `check`：`windows-latest` 无交互桌面，Electron 能否起窗口未验证；改跑 `ubuntu-latest` 需 `xvfb`，且冒烟脚本里的 Windows 路径假设未测过。
+- 基线抬高检查比的是本地 `origin/main`（上次 fetch 的快照）。当前 `origin/main` 里还没有基线表，所以在首次推送前会回退到 `HEAD`，只覆盖「改了还没提交」这一种情况；推送后自动具备「已提交也能抓」的能力。
