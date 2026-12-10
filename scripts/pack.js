@@ -142,7 +142,7 @@ function main() {
       console.log('打包完成：' + out.join(', '));
       const pruned = pruneReleases(releaseRoot, KEEP_RELEASES, { keepPath: outDir });
       if (pruned.removed.length) console.log('已清理旧产物（只留最近 ' + KEEP_RELEASES + ' 个）：' + pruned.removed.join(', '));
-      if (pruned.failed.length) console.log('旧产物删除失败（可能正在运行，下次打包再清）：' + pruned.failed.join(', '));
+      if (pruned.failed.length) console.log('旧产物删除失败（被占用或被删除保护拦截，需手动删或下次打包再试）：' + pruned.failed.join(', '));
       if (pruned.skipped.length) console.log('跳过非时间戳目录：' + pruned.skipped.join(', '));
     })
     .catch((err) => {
