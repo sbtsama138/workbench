@@ -257,6 +257,19 @@
     return { success: success, skipped: skip, extreme: extreme, text: text };
   }
 
+  /**
+   * 每次移动的选项。环境件版块按当天日期归档：先在标签路径下备好 20260908 这样的
+   * 子目录再落文件；零件 / 交付物不传 dateFolder，行为与改造前一致。
+   * 覆盖分两趟（先探测再真搬），两趟必须带同一个日期，否则文件会落到标签根目录。
+   */
+  function moveOptions(tag, overwrite, stamp) {
+    var opts = { overwrite: !!overwrite };
+    if (tag && tag.section === 'env') {
+      opts.dateFolder = M.dateFolderName(stamp instanceof Date ? stamp : new Date());
+    }
+    return opts;
+  }
+
   function runMove(tag, paths, overwrite) {
     var b = needBridge();
     if (!b) return;
@@ -280,9 +293,19 @@
   }
 
   function doMove(b, tag, paths, overwrite) {
-    Promise.resolve(b.moveFiles(tag.path, paths, { overwrite: !!overwrite })).then(
+    // 一次拖放只取一次时间：跨零点时两趟覆盖也必须落到同一个日期目录
+    var stamp = new Date();
+    Promise.resolve(b.moveFiles(tag.path, paths, moveOptions(tag, overwrite, stamp))).then(
       function (res) {
         if (!res || !res.ok) {
+          if (res && res.error === 'dir-conflict') {
+            deps.message({
+              title: '日期文件夹建不了',
+              text: '标签路径下已有一个同名文件占着「' + M.dateFolderName(stamp) + '」这个名字，本次没有移动任何文件。',
+              detail: '改名或删掉那个文件后重试。\n→ ' + tag.path,
+            });
+            return;
+          }
           deps.message({
             title: '移动失败',
             text: '文件没有被移动。',
@@ -332,7 +355,7 @@
                   });
                   return;
                 }
-                overwriteConflicts(b, tag, split, first, { moved: moved, overwritten: overwritten });
+                overwriteConflicts(b, tag, split, first, { moved: moved, overwritten: overwritten }, stamp);
               });
           });
           return;
@@ -345,7 +368,7 @@
           deps.message({
             title: '归档完成',
             text: stats.text,
-            detail: '→ ' + tag.path,
+            detail: '→ ' + (res.targetDir || tag.path),
           });
         });
       },
@@ -355,11 +378,11 @@
     );
   }
 
-  function overwriteConflicts(b, tag, split, first, done0) {
+  function overwriteConflicts(b, tag, split, first, done0, stamp) {
     var targets = split.conflicts.map(function (c) {
       return c.path;
     });
-    Promise.resolve(b.moveFiles(tag.path, targets, { overwrite: true })).then(
+    Promise.resolve(b.moveFiles(tag.path, targets, moveOptions(tag, true, stamp))).then(
       function (res2) {
         if (!res2 || !res2.ok) {
           deps.message({
@@ -404,7 +427,7 @@
           deps.message({
             title: '归档完成',
             text: text,
-            detail: '→ ' + tag.path,
+            detail: '→ ' + (res2.targetDir || tag.path),
           });
         });
       },

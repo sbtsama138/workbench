@@ -2,6 +2,7 @@
  * 项目管理 · 版块与标签卡片
  * ---------------------------------------------------------------
  * 只负责「画」和「转发交互」，不碰 storage、不碰 wbProject。
+ * 版块顺序例外：交给 project/sections.js 读（它也负责拖拽写回），这里只管照单渲染。
  * 交互出口（由 module.js 提供）：
  *   onAddTag(sectionId)
  *   onOpenTag(tag, cardEl)        左键点击卡片
@@ -88,8 +89,15 @@
       if (!project) return;
 
       var tags = project.tags || [];
-      M.SECTIONS.forEach(function (sec) {
-        if (hidden.indexOf(sec.id) !== -1) return;
+      // 版块顺序由用户拖出来（sections.js 读写 settings.project.sectionOrder）；
+      // 取不到就回退到 model 里的声明顺序，顺序口径只在 model 里定义一次
+      var order =
+        root.WBSections && typeof root.WBSections.order === 'function'
+          ? root.WBSections.order()
+          : M.normalizeSectionOrder(null);
+      order.forEach(function (id) {
+        var sec = M.sectionById(id);
+        if (!sec || hidden.indexOf(sec.id) !== -1) return;
 
         var mine = tags.filter(function (t) {
           return (t.section || 'parts') === sec.id;
@@ -127,6 +135,8 @@
 
         rootEl.appendChild(section);
       });
+
+      if (root.WBSections && typeof root.WBSections.attach === 'function') root.WBSections.attach(rootEl);
     }
 
     function destroy() {

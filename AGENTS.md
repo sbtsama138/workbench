@@ -17,8 +17,10 @@
 | `main.js` | 主进程：窗口生命周期、`store:*` 与 `wb-project:*` IPC 注册（`main.js:38`） |
 | `preload.js` | contextBridge 暴露 `window.wbHost`（load/save）与 `window.wbProject`（文件能力 + `getDroppedPath`） |
 | `src/core/` | `bus.js` 总线、`storage.js` 数据入口、`kernel.js` 模块加载/崩溃隔离、`overlay.js` 弹窗与下拉 |
-| `src/modules/` | 按 `manifest.js` 登记的模块：`home/`（工作流画布、字段、布局）、`project/`（文件层项目管理） |
+| `src/modules/` | 按 `manifest.js` 登记的模块：`home/`（工作流画布、字段、布局；`fixed-stages.js` 负责 M0/M1EM/M1/M2EM/M2 固定标签补齐与锁定，`card-fit.js` 负责卡片名称字号自适应，`empty-state.js` 负责「一个项目都没有」时的空态）、`project/`（文件层项目管理；`sections.js` 负责版块拖动排序，`remove-project.js` 负责删除当前项目）、`settings/`（全局导航栏配色与名称） |
 | `src/app.js` | 引导：校验 `wbHost` → 读清单 → `kernel.boot()` |
+| `src/appearance.css` | 外观覆盖层（加载在 `styles.css` 之后）：卡片名称区、版块拖动状态、设置页、固定标签角标；因 `styles.css` 触到行数基线，新增样式一律写这里 |
+| `src/modules/settings/` | 外观模块，**只调左侧导航栏配色（背景/文字两项）与工作台名称**：`model.js`（纯逻辑，可 Node require）、`theme.js`（订阅 store 事件写 `--sidebar-*` 变量，开机即生效）、`module.js`（设置页） |
 | `lib/store.js` | 数据层：原子写、`.bak` 备份、迁移、结构校验、损坏恢复 |
 | `lib/project-fs.js` | 主进程文件能力：建树、索引 md、批量移动、回收站（可注入） |
 | `assets/` | 内置资源：`project-template.json`（新项目资料树模板，随产物发布） |
@@ -46,6 +48,7 @@
 | 补默认值忘了置 `changed` | 同上 | 不落盘（`store.js:616` 只在 changed 时写） |
 | 绕过 `storage.update()` 直接调 `wbHost.save` | `src/core/storage.js:81` | 破坏串行队列，产生覆盖竞态 |
 | 把展示层字段写进 `validateShape` | `lib/store.js:396` | 一个 NaN 就让整份数据被判损坏 |
+| 空 `projects` 不配 `activeProjectId: ''` | `lib/store.js:400` | 空工作台只认「空数组 + 空 id」这一种自洽组合；项目被截断丢失却留着旧 id 时仍判损坏，恢复流程照旧触发 |
 
 展示层字段（画布几何、`links`、面板尺寸、配色、`tags/orphanIndexes/rootPath`）只由 `migrate()` / `sanitizeProjectCanvas()` 静默修正（`lib/store.js:131`、`:314`）。
 
@@ -53,8 +56,8 @@
 
 | 命令 | 真实入口 | 耗时 | 启窗口 | 说明 |
 | --- | --- | --- | --- | --- |
-| `npm run check` | `selfcheck` + `project-fs-check` + `size-check` + `size-check-cases` + `pack-prune-check` | 约 5 秒（实测 2.6–4.9） | 否 | 纯 Node 快测，163 项 |
-| `npm run verify` | 上面五个 + 两个冒烟 | 约 15 秒（实测 11–19） | 是，`show:false` | 合并/推送前的完整门禁，233 项 |
+| `npm run check` | `selfcheck` + `project-fs-check` + `project-model-check` + `appearance-check` + `store-empty-check` + `size-check` + `size-check-cases` + `pack-prune-check` | 约 5 秒（实测 3–5） | 否 | 纯 Node 快测，254 项 |
+| `npm run verify` | 上面八个 + 两个冒烟 | 约 15 秒（实测 11–19） | 是，`show:false` | 合并/推送前的完整门禁，324 项 |
 | `npm run smoke` | `scripts/run-smoke.js` → `canvas-smoke.js` | 约 7 秒 | 是，`show:false` | 派发鼠标事件验证拖动/连线/缩放，40 项 |
 | `npm run smoke:project` | `scripts/project-flow-smoke.js` | 约 4 秒 | 是，`show:false` | 建项目/标签/移动/历史/清理/重启，30 项 |
 | `npm run check:fs` / `check:size` | 同名脚本 | <1 秒 | 否 | 只跑文件层（81 项）或只跑行数棘轮 |

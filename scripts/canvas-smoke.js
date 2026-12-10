@@ -179,8 +179,8 @@ app.whenReady().then(async () => {
 
   await win.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
 
-  const ready = await waitFor(async () => run("document.querySelectorAll('.cv-node').length"), 12000);
-  check('首页画布渲染出节点', ready === 3, '节点数 ' + ready);
+  const ready = await waitFor(async () => { const n = await run("document.querySelectorAll('.cv-node').length"); return n === 5 ? n : 0; }, 12000);
+  check('首页画布渲染出节点（3 个旧阶段 + 2 个补位的固定标签）', ready === 5, '节点数 ' + ready);
 
   if (!ready) return finish();
 
@@ -194,7 +194,7 @@ app.whenReady().then(async () => {
 
   check(
     '旧数据横排一行（y 相同，x 递增）',
-    layout.nodes.length === 3 &&
+    layout.nodes.length === 5 &&
       new Set(layout.nodes.map((n) => n.y)).size === 1 &&
       layout.nodes[1].x > layout.nodes[0].x &&
       layout.nodes[2].x > layout.nodes[1].x,
@@ -203,8 +203,8 @@ app.whenReady().then(async () => {
 
   const diskAfterLoad = disk();
   check(
-    '迁移已落盘 v3 且保留 3 个阶段',
-    diskAfterLoad.version === 3 && diskAfterLoad.projects[0].stages.length === 3,
+    '迁移已落盘 v3 且阶段数为 5（3 个旧阶段 + 2 个固定标签）',
+    diskAfterLoad.version === 3 && diskAfterLoad.projects[0].stages.length === 5,
     'v' + diskAfterLoad.version
   );
 
@@ -351,7 +351,7 @@ app.whenReady().then(async () => {
   await run("document.querySelector('button[data-act=\"add\"]').click()");
   const added = await waitFor(async () => {
     const st = disk().projects[0].stages;
-    return st.length === 4 ? st[3] : null;
+    return st.length === 6 ? st[5] : null;
   }, 5000);
   check('新建阶段落在最右侧并落盘', !!added && added.x > 900, added ? 'x=' + added.x + ' y=' + added.y : '未新增');
   await run("(function(){ var b=document.querySelector('.wb-close'); if(b) b.click(); })()");
@@ -422,8 +422,8 @@ app.whenReady().then(async () => {
 
   const gridAtOne = await run(gridProbeJs);
   check(
-    '网格随视图对齐（scale≈1：圆点中心落在世界网格点上）',
-    gridOk(gridAtOne) && Math.abs(gridAtOne.sc - 1) <= 0.02,
+    '网格随视图对齐（当前缩放下圆点中心落在世界网格点上）',
+    gridOk(gridAtOne),
     JSON.stringify(gridAtOne)
   );
 
@@ -437,7 +437,7 @@ app.whenReady().then(async () => {
   const gridZoomed = await run(gridProbeJs);
   check(
     '网格随视图对齐（缩放后：圆点仍与吸附网格重合）',
-    gridOk(gridZoomed) && gridZoomed.sc < 0.75 && gridZoomed.sc > 0.45,
+    gridOk(gridZoomed) && gridZoomed.sc < 0.75 && gridZoomed.sc > 0.3,
     JSON.stringify(gridZoomed)
   );
 

@@ -226,6 +226,44 @@ async function main() {
     eq('不存在 → 两者皆假', fsApi.pathInfo(path.join(tmp, 'none')), { exists: false, isDirectory: false });
     eq('空路径 → 两者皆假', fsApi.pathInfo(''), { exists: false, isDirectory: false });
 
+    // ---------- 按日期归档（环境件） ----------
+    section('8b 按日期归档 dateFolder');
+    const dateSrc = path.join(srcDir, 'env');
+    fs.mkdirSync(dateSrc, { recursive: true });
+    const e1 = path.join(dateSrc, 'e1.txt');
+    const e2 = path.join(dateSrc, 'e2.txt');
+    writeFile(e1, 'E1');
+    writeFile(e2, 'E2');
+
+    const dated = await fsApi.moveFiles(target, [e1], { overwrite: false, dateFolder: '20260908' });
+    ok('日期归档返回 ok', dated.ok === true, dated.error);
+    eq('targetDir 指向日期子目录', dated.targetDir, path.join(target, '20260908'));
+    ok('文件落在日期子目录里', fs.existsSync(path.join(target, '20260908', 'e1.txt')));
+    ok('标签根目录没有多出文件', !fs.existsSync(path.join(target, 'e1.txt')));
+
+    // 同一天再来一批：复用已有目录，不重建
+    const dated2 = await fsApi.moveFiles(target, [e2], { overwrite: false, dateFolder: '20260908' });
+    ok('同一天复用已有目录', dated2.ok === true && fs.existsSync(path.join(target, '20260908', 'e2.txt')));
+
+    // 不传 dateFolder 的老路径（零件 / 交付物）必须一字不差地维持原行为
+    const plain = path.join(dateSrc, 'p1.txt');
+    writeFile(plain, 'P1');
+    const noDate = await fsApi.moveFiles(target, [plain], { overwrite: false });
+    ok('不传 dateFolder 仍落在标签根目录', fs.existsSync(path.join(target, 'p1.txt')));
+    eq('不传时不建任何子目录（targetDir 即根）', noDate.targetDir, target);
+
+    // 日期名非法：整批拒绝，绝不退回根目录
+    const bad = await fsApi.moveFiles(target, [path.join(dateSrc, 'p1.txt')], { dateFolder: '../x' });
+    eq('非法日期名 → invalid-date-folder', { ok: bad.ok, error: bad.error }, { ok: false, error: 'invalid-date-folder' });
+
+    // 同名文件占着日期目录的位置：不能把文件散落到根目录
+    const blockedSrc = path.join(dateSrc, 'blk.txt');
+    writeFile(blockedSrc, 'BLK');
+    fs.writeFileSync(path.join(target, '20260909'), 'not a dir', 'utf8');
+    const blocked = await fsApi.moveFiles(target, [blockedSrc], { dateFolder: '20260909' });
+    eq('位置被同名文件占 → dir-conflict', { ok: blocked.ok, error: blocked.error }, { ok: false, error: 'dir-conflict' });
+    ok('冲突时文件没有被挪走', fs.existsSync(blockedSrc));
+
     // ---------- trashIndex ----------
     section('9 trashIndex：只认目录 + 索引名');
     const idxGone = await fsApi.ensureIndex(target, 'gone');

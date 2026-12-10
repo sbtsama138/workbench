@@ -55,6 +55,15 @@
     return String(index || '').trim() + '.md';
   }
 
+  /**
+   * 按日期归档的文件夹名：'20260908'（本机日历，不用 UTC）。
+   * 与 lib/project-fs.js 的 DATE_FOLDER_RE 同口径，两边必须一致。
+   */
+  function dateFolderName(date) {
+    var d = toDate(date);
+    return String(d.getFullYear()) + pad2(d.getMonth() + 1) + pad2(d.getDate());
+  }
+
   /** Windows 优先用反斜杠，保证与主进程拼出的路径一致 */
   function joinPath(dir, name) {
     var base = String(dir || '');
@@ -304,12 +313,50 @@
     return out;
   }
 
+  /**
+   * 版块顺序：与悬浮按钮同一套口径（过滤非法 + 缺项按默认顺序补在后面）。
+   * 传空 / 旧数据缺这个字段时，得到的就是 SECTIONS 的声明顺序。
+   */
+  function normalizeSectionOrder(order) {
+    return normalizeDockOrder(
+      order,
+      SECTIONS.map(function (s) {
+        return s.id;
+      })
+    );
+  }
+
+  /**
+   * 从草稿里删掉一个项目（只动工作台数据，不碰磁盘）。
+   * 当前项目被删时下沉到剩余第一个；删空时把 activeProjectId 置为空串——
+   * 空数组必须配空 id，否则 lib/store.js 的 validateShape 会判整份数据损坏。
+   * 找不到就抛错：storage.update 只认抛错，返回 {ok:false} 会被当成写盘成功。
+   */
+  function removeProject(draft, id) {
+    var list = Array.isArray(draft.projects) ? draft.projects : [];
+    var index = -1;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === id) {
+        index = i;
+        break;
+      }
+    }
+    if (index === -1) throw new Error('项目不存在');
+    var removed = list[index];
+    list.splice(index, 1);
+    if (draft.activeProjectId === id) {
+      draft.activeProjectId = list.length ? list[0].id : '';
+    }
+    return { name: removed && typeof removed.name === 'string' ? removed.name : '', rootPath: (removed && removed.rootPath) || '' };
+  }
+
   var API = {
     SECTIONS: SECTIONS,
     INDEX_NAME_RE: INDEX_NAME_RE,
     formatStamp: formatStamp,
     formatDateTime: formatDateTime,
     mdFileName: mdFileName,
+    dateFolderName: dateFolderName,
     joinPath: joinPath,
     lastSegment: lastSegment,
     pathKey: pathKey,
@@ -321,9 +368,11 @@
     groupByDate: groupByDate,
     resolveNameConflict: resolveNameConflict,
     normalizeProject: normalizeProject,
+    removeProject: removeProject,
     summarize: summarize,
     sectionById: sectionById,
     normalizeDockOrder: normalizeDockOrder,
+    normalizeSectionOrder: normalizeSectionOrder,
   };
 
   if (root) root.WBProjectModel = API;

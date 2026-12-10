@@ -66,6 +66,17 @@
           if (typeof options.onNewProject === 'function') options.onNewProject();
         },
       });
+      // 删除入口只对「有当前项目」时出现：没有项目就没什么可删的
+      if (activeId) {
+        items.push({
+          label: '删除当前项目…',
+          danger: true,
+          onClick: function () {
+            var remove = options.onDeleteProject || (root.WBProjectRemove && root.WBProjectRemove.run);
+            if (typeof remove === 'function') remove();
+          },
+        });
+      }
 
       menuHandle = O.ui.dropdown(btn, items);
     }
@@ -81,6 +92,8 @@
     function render(state) {
       var project = (state && state.project) || null;
       nameEl.textContent = project ? project.name || '未命名项目' : '未选择项目';
+      // 名字放大后更容易被 max-width 截断，悬停要看得到全名
+      nameEl.title = project ? project.name || '未命名项目' : '尚未选择项目';
       var unbound = !!(project && !project.rootPath);
       warn.hidden = !unbound;
       if (project && project.rootPath) btn.title = project.rootPath;

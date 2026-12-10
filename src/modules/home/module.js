@@ -236,7 +236,6 @@
   }
 
   // ---------------- 渲染 ----------------
-
   function renderHeader(project) {
     if (document.activeElement !== dom.name) dom.name.value = project.name;
     dom.editBtn.textContent = editingLayout ? '完成' : '编辑布局';
@@ -332,6 +331,7 @@
   }
 
   function renderAll(project, opts) {
+    H.emptyState.toggle(root, project); // 项目全删光时切空态，不留上一个项目的旧画面
     if (!project) return;
     renderHeader(project);
     renderPanels(project, opts);

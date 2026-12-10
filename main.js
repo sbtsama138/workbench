@@ -80,6 +80,8 @@ function createWindow() {
     minWidth: 1080,
     minHeight: 700,
     title: APP_TITLE,
+    // 开发期窗口与任务栏也用应用图标；打包后的 exe 图标由 pack.js 的 icon 决定
+    icon: path.join(__dirname, 'build', 'icon.ico'),
     backgroundColor: '#f6f7f9',
     show: false,
     autoHideMenuBar: true,

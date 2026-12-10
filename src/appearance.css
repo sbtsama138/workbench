@@ -1,0 +1,413 @@
+/* ============================================================
+   外观覆盖层（必须加载在 styles.css 之后）
+   ------------------------------------------------------------
+   为什么单独一份文件：styles.css 已到行数基线（2148，只降不升），
+   任何新增样式写进去都会被 npm run check:size 拦下。
+   这里只写覆盖规则，不改结构的任何定义。
+   ============================================================ */
+
+/* ---------- 工作流卡片：阶段名称区 ---------- */
+/* 名称区占卡片内容高度 40%（下限），字号由 home/card-fit.js 按名字长度
+   算好写进内联 style，保证「最多 2 行、撑满左右、不超出内边距」。 */
+.mm-title {
+  min-height: 40%;
+  max-height: 2.56em;
+  display: flex;
+  align-items: center;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.28;
+  letter-spacing: 0.2px;
+  margin: 2px 0 8px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgba(127, 127, 127, 0.22);
+  word-break: normal;
+  overflow-wrap: break-word;
+  overflow: hidden;
+}
+
+/* 顶部那行只留状态胶囊：「当前阶段」和「未完成」语义重复，当前身份已经由
+   卡片配色与描边表达（纯 CSS 隐藏，不动已顶行数基线的 canvas.js） */
+.mm-flag {
+  display: none;
+}
+
+.mm-idx {
+  font-size: 11.5px;
+  opacity: 0.72;
+  letter-spacing: 0.5px;
+}
+
+.mm-head {
+  margin-bottom: 2px;
+}
+
+.cv-inner {
+  padding: 12px 14px 12px;
+}
+
+/* ---------- 字段区 ---------- */
+.mm-line {
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.mm-k {
+  font-size: 12px;
+  opacity: 0.72;
+}
+
+.mm-v {
+  font-size: 12px;
+}
+
+.mm-hint {
+  font-size: 11.5px;
+  opacity: 0.6;
+}
+
+/* ---------- 状态胶囊与标记 ---------- */
+.mm-status {
+  font-size: 11px;
+  padding: 2px 9px;
+  background: rgba(127, 127, 127, 0.2);
+}
+
+.mm-status.is-done {
+  background: rgba(22, 163, 74, 0.24);
+}
+
+.mm-late-tag {
+  font-size: 10.5px;
+  padding: 2px 7px;
+}
+
+/* ---------- 卡片描边：白底上灰底卡片需要一条能看清的边界 ---------- */
+.cv-node {
+  border-color: rgba(16, 24, 40, 0.14);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.65) inset;
+}
+
+/* ---------- 项目管理：版块拖动排序的状态提示 ---------- */
+.proj-sec-head {
+  cursor: grab;
+}
+
+.proj-sec.is-sorting {
+  opacity: 0.9;
+  box-shadow: 0 8px 24px rgba(16, 24, 40, 0.16);
+  outline: 2px dashed var(--brand);
+  outline-offset: -2px;
+}
+
+body.is-sorting {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* ---------- 设置页（settings 模块） ---------- */
+.set-page {
+  max-width: 780px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.set-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.set-sub {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text-3);
+}
+
+.set-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.set-sec-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.set-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.set-input {
+  height: 32px;
+  padding: 0 10px;
+  flex: 0 1 320px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.set-input:focus {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+
+.set-input.is-num {
+  flex: 0 0 64px;
+  width: 64px;
+  text-align: center;
+}
+
+.set-hint {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.set-hint.is-warn {
+  color: var(--red);
+}
+
+.set-color {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+}
+
+.set-color-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.set-color-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.set-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid rgba(16, 24, 40, 0.14);
+}
+
+.set-channels {
+  display: flex;
+  gap: 10px;
+}
+
+.set-channel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.set-channel-name {
+  width: 12px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.set-warn {
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #8a4b00;
+  background: var(--amber-soft);
+  border: 1px solid #f0d6a8;
+  border-radius: 8px;
+}
+
+.set-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.set-status {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* ---------- 左上角徽标：assets/emblem.png（红底黄锤镰） ---------- */
+/* 曾经用系统符号字体渲染 U+262D，但 34px 下会糊成一个钩子，改用图片 */
+.brand-mark {
+  /* 改用 assets/emblem.png 这张图做徽标：红底黄锤镰，34px 下也能认出 */
+  background: none;
+  padding: 0;
+  overflow: hidden;
+  box-shadow: 0 3px 9px rgba(16, 24, 40, 0.28);
+}
+
+.brand-emblem {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* ---------- 固定标签（M0 / M1EM / M1 / M2EM / M2） ---------- */
+/* 角标挂在序号后面，不额外占位：改动只在文本层，卡片高度与排版不跟着跳 */
+.cv-node.is-fixed .mm-idx::after {
+  content: " · 固定";
+  opacity: 0.8;
+  letter-spacing: 0;
+}
+
+.cv-node.is-fixed {
+  border-style: solid;
+}
+
+/* 锁定后的编辑对话框：名称框给个「只读」观感，删除按钮明确禁用 */
+.fd-input.is-locked {
+  background: rgba(127, 127, 127, 0.1);
+  cursor: not-allowed;
+}
+
+.wb-dialog-foot .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sf-hint.is-locked-hint {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  background: rgba(217, 119, 6, 0.09);
+  border: 1px solid rgba(217, 119, 6, 0.3);
+  border-radius: 8px;
+}
+
+/* ---------- 项目管理：顶部项目名（放大突出） ---------- */
+/* 名称要一眼找得到：13px 的胶囊在版块标题旁边完全没有分量 */
+.proj-bar-btn {
+  max-width: 460px;
+  padding: 8px 16px 8px 18px;
+}
+
+.proj-bar-name {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.2px;
+}
+
+.proj-bar-caret {
+  font-size: 11px;
+}
+
+/* 胶囊从 30px 长到 ~44px，页面让出的高度要跟着加，否则压住首个版块标题 */
+.mod-project {
+  padding-top: 64px;
+}
+
+/* 菜单里的危险项：与普通项同尺寸，只换颜色 */
+.wb-menu-item.is-danger {
+  margin-top: 4px;
+  color: var(--red);
+  border-top: 1px solid var(--line-soft);
+  border-radius: 0 0 6px 6px;
+}
+
+.wb-menu-item.is-danger:hover {
+  background: rgba(214, 61, 61, 0.1);
+  color: var(--red);
+}
+
+/* ---------- 删除项目确认框 ---------- */
+.del-lead {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--red);
+}
+
+.del-list {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--text-2);
+}
+
+.del-safe {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #2f6b3a;
+  background: rgba(47, 107, 58, 0.07);
+  border: 1px solid rgba(47, 107, 58, 0.22);
+  border-radius: 8px;
+  word-break: break-all;
+}
+
+.del-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.del-field-label {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.del-input {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.del-input:focus {
+  outline: none;
+  border-color: var(--red);
+  box-shadow: 0 0 0 3px rgba(214, 61, 61, 0.12);
+}
+
+/* ---------- 首页空态（项目全删光） ---------- */
+.mod-home.is-empty-project .home-page {
+  display: none;
+}
+
+.mod-home-empty {
+  padding-top: 28px;
+}
+
+/* 确认框里的删除键：现有 .btn.is-danger 是描边红，禁用与可用几乎分不出来 */
+.wb-dialog-foot .btn.is-danger:not(:disabled) {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
+
+.wb-dialog-foot .btn.is-danger:not(:disabled):hover {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
