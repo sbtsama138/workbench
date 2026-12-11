@@ -12,8 +12,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert');
+const { execFileSync } = require('node:child_process');
 
-const { pruneReleases } = require('./pack');
+const { pruneReleases, acquireLock, releaseLock } = require('./pack');
 
 const tmpRoots = [];
 let passed = 0;
@@ -94,6 +95,43 @@ check('按目录名排序即时间序：跨月跨年也不错位', () => {
   const r = pruneReleases(root, 2);
   assert.deepStrictEqual(r.removed, ['20251231-235959'], '最旧的是上一年那个');
   assert.deepStrictEqual(r.kept.sort(), ['20260101-000000', '20261210-120000']);
+});
+
+check('打包锁：在跑时二次抢占被拒，释放后可再抢', () => {
+  const root = fixture([]);
+  const lockPath = acquireLock(root);
+  assert.strictEqual(fs.readFileSync(lockPath, 'utf8'), String(process.pid), '锁里记录的必须是当前进程 pid');
+  assert.throws(() => acquireLock(root), /已有打包在运行/, '打包在跑时第二次必须被拒，否则会打出两份相同产物');
+  releaseLock(lockPath);
+  assert.ok(!fs.existsSync(lockPath), '释放后锁文件必须消失');
+  releaseLock(acquireLock(root)); // 能再抢到就说明释放干净了
+});
+
+check('打包锁：release 目录不存在时自动创建', () => {
+  const root = path.join(os.tmpdir(), 'wb-pack-lock-' + Date.now());
+  tmpRoots.push(root);
+  const lockPath = acquireLock(root);
+  assert.ok(fs.existsSync(lockPath), '首次打包时 release/ 还不存在，锁要能自己建目录');
+  releaseLock(lockPath);
+});
+
+check('打包锁：上次崩在打包中途留下的死锁按 pid 接管', () => {
+  const root = fixture([]);
+  // 起一个子进程拿它的 pid，它退出后这个 pid 必然已死，用来模拟崩溃残留
+  const deadPid = Number(
+    execFileSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))']).toString().trim()
+  );
+  assert.ok(deadPid > 0, '拿不到子进程 pid 就没法模拟死锁');
+  fs.writeFileSync(path.join(root, '.packing'), String(deadPid));
+  const lockPath = acquireLock(root);
+  assert.strictEqual(fs.readFileSync(lockPath, 'utf8'), String(process.pid), '死锁必须被当前进程接管，不能永久挡住打包');
+  releaseLock(lockPath);
+});
+
+check('打包锁：锁内容损坏（空文件/非数字）同样接管', () => {
+  const root = fixture([]);
+  fs.writeFileSync(path.join(root, '.packing'), '');
+  releaseLock(acquireLock(root));
 });
 
 console.log('\n全部通过：' + passed + ' 项');

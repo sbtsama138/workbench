@@ -113,12 +113,79 @@ function pruneReleases(releaseRoot, keep = KEEP_RELEASES, options = {}) {
   return result;
 }
 
+/** 并发锁文件名：同一时刻只允许一个打包进程 */
+const LOCK_NAME = '.packing';
+
+/**
+ * 抢打包锁，防止连点/重复下达打出两份相同产物。
+ *
+ * 为什么要锁：目录名取的是开打前的时间戳，两次并发启动会各写一个时间戳目录且都成功，
+ * overwrite:false 拦不住（名字不同），结果是两份内容完全一致的产物。
+ * 锁里存 pid：上次崩在打包中途会留下陈旧锁，这里按 pid 判存活并接管，
+ * 否则一次崩溃就能让后续打包永久被挡。
+ *
+ * @param {string} releaseRoot release/ 的绝对路径
+ * @returns {string} 锁文件路径，交给 releaseLock 释放
+ */
+function acquireLock(releaseRoot) {
+  const lockPath = path.join(releaseRoot, LOCK_NAME);
+  fs.mkdirSync(releaseRoot, { recursive: true });
+  try {
+    fs.writeFileSync(lockPath, String(process.pid), { flag: 'wx', encoding: 'utf8' });
+    return lockPath;
+  } catch (err) {
+    if (err.code !== 'EEXIST') throw err;
+  }
+
+  let pid = 0;
+  try {
+    pid = Number(String(fs.readFileSync(lockPath, 'utf8')).trim()) || 0;
+  } catch (_) {
+    pid = 0;
+  }
+  let alive = false;
+  if (pid > 0) {
+    try {
+      process.kill(pid, 0); // 信号 0 只探测进程是否存在，不真的发信号
+      alive = true;
+    } catch (_) {
+      alive = false;
+    }
+  }
+  if (alive) {
+    throw new Error('已有打包在运行（pid ' + pid + '）。等它结束；确认没在跑就删掉 ' + lockPath + ' 再试');
+  }
+  fs.writeFileSync(lockPath, String(process.pid), 'utf8');
+  return lockPath;
+}
+
+function releaseLock(lockPath) {
+  try {
+    fs.rmSync(lockPath, { force: true });
+  } catch (_) {
+    // 删不掉只会留下陈旧锁，下次 acquireLock 按 pid 判定接管
+  }
+}
+
 function main() {
+  const releaseRoot = path.join(ROOT, 'release');
+  let lockPath;
+  try {
+    lockPath = acquireLock(releaseRoot);
+  } catch (err) {
+    console.error('打包中止：' + err.message);
+    process.exit(1);
+  }
+  // 失败分支都走 process.exit，这里兜底解锁，否则下次打包被自己的锁挡住
+  process.on('exit', () => releaseLock(lockPath));
+
   const zipDir = findElectronZip();
   if (zipDir) console.log('使用本地 Electron 缓存：' + zipDir);
 
-  const releaseRoot = path.join(ROOT, 'release');
   const outDir = path.join(releaseRoot, timestamp());
+  // 先报目标和版本：打包全程静默约 40 秒，不先说清楚就会被当成没跑起来而重复下达
+  console.log('开始打包 v' + APP_VERSION + ' → ' + outDir);
+  console.log('打包中（约 40 秒无输出属正常，请勿重复下达）');
 
   packager({
     dir: ROOT,
@@ -141,6 +208,8 @@ function main() {
     .then((out) => {
       console.log('打包完成：' + out.join(', '));
       const pruned = pruneReleases(releaseRoot, KEEP_RELEASES, { keepPath: outDir });
+      // 报出还留着哪几个：不清点的话，残留的旧产物会被当成「刚打出来的重复份」
+      if (pruned.kept.length) console.log('当前保留（' + pruned.kept.length + ' 个）：' + pruned.kept.join(', '));
       if (pruned.removed.length) console.log('已清理旧产物（只留最近 ' + KEEP_RELEASES + ' 个）：' + pruned.removed.join(', '));
       if (pruned.failed.length) console.log('旧产物删除失败（被占用或被删除保护拦截，需手动删或下次打包再试）：' + pruned.failed.join(', '));
       if (pruned.skipped.length) console.log('跳过非时间戳目录：' + pruned.skipped.join(', '));
@@ -153,4 +222,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { pruneReleases, timestamp, KEEP_RELEASES, RELEASE_DIR_RE, ROOT };
+module.exports = { pruneReleases, acquireLock, releaseLock, timestamp, KEEP_RELEASES, RELEASE_DIR_RE, ROOT };

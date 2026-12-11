@@ -56,15 +56,15 @@
 
 | 命令 | 真实入口 | 耗时 | 启窗口 | 说明 |
 | --- | --- | --- | --- | --- |
-| `npm run check` | `selfcheck` + `project-fs-check` + `project-model-check` + `appearance-check` + `store-empty-check` + `size-check` + `size-check-cases` + `pack-prune-check` | 约 5 秒（实测 3–5） | 否 | 纯 Node 快测，254 项 |
-| `npm run verify` | 上面八个 + 两个冒烟 | 约 15 秒（实测 11–19） | 是，`show:false` | 合并/推送前的完整门禁，324 项 |
+| `npm run check` | `selfcheck` + `project-fs-check` + `project-model-check` + `appearance-check` + `store-empty-check` + `size-check` + `size-check-cases` + `pack-prune-check` | 约 5 秒（实测 3–5） | 否 | 纯 Node 快测，258 项 |
+| `npm run verify` | 上面八个 + 两个冒烟 | 约 15 秒（实测 11–19） | 是，`show:false` | 合并/推送前的完整门禁，328 项 |
 | `npm run smoke` | `scripts/run-smoke.js` → `canvas-smoke.js` | 约 7 秒 | 是，`show:false` | 派发鼠标事件验证拖动/连线/缩放，40 项 |
 | `npm run smoke:project` | `scripts/project-flow-smoke.js` | 约 4 秒 | 是，`show:false` | 建项目/标签/移动/历史/清理/重启，30 项 |
 | `npm run check:fs` / `check:size` | 同名脚本 | <1 秒 | 否 | 只跑文件层（81 项）或只跑行数棘轮 |
-| `npm run pack` | `scripts/pack.js` | 约 5 秒 | 否 | 产物 `release/<YYYYMMDD-HHmmss>/Workbench-win32-x64/Workbench.exe`；`overwrite:false`，打包成功后只留最近 `KEEP_RELEASES`（2）个时间戳目录 |
+| `npm run pack` | `scripts/pack.js` | 约 40 秒（全程静默，完成才打印） | 否 | 产物 `release/<YYYYMMDD-HHmmss>/Workbench-win32-x64/Workbench.exe`；`overwrite:false`，打包成功后只留最近 `KEEP_RELEASES`（2）个时间戳目录；有并发锁，同时只允许一个打包进程 |
 | `npm start` | `main.js` | 秒级 | 是 | 日常开发启动 |
 
-打包：产物 `release/<YYYYMMDD-HHmmss>/Workbench-win32-x64/`（`pack.js:128`），`overwrite:false`（`:129`），排除见 `pack.js:18`（`assets/` 必须随包），版本读 `package.json`（`:21`）。产物清理 `pruneReleases()`（`pack.js:73` 起）只认 `\d{8}-\d{6}` 目录、按名字典序留最新 2 个、刚打包的那个一票保留、删除失败只告警。
+打包：产物 `release/<YYYYMMDD-HHmmss>/Workbench-win32-x64/`（`pack.js:185`），`overwrite:false`（`:196`），排除见 `pack.js:18`（`assets/` 必须随包），版本读 `package.json`（`:21`）。开打前抢 `release/.packing` 并发锁（`acquireLock`，`:117` 起）——两次并发启动会各写一个时间戳目录且都成功，`overwrite:false` 拦不住，结果是两份同内容产物；锁里存 pid，进程已死则接管，避免一次崩溃永久挡住打包。产物清理 `pruneReleases()`（`pack.js:73` 起）只认 `\d{8}-\d{6}` 目录、按名字典序留最新 2 个、刚打包的那个一票保留、删除失败只告警。
 
 ## 6. 开发约定（oil-dev）
 
