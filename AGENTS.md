@@ -56,15 +56,15 @@
 
 | 命令 | 真实入口 | 耗时 | 启窗口 | 说明 |
 | --- | --- | --- | --- | --- |
-| `npm run check` | `selfcheck` + `project-fs-check` + `project-model-check` + `appearance-check` + `store-empty-check` + `size-check` + `size-check-cases` + `pack-prune-check` | 约 5 秒（实测 3–5） | 否 | 纯 Node 快测，258 项 |
-| `npm run verify` | 上面八个 + 两个冒烟 | 约 15 秒（实测 11–19） | 是，`show:false` | 合并/推送前的完整门禁，328 项 |
+| `npm run check` | `selfcheck` + `project-fs-check` + `project-model-check` + `appearance-check` + `store-empty-check` + `size-check` + `size-check-cases` + `pack-prune-check` | 约 5 秒（实测 3–5） | 否 | 纯 Node 快测，265 项 |
+| `npm run verify` | 上面八个 + 两个冒烟 | 约 15 秒（实测 11–19） | 是，`show:false` | 合并/推送前的完整门禁，335 项 |
 | `npm run smoke` | `scripts/run-smoke.js` → `canvas-smoke.js` | 约 7 秒 | 是，`show:false` | 派发鼠标事件验证拖动/连线/缩放，40 项 |
 | `npm run smoke:project` | `scripts/project-flow-smoke.js` | 约 4 秒 | 是，`show:false` | 建项目/标签/移动/历史/清理/重启，30 项 |
 | `npm run check:fs` / `check:size` | 同名脚本 | <1 秒 | 否 | 只跑文件层（81 项）或只跑行数棘轮 |
-| `npm run pack` | `scripts/pack.js` | 约 40 秒（全程静默，完成才打印） | 否 | 产物 `release/<YYYYMMDD-HHmmss>/Workbench-win32-x64/Workbench.exe`；`overwrite:false`，打包成功后只留最近 `KEEP_RELEASES`（2）个时间戳目录；有并发锁，同时只允许一个打包进程 |
+| `npm run pack` | `scripts/pack.js` | 约 5 秒（实测 5–6） | 否 | 产物 `release/<YYYYMMDD-HHmmss>/Workbench-win32-x64/Workbench.exe`；`overwrite:false`；运行锁 `.packing` + 完成标记 `.last-pack`：60 秒内源码未变则拒绝重复打包（`-- --force` 绕过）；旧产物不再自动删除，需手动清理 |
 | `npm start` | `main.js` | 秒级 | 是 | 日常开发启动 |
 
-打包：产物 `release/<YYYYMMDD-HHmmss>/Workbench-win32-x64/`（`pack.js:185`），`overwrite:false`（`:196`），排除见 `pack.js:18`（`assets/` 必须随包），版本读 `package.json`（`:21`）。开打前抢 `release/.packing` 并发锁（`acquireLock`，`:117` 起）——两次并发启动会各写一个时间戳目录且都成功，`overwrite:false` 拦不住，结果是两份同内容产物；锁里存 pid，进程已死则接管，避免一次崩溃永久挡住打包。产物清理 `pruneReleases()`（`pack.js:73` 起）只认 `\d{8}-\d{6}` 目录、按名字典序留最新 2 个、刚打包的那个一票保留、删除失败只告警。
+打包：产物 `release/<YYYYMMDD-HHmmss>/Workbench-win32-x64/`（`pack.js:344`），`overwrite:false`（`:355`），排除见 `pack.js:18`（`assets/` 必须随包），版本读 `package.json`（`:21`）。两道互不干扰的防线：`release/.packing` 是运行锁（`acquireLock`，`:194`，wx 排他创建、死 pid 先 rename 搬走再校验搬走的仍是那张死锁、然后重建），`release/.last-pack` 是完成标记（`markDone`，`:293`）；`skipReason`（`:276`）在开打前判「60 秒内且 `SOURCE_WATCH` 源码 mtime 未更新」就直接中止（`npm run pack -- --force` 绕过）——专门挡「同一条命令被执行两次」的串行接力（实测一条命令会先后启动两次 npm，间隔≈一次打包耗时），锁只挡并发。**完成标记不能塞进锁**：那会让下一次打包走非原子覆盖，并发下重新打出两份。旧产物**不再自动删除**（本机删除被安全钩子拦成回收站且失败，删不删由人决定）；`pruneReleases()`（`:73`）保留为可选能力，打包结束只用 `listReleases()`（`:310`）打印现存清单。
 
 ## 6. 开发约定（oil-dev）
 
@@ -110,7 +110,7 @@
 - `src/styles.css` 2148 行是最大单体（无构建、纯 CSS，拆分要同步改引用）。
 - `home/canvas.js` 1015、`home/module.js` 949、`project/module.js` 871 行仍偏大；拖放已拆到 `drop.js`（manifest 里登记在 `module.js` 之前）。
 - 清理弹窗的勾选交互仍靠人手点（`cleanup.js` 只剩 DOM）；`model.summarize` 有纯函数用例、`smoke:project` 覆盖流程。
-- `release/` 每个产物约 269MB；`pack.js` 已按 `KEEP_RELEASES=2` 自动保留最新 2 个，历史遗留目录仍需手动删。
+- `release/` 每个产物约 269MB；`pack.js` 不再自动清理旧产物（本机删除被安全钩子拦成回收站且失败，且删不删由人决定），目录会持续累积，需定期手动清。
 - `docs/archive/` 两篇留档可整目录删。
 - 两组 Electron 冒烟（70 项）**只在本地 `pre-push` 跑**，CI 只跑纯 Node 的 `check`：`windows-latest` 无交互桌面，Electron 能否起窗口未验证；改跑 `ubuntu-latest` 需 `xvfb`，且冒烟脚本里的 Windows 路径假设未测过。
 - 基线抬高检查比的是本地 `origin/main`（上次 fetch 的快照）。当前 `origin/main` 里还没有基线表，所以在首次推送前会回退到 `HEAD`，只覆盖「改了还没提交」这一种情况；推送后自动具备「已提交也能抓」的能力。

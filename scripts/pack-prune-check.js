@@ -14,7 +14,7 @@ const path = require('node:path');
 const assert = require('node:assert');
 const { execFileSync } = require('node:child_process');
 
-const { pruneReleases, acquireLock, releaseLock } = require('./pack');
+const { pruneReleases, acquireLock, releaseLock, markDone, skipReason, DONE_TTL_MS } = require('./pack');
 
 const tmpRoots = [];
 let passed = 0;
@@ -100,7 +100,7 @@ check('按目录名排序即时间序：跨月跨年也不错位', () => {
 check('打包锁：在跑时二次抢占被拒，释放后可再抢', () => {
   const root = fixture([]);
   const lockPath = acquireLock(root);
-  assert.strictEqual(fs.readFileSync(lockPath, 'utf8'), String(process.pid), '锁里记录的必须是当前进程 pid');
+  assert.strictEqual(fs.readFileSync(lockPath, 'utf8'), String(process.pid), '锁里必须记当前进程 pid');
   assert.throws(() => acquireLock(root), /已有打包在运行/, '打包在跑时第二次必须被拒，否则会打出两份相同产物');
   releaseLock(lockPath);
   assert.ok(!fs.existsSync(lockPath), '释放后锁文件必须消失');
@@ -132,6 +132,61 @@ check('打包锁：锁内容损坏（空文件/非数字）同样接管', () => 
   const root = fixture([]);
   fs.writeFileSync(path.join(root, '.packing'), '');
   releaseLock(acquireLock(root));
+  fs.writeFileSync(path.join(root, '.packing'), 'garbage');
+  releaseLock(acquireLock(root)); // 读不出 pid 的陈旧锁不能让人一直等
+});
+
+check('完成标记：刚打完且源码未变 → 拦下重复执行', () => {
+  const root = fixture([]);
+  const doneAt = Date.now() - 2000;
+  fs.writeFileSync(path.join(root, '.last-pack'), 'done|' + doneAt + '|' + path.join(root, '20261211-120000'));
+  const reason = skipReason(root, { sourceMtime: () => doneAt - 1000 });
+  assert.ok(reason && /刚打过一份同内容产物/.test(reason), '串行接力（同一条命令被执行两次）只有这道防线能拦住');
+});
+
+check('完成标记：源码比标记新 → 允许再打', () => {
+  const root = fixture([]);
+  const doneAt = Date.now() - 5000;
+  fs.writeFileSync(path.join(root, '.last-pack'), 'done|' + doneAt + '|x');
+  assert.strictEqual(skipReason(root, { sourceMtime: () => doneAt + 1 }), null, '改过代码就该放行');
+});
+
+check('完成标记：--force 跳过', () => {
+  const root = fixture([]);
+  const doneAt = Date.now() - 1000;
+  fs.writeFileSync(path.join(root, '.last-pack'), 'done|' + doneAt + '|x');
+  assert.strictEqual(skipReason(root, { force: true, sourceMtime: () => doneAt - 1000 }), null);
+});
+
+check('完成标记：超过有效期后失效', () => {
+  const root = fixture([]);
+  const doneAt = Date.now() - DONE_TTL_MS - 1000;
+  fs.writeFileSync(path.join(root, '.last-pack'), 'done|' + doneAt + '|x');
+  assert.strictEqual(skipReason(root, { sourceMtime: () => doneAt - 1000 }), null);
+});
+
+check('完成标记：没有记录时照常打包', () => {
+  assert.strictEqual(skipReason(fixture([]), { sourceMtime: () => Date.now() }), null);
+});
+
+check('markDone 落盘，紧随其后的第二次启动被拦', () => {
+  const root = fixture([]);
+  const outDir = path.join(root, '20261211-130000');
+  markDone(root, outDir);
+  const text = fs.readFileSync(path.join(root, '.last-pack'), 'utf8');
+  assert.ok(text.startsWith('done|') && text.includes(outDir), '完成标记必须记下产物路径');
+  assert.ok(skipReason(root, { sourceMtime: () => 0 }), '写完之后立刻重跑必须被拦');
+});
+
+check('完成标记不占锁：markDone 之后仍能正常抢锁（互斥不退化）', () => {
+  const root = fixture([]);
+  const lockPath = acquireLock(root);
+  markDone(root, path.join(root, '20261211-140000'));
+  releaseLock(lockPath);
+  // 关键：完成标记若塞在锁里，接管分支就成了非原子覆盖，并发下会重新打出两份
+  const again = acquireLock(root);
+  assert.strictEqual(fs.readFileSync(again, 'utf8'), String(process.pid), '锁必须仍可被 wx 排他抢到');
+  releaseLock(again);
 });
 
 console.log('\n全部通过：' + passed + ' 项');
