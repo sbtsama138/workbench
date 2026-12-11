@@ -154,7 +154,12 @@
     var isEdit = options.mode === 'edit';
     var initial = options.initial || {};
     var section = options.section || initial.section || 'parts';
-    var secInfo = M.sectionById(section);
+    // 所属版块名要按「当前项目的版块表」解析：自定义版块不查这里会显示成零件管理
+    var secList =
+      root.WBSections && typeof root.WBSections.sections === 'function'
+        ? root.WBSections.sections()
+        : M.listSections(null);
+    var secInfo = M.sectionById(section, secList);
 
     var body = el('div', 'sf-body');
     body.appendChild(

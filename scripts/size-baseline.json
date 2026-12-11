@@ -2,8 +2,8 @@
   "src/styles.css": 2148,
   "src/modules/home/canvas.js": 1015,
   "src/modules/home/module.js": 949,
-  "src/modules/project/module.js": 871,
-  "scripts/selfcheck.js": 855,
+  "src/modules/project/module.js": 870,
+  "scripts/selfcheck.js": 851,
   "scripts/canvas-smoke.js": 855,
   "lib/store.js": 711
 }

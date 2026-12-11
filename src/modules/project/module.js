@@ -26,6 +26,7 @@
   var Hist = window.WBProjectHistory;
   var Cleanup = window.WBProjectCleanup;
   var Drop = window.WBDrop;
+  var IndexSync = window.WBProjectIndexSync;
 
   var ctx = null;
   var root = null;
@@ -69,45 +70,45 @@
     });
   }
 
+  /** 只剩悬浮按钮顺序（全局）：版块顺序 / 显隐已经改成每项目独立，见 project/sections.js */
   function settings() {
     var data = storage.get();
     var s = (data && data.settings && data.settings.project) || {};
     return {
       dockOrder: Array.isArray(s.dockOrder) ? s.dockOrder.slice() : [],
-      hiddenSections: Array.isArray(s.hiddenSections) ? s.hiddenSections.slice() : [],
     };
   }
 
   function mutateProject(fn, meta) {
-    return storage.update(function (draft) {
-      var p =
-        draft.projects.find(function (x) {
-          return x.id === draft.activeProjectId;
-        }) || draft.projects[0];
-      if (!p) throw new Error('当前项目不存在');
-      if (!Array.isArray(p.tags)) p.tags = [];
-      if (!Array.isArray(p.orphanIndexes)) p.orphanIndexes = [];
-      if (typeof p.rootPath !== 'string') p.rootPath = '';
-      fn(p, draft);
-    }, meta || {});
+    return storage
+      .update(function (draft) {
+        var p =
+          draft.projects.find(function (x) {
+            return x.id === draft.activeProjectId;
+          }) || draft.projects[0];
+        if (!p) throw new Error('当前项目不存在');
+        if (!Array.isArray(p.tags)) p.tags = [];
+        if (!Array.isArray(p.orphanIndexes)) p.orphanIndexes = [];
+        if (typeof p.rootPath !== 'string') p.rootPath = '';
+        fn(p, draft);
+      }, meta || {})
+      .then(function (r) {
+        // 写盘成功才同步项目索引：台账没落地时先写索引会两处错位
+        if (r && r.ok && IndexSync) IndexSync.sync();
+        return r;
+      });
   }
 
   function saveSettings(patch, meta) {
     return storage.update(function (draft) {
       if (!draft.settings) draft.settings = {};
       if (!draft.settings.project) draft.settings.project = { dockOrder: [], hiddenSections: [] };
-      var sp = draft.settings.project;
-      if (patch.dockOrder) sp.dockOrder = patch.dockOrder.slice();
-      if (patch.hiddenSections) sp.hiddenSections = patch.hiddenSections.slice();
+      if (patch.dockOrder) draft.settings.project.dockOrder = patch.dockOrder.slice();
     }, meta || { source: 'project:settings' });
   }
 
-  /**
-   * 台账里的路径比较统一走 model.pathKey（全模块只此一处口径，见 model.js）。
-   * `D:\A\1_2D` 与 `d:/a/1_2d/` 视为同一目录。
-   */
-
-  /** 删掉台账里「目录 + 索引名」都相同的那条：删了又建同一个标签时不能把自己登记成残留 */
+  /** 删掉台账里「目录 + 索引名」都相同的那条：删了又建同一个标签时不能把自己登记成残留。
+   *  路径比较统一走 model.pathKey（`D:\A\1_2D` 与 `d:/a/1_2d/` 视为同一目录）。 */
   function dropOrphan(proj, path, index) {
     if (!Array.isArray(proj.orphanIndexes)) return;
     if (!M.pathKey(path)) return;
@@ -231,7 +232,7 @@
     if (dockHandle) dockHandle.render({ project: p, order: st.dockOrder });
     if (dom.empty) dom.empty.hidden = !!p;
     if (dom.boardHost) dom.boardHost.hidden = !p;
-    if (boardHandle) boardHandle.render(p, { hidden: st.hiddenSections, invalid: invalid });
+    if (boardHandle) boardHandle.render(p, { hidden: window.WBSections.hidden(), invalid: invalid });
   }
 
   // ---------------- 路径校验 ----------------
@@ -365,6 +366,7 @@
             lastProjectId = id;
             render();
             validatePaths();
+            IndexSync.sync(); // 新项目立刻有 .work/项目索引.md（内置三版块、无标签）
             var existed = Array.isArray(res.existed) ? res.existed.length : 0;
             var created = Array.isArray(res.created) ? res.created.length : 0;
             D.message({
@@ -475,7 +477,7 @@
   function createTag(sectionId, values) {
     var b = needBridge();
     if (!b) return;
-    Promise.resolve(b.ensureIndex(values.path, values.index)).then(
+    Promise.resolve(b.ensureIndex(values.path, values.index, values.name)).then(
       function (res) {
         if (!res || !res.ok) {
           if (res && res.error === 'dir-missing') {
@@ -523,7 +525,6 @@
   function saveTagEdit(tag, values) {
     var b = needBridge();
     if (!b) return;
-    var needIndex = values.path !== tag.path || values.index !== tag.index;
 
     function apply() {
       mutateProject(
@@ -550,12 +551,9 @@
       });
     }
 
-    if (!needIndex) {
-      apply();
-      return;
-    }
-
-    Promise.resolve(b.ensureIndex(values.path, values.index)).then(
+    // 无论路径 / 索引名改没改都要走 ensureIndex：改名时首行要跟着换（旧格式带时间戳的
+    // 首行与用户手写首行都不动；第 4 个参数是编辑前的旧名，首行等于它才改写）
+    Promise.resolve(b.ensureIndex(values.path, values.index, values.name, tag.name)).then(
       function (res) {
         if (!res || !res.ok) {
           if (res && res.error === 'dir-missing') {
@@ -612,7 +610,7 @@
     Promise.resolve(b.pickDirectory()).then(
       function (dir) {
         if (!dir) return;
-        Promise.resolve(b.ensureIndex(dir, tag.index)).then(
+        Promise.resolve(b.ensureIndex(dir, tag.index, tag.name, tag.name)).then(
           function (res) {
             if (!res || !res.ok) {
               D.message({
@@ -713,18 +711,19 @@
 
   // ---------------- 设置 / 清理 ----------------
 
+  var DOCK_ACTIONS = {
+    'add-section': function () {
+      window.WBSectionAdmin.add();
+    },
+    'remove-section': function () {
+      window.WBSectionAdmin.remove();
+    },
+    'open-root': openRoot,
+    settings: openSettingsPanel,
+  };
+  /** 分发：加一个按钮只在这里加一个键（函数声明已提升，直接引用即可） */
   function handleDockAction(id) {
-    if (id === 'new-project') {
-      newProject();
-      return;
-    }
-    if (id === 'open-root') {
-      openRoot();
-      return;
-    }
-    if (id === 'settings') {
-      openSettingsPanel();
-    }
+    if (typeof DOCK_ACTIONS[id] === 'function') DOCK_ACTIONS[id]();
   }
 
   function openSettingsPanel() {
@@ -735,7 +734,7 @@
     }
     Dock.openSettings({
       project: p,
-      hidden: settings().hiddenSections,
+      hidden: window.WBSections.hidden(),
       onOpenRoot: function () {
         openRoot();
       },
@@ -745,18 +744,18 @@
       onToggleSection: function (sectionId, visible) {
         toggleSection(sectionId, visible);
       },
+      onRenameSection: function (sectionId) {
+        window.WBSectionAdmin.rename(sectionId);
+      },
       onCleanup: function () {
         openCleanup();
       },
     });
   }
 
+  /** 显隐落盘交给 project/sections.js（每项目独立，写 project.hiddenSections） */
   function toggleSection(sectionId, visible) {
-    var next = settings().hiddenSections.filter(function (x) {
-      return x !== sectionId;
-    });
-    if (!visible) next.push(sectionId);
-    saveSettings({ hiddenSections: next }).then(function (r) {
+    window.WBSections.toggleHidden(sectionId, visible).then(function (r) {
       if (!r.ok) D.message({ title: '设置保存失败', text: r.error || '未知错误' });
     });
   }

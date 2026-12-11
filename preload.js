@@ -22,10 +22,14 @@ contextBridge.exposeInMainWorld('wbHost', {
 contextBridge.exposeInMainWorld('wbProject', {
   pickDirectory: () => ipcRenderer.invoke('wb-project:pick-directory'),
   createTree: (rootPath) => ipcRenderer.invoke('wb-project:create-tree', rootPath),
-  ensureIndex: (dirPath, indexName) => ipcRenderer.invoke('wb-project:ensure-index', dirPath, indexName),
-  appendEntry: (dirPath, indexName, fileName, stamp) =>
-    ipcRenderer.invoke('wb-project:append-entry', dirPath, indexName, fileName, stamp),
+  ensureIndex: (dirPath, indexName, title, prevTitle) =>
+    ipcRenderer.invoke('wb-project:ensure-index', dirPath, indexName, title, prevTitle),
+  appendEntry: (dirPath, indexName, fileName, stamp, title) =>
+    ipcRenderer.invoke('wb-project:append-entry', dirPath, indexName, fileName, stamp, title),
   readHistory: (dirPath, indexName) => ipcRenderer.invoke('wb-project:read-history', dirPath, indexName),
+  readProjectIndex: (rootPath) => ipcRenderer.invoke('wb-project:read-project-index', rootPath),
+  writeProjectIndex: (rootPath, sections, opts) =>
+    ipcRenderer.invoke('wb-project:write-project-index', rootPath, sections, opts),
   moveFiles: (dirPath, filePaths, options) =>
     ipcRenderer.invoke('wb-project:move-files', dirPath, filePaths, options),
   trashIndex: (dirPath, indexName) => ipcRenderer.invoke('wb-project:trash-index', dirPath, indexName),

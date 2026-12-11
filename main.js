@@ -10,6 +10,7 @@ const { app, BrowserWindow, ipcMain, Menu, screen } = require('electron');
 const path = require('node:path');
 const createStore = require('./lib/store');
 const projectFs = require('./lib/project-fs');
+const projectIndex = require('./lib/project-index');
 
 const APP_TITLE = '工作台';
 
@@ -48,14 +49,19 @@ function registerIpc() {
     projectFs.pickDirectory(BrowserWindow.fromWebContents(evt.sender))
   );
   ipcMain.handle('wb-project:create-tree', (_evt, rootPath) => projectFs.createTree(rootPath));
-  ipcMain.handle('wb-project:ensure-index', (_evt, dirPath, indexName) =>
-    projectFs.ensureIndex(dirPath, indexName)
+  ipcMain.handle('wb-project:ensure-index', (_evt, dirPath, indexName, title, prevTitle) =>
+    projectFs.ensureIndex(dirPath, indexName, title, prevTitle)
   );
-  ipcMain.handle('wb-project:append-entry', (_evt, dirPath, indexName, fileName, stamp) =>
-    projectFs.appendEntry(dirPath, indexName, fileName, stamp)
+  ipcMain.handle('wb-project:append-entry', (_evt, dirPath, indexName, fileName, stamp, title) =>
+    projectFs.appendEntry(dirPath, indexName, fileName, stamp, title)
   );
   ipcMain.handle('wb-project:read-history', (_evt, dirPath, indexName) =>
     projectFs.readHistory(dirPath, indexName)
+  );
+  // 项目级索引 md（<项目根>/.work/项目索引.md），实现在 lib/project-index.js
+  ipcMain.handle('wb-project:read-project-index', (_evt, rootPath) => projectIndex.readIndex(rootPath));
+  ipcMain.handle('wb-project:write-project-index', (_evt, rootPath, sections, opts) =>
+    projectIndex.writeIndex(rootPath, sections, opts)
   );
   ipcMain.handle('wb-project:move-files', (_evt, dirPath, filePaths, options) =>
     projectFs.moveFiles(dirPath, filePaths, options)

@@ -411,3 +411,80 @@ body.is-sorting {
   background: #b91c1c;
   border-color: #b91c1c;
 }
+
+/* ---------- 项目管理：右下角纯图标按钮 ---------- */
+/* 四个按钮只放图标，名称走悬停浮层（content 读 data-label）；不设 title，
+   否则原生提示会与浮层重复。方形 34×34、图标 20×20 居中。 */
+.proj-dock-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 10px;
+  color: var(--text-2);
+}
+
+.proj-dock-btn svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+}
+
+/* 浮层弹在按钮左侧：右下角贴着视口边缘，往右会出界；延时 120ms 出现，
+   visibility 也延时收尾，避免退场时闪一下。 */
+.proj-dock-btn::after {
+  content: attr(data-label);
+  position: absolute;
+  right: calc(100% + 10px);
+  top: 50%;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: rgba(17, 24, 39, 0.92);
+  color: #fff;
+  font-size: 11.5px;
+  line-height: 1.45;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(16, 24, 40, 0.22);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-50%) translateX(4px);
+  transition: opacity 0.12s ease 0.12s, transform 0.12s ease 0.12s, visibility 0s linear 0.24s;
+}
+
+.proj-dock-btn:hover::after,
+.proj-dock-btn:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(-50%) translateX(0);
+}
+
+/* 拖动排序中不弹浮层：浮层会一直盖住相邻按钮 */
+.proj-dock.is-sorting .proj-dock-btn::after,
+.proj-dock-btn.is-dragging::after {
+  display: none;
+}
+
+/* ---------- 项目管理：设置面板的版块行 / 移除版块的勾选列表 ---------- */
+.proj-settings-secs { flex-direction: column; gap: 8px; }
+.proj-sec-row { display: flex; align-items: center; gap: 10px; }
+.proj-sec-row .sf-check { flex: 1 1 auto; min-width: 0; padding-top: 0; }
+
+.proj-rename-btn {
+  flex: 0 0 auto;
+  padding: 2px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--text-3);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.proj-rename-btn:hover { border-color: var(--brand); color: var(--brand-dark); }
+.proj-sec-picker { display: flex; flex-direction: column; gap: 8px; }
+.proj-sec-picker .sf-check { padding-top: 0; }

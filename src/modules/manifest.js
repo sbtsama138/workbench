@@ -28,6 +28,8 @@ window.WorkbenchManifest = {
     'project/board.js',
     'project/dialogs.js',
     'project/dock.js',
+    'project/project-index-sync.js',
+    'project/section-admin.js',
     'project/history.js',
     'project/cleanup.js',
     'project/drop.js',

@@ -13,11 +13,12 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 - **可调布局**：点「编辑布局」进入色块预览，拖动色块右下角调整宽高，退出即保存；新面板登记后自动纳入
 - **项目管理**（第 2 个模块，左侧栏切换；与本页共用同一份项目列表，切换项目两边同步）：
   - 顶部固定项目标签，点击下拉切换项目或「＋ 新建项目…」；新建时选父目录，按 `assets/project-template.json` 建标准资料树（`1_INCOMING_DATA` / `2_WIP` 七个分类 / `3_DELIVERY` / `4_DOCS` 33 个编号目录 / `5_MISCELLANEOUS`）
-  - 三个版块（零件管理 / 环境件管理 / 交付物管理），可逐个隐藏；每个版块下建「标签」＝名称 + 索引名 + 目标目录，建标签时同步生成同名 `.md` 索引
-  - 文件拖进标签卡片即移动归档，并向该 md 追加 `# 文件名 2026-12-09 18:30`；同名冲突逐个选覆盖或跳过
-  - 右键标签：改名、改绑路径、打开目录、查看历史、删除；历史按日期聚合 md 的一级标题
+  - 内置三个版块（零件管理 / 环境件管理 / 交付物管理），可新增自定义版块、改名、移除（至少保留一个）；版块顺序与显隐按项目各自独立；每个版块下建「标签」＝名称 + 索引名 + 目标目录，建标签时同步生成同名 `.md` 索引
+  - 文件拖进标签卡片即移动归档：md 首行是标签名（`# 标签名`，标签改名时跟着改），之后每条归档追加 `## 文件名 2026-12-09 18:30`；旧格式文件（首行就是带时间戳的条目）照旧可读、不改写
+  - 同名冲突逐个选覆盖或跳过；勾了「按日期分类存放文件」的版块会先落到 `标签路径\YYYYMMDD\`（内置里只有环境件默认勾选）
+  - 右键标签：改名、改绑路径、打开目录、查看历史、删除；历史按日期聚合 md 里带时间戳的条目（`#` / `##` 都认，兼容旧文件）
   - 目录失效的标签标红并可重选根目录；失效索引进 `orphanIndexes` 台账，清理弹窗里勾选后移入系统回收站，并给出失败明细
-  - 右下角悬浮按钮区（设置 / 新建 / 清理），按住 1 秒进入拖拽排序
+  - 右下角 4 个纯图标按钮：添加版块、移除版块、打开根目录、设置，名称悬停显示；按住 1 秒进入拖拽排序（新建项目入口在顶部项目标签下拉里）
 - 模块化框架 + 统一通信总线；单个模块崩溃不影响其他模块
 
 ## 目录
@@ -48,6 +49,7 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
   - `dialogs.js`：新建项目 / 标签表单 / 消息框
   - `history.js`：查看索引历史（按日期聚合）
   - `cleanup.js`：清理失效索引弹窗（勾选、执行、结果区）
+  - `project-index-sync.js`：把「版块 → 标签」同步进 `.work/项目索引.md`（串行队列、失败只提示一次）
   - `model.js`：纯逻辑（版块配置、标签校验、md 解析、清理结算、路径判重，可被 Node 直接测）
 - `assets/project-template.json`：新建项目的标准目录树模板（随产物发布，改动即改变所有新项目结构）
 - `docs/canvas-v3.md`：画布与数据 v3 的规格说明；`docs/archive/` 存已落地方案的历史留档，不再维护
@@ -56,7 +58,7 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 - `scripts/size-check.js`：文件行数棘轮（配置 `scripts/size-baseline.json`；历史基线按 ref 回退链取，防止提交后抬高基线绕过）
 - `scripts/size-check-cases.js`：棘轮判定用例（10 项，纯函数，不碰磁盘与 git）
 - `scripts/canvas-smoke.js`：真实 Electron 画布交互冒烟（拖动吸附/连线/删除/滚轮缩放，40 项）
-- `scripts/project-flow-smoke.js`：窗口级项目流程冒烟（建项目/标签/移动/历史/清理/重启，30 项）
+- `scripts/project-flow-smoke.js`：窗口级项目流程冒烟（建项目/标签/移动/历史/清理/重启/索引同步与恢复，47 项）
 - `scripts/pack.js`：打包为 Windows 独立应用（优先用本机 Electron 缓存，离线可打；成功后只保留最近 2 个产物目录）
 - `scripts/pack-prune-check.js`：产物清理逻辑自检（7 项，用临时目录，不碰真实 `release/`）
 - `scripts/make-shortcut.js`：创建桌面快捷方式
@@ -109,18 +111,41 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm run pack
 `%APPDATA%\Workbench\data\workbench-data.json`，原子写入并保留 `.bak` 备份。旧版本的文件在
 `%APPDATA%\Workbench\`（与 Electron 缓存同目录），首次启动自动搬到 `data\` 子目录。
 
-- 项目：`{ id, name, createdAt, fields[], stages[], links[], rootPath, tags[], orphanIndexes[] }`
+- 项目：`{ id, name, createdAt, fields[], stages[], links[], rootPath, tags[], sections[], sectionOrder[], hiddenSections[], orphanIndexes[] }`
 - 字段：`{ id, name, type, options? }`（全项目共用）
 - 阶段：`{ id, name, status: 'pending'|'done', deadline: 'YYYY-MM-DD'|'', isCurrent, values{}, x, y, w, h }`
 - 连线：`{ id, from, to, label }`（纯视觉，不参与超期判断；`from/to` 指向阶段 id）
-- 资料树：`rootPath` 为项目根目录（空串＝未绑定）；`tags[]` 为 `{ id, section: 'parts'|'env'|'delivery', name, index, path, createdAt }`，`index` 只允许 `[A-Za-z0-9_-]` 且对应目录下的 `<index>.md`
+- 资料树：`rootPath` 为项目根目录（空串＝未绑定）；`tags[]` 为 `{ id, section, name, index, path, createdAt }`，`section` 是版块 id（内置 `parts`/`env`/`delivery`，也可以是自定义版块 id），`index` 只允许 `[A-Za-z0-9_-]` 且对应目录下的 `<index>.md`
+- 版块：`sections[]` 为 `{ id, name, dateFolder }`，缺省即内置三版块；`sectionOrder[]` 与 `hiddenSections[]` 每项目独立，缺字段时回退旧的全局 `settings.project.*` 值
 - 失效索引台账：`orphanIndexes[]` 记 `{ path, index, removedAt }`，清理成功即移除
-- 全局：`settings.mindmap.{currentColor,normalColor}`、`settings.project.{dockOrder,hiddenSections}`、`layout.home.panels.{id}.{span,height}`
+- 全局：`settings.mindmap.{currentColor,normalColor}`、`settings.project.{dockOrder}`（悬浮按钮顺序仍是全局）、`layout.home.panels.{id}.{span,height}`
 
 旧数据启动时自动迁移，结果立即落盘，原文件先备份为 `.bak`：
 
 - **v1 → v2**：三态 `active` 转 `pending` 并标记为当前阶段，补 `deadline / values / fields / layout / settings`
 - **v2 → v3**：每个阶段补 `x/y/w/h`，项目补 `links[]`；缺几何的阶段按数组顺序**横排一行**（x 递增、y 相同），已有坐标原样保留
+
+### 项目索引（`.work/项目索引.md`）
+
+每个项目根目录下另有一份 `项目索引.md`，放在 `.work/` 子目录（主进程写入时自动创建），按版块记录标签：
+
+```md
+# 零件管理
+- 日期分类：否
+
+## 前保险杠 2D 图
+- 索引：front_bumper_2d
+- 路径：D:\项目\A1234\2_WIP\01_2D
+
+# 环境件管理
+- 日期分类：是
+```
+
+- 同步时机：新建项目、标签增删改（含改名）、版块增删改（渲染层调 `wbProject.writeProjectIndex`，主进程读旧文件合并后原子写：先写 `项目索引.md.tmp` 再 rename）；只在台账写盘成功后触发，且多次同步串成一队依次写，避免两次动作各读一份旧索引互相覆盖
+- 移除版块时索引里**保留**该版块节点（留档），以后重建同名版块可直接接回；版块改名时用 `dropNames` 清掉旧名节点
+- 留档是**按版块名**保存的，没有额外的身份标识：把另一个版块改名成「被删版块的旧名」，就会覆盖它留下的档案（同名即视为同一个版块）
+- 恢复：添加版块时若索引里已有同名节点，会弹「按项目索引恢复版块」——确认后按索引重建版块与标签（只重建台账记录，不建 md 文件，路径失效的标签在卡片上标红）；取消则什么都不做，不会回退成新建空版块
+- 缺 `索引` 或 `路径` 的标签会被丢弃；超长会被裁剪：版块/标签名 ≤ 80 字、每项目 ≤ 50 个版块、每版块 ≤ 2000 个标签、路径 ≤ 1024 字
 
 ## 扩展首页元素
 

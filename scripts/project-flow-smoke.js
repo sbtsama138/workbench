@@ -42,6 +42,7 @@ process.env.WB_DATA_DIR = path.join(tmpRoot, 'data');
 const store = require('../lib/store');
 const inst = store.init({ getPath: () => process.env.WB_DATA_DIR });
 const { createProjectFs } = require('../lib/project-fs');
+const projectIndex = require('../lib/project-index');
 // 只用纯逻辑（pathKey / orphanKey / summarize / formatStamp），不碰界面
 const M = require('../src/modules/project/model');
 
@@ -133,6 +134,13 @@ function walk(root, out) {
 
 const today = () => M.formatStamp(new Date()).slice(0, 10);
 
+/** md 首行（去掉 CR 与首尾空白）：标签 md 的首行应是标签名 */
+function firstLine(file) {
+  const text = fs.readFileSync(file, 'utf8');
+  const nl = text.indexOf('\n');
+  return (nl === -1 ? text : text.slice(0, nl)).replace(/\r$/, '').trim();
+}
+
 // ---------------- 窗口 ----------------
 
 async function bootWindow() {
@@ -161,17 +169,31 @@ async function bootWindow() {
   ));
 }
 
-/** 走真实界面新建项目：点悬浮按钮 → 填名称 → 下一步（pickDirectory 走替身） */
+/** 走真实界面新建项目：点顶部项目标签 → 下拉里选「新建项目」→ 填名称 → 下一步 */
 async function newProjectViaUi(name) {
-  const clicked = await run(`(function(){
-    var b = document.querySelector('.proj-dock-btn[data-dock="new-project"]');
+  // 顶部标签走 WBOverlay.pressClick（mousedown + mouseup），不是 pointer 事件
+  const opened = await run(`(function(){
+    var b = document.querySelector('.proj-bar-btn');
     if (!b) return false;
-    var opt = { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: 0 };
-    b.dispatchEvent(new PointerEvent('pointerdown', opt));
-    b.dispatchEvent(new PointerEvent('pointerup', opt));
+    var opt = { bubbles: true, cancelable: true, button: 0 };
+    b.dispatchEvent(new MouseEvent('mousedown', opt));
+    b.dispatchEvent(new MouseEvent('mouseup', opt));
     return true;
   })()`);
-  if (!clicked) return false;
+  if (!opened) return false;
+
+  const menuShown = await waitFor(async () => run("document.querySelectorAll('.wb-menu-item').length"), 5000);
+  if (!menuShown) return false;
+
+  // 下拉里第一段是项目列表，必须按文本找「新建项目」，不能按位置点
+  const clickedNew = await run(`(function(){
+    var items = [].slice.call(document.querySelectorAll('.wb-menu-item'));
+    var item = items.filter(function (n) { return n.textContent.indexOf('新建项目') !== -1; })[0];
+    if (!item) return false;
+    item.click();
+    return true;
+  })()`);
+  if (!clickedNew) return false;
 
   const shown = await waitFor(async () => run("document.querySelectorAll('.wb-dialog .fd-input').length"), 5000);
   if (!shown) return false;
@@ -180,6 +202,61 @@ async function newProjectViaUi(name) {
     var input = document.querySelector('.wb-dialog .fd-input');
     input.value = ${JSON.stringify(name)};
     input.dispatchEvent(new Event('input', { bubbles: true }));
+    var btns = document.querySelectorAll('.wb-dialog-foot button');
+    btns[btns.length - 1].click();
+  })()`);
+  return true;
+}
+
+/** 点右下角悬浮按钮（dock 用 pointerdown/pointerup + 500ms 内抬手才算点击） */
+async function clickDock(id) {
+  return run(`(function(){
+    var b = document.querySelector('.proj-dock-btn[data-dock=${JSON.stringify(id)}]');
+    if (!b) return false;
+    var opt = { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', button: 0 };
+    b.dispatchEvent(new PointerEvent('pointerdown', opt));
+    b.dispatchEvent(new PointerEvent('pointerup', opt));
+    return true;
+  })()`);
+}
+
+function dialogTitle() {
+  return run("(function(){ var t = document.querySelector('.wb-dialog-title'); return t ? t.textContent : ''; })()");
+}
+
+/** 添加版块：返回「勾选框默认不勾」是否成立；对话框没出现返回 null */
+async function addSectionViaUi(name) {
+  if (!(await clickDock('add-section'))) return null;
+  if (!(await waitFor(async () => (await dialogTitle()) === '添加版块', 5000))) return null;
+  const unchecked = await run(
+    "(function(){ var b = document.querySelector('.wb-dialog input[type=checkbox]'); return !!b && b.checked === false; })()"
+  );
+  await run(`(function(){
+    var input = document.querySelector('.wb-dialog .fd-input');
+    input.value = ${JSON.stringify(name)};
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    var btns = document.querySelectorAll('.wb-dialog-foot button');
+    btns[btns.length - 1].click();
+  })()`);
+  return unchecked;
+}
+
+/** 移除版块：勾选 → 下一步 → 警告框再确认 */
+async function removeSectionViaUi(sectionId) {
+  if (!(await clickDock('remove-section'))) return false;
+  if (!(await waitFor(async () => (await dialogTitle()) === '移除版块', 5000))) return false;
+  const picked = await run(`(function(){
+    var box = document.querySelector('.proj-sec-picker input[data-section=${JSON.stringify(sectionId)}]');
+    if (!box) return false;
+    box.checked = true;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    var btns = document.querySelectorAll('.wb-dialog-foot button');
+    btns[btns.length - 1].click();
+    return true;
+  })()`);
+  if (!picked) return false;
+  if (!(await waitFor(async () => (await dialogTitle()) === '确认移除版块', 5000))) return false;
+  await run(`(function(){
     var btns = document.querySelectorAll('.wb-dialog-foot button');
     btns[btns.length - 1].click();
   })()`);
@@ -224,6 +301,35 @@ async function mainFlow() {
   const mounted = await waitFor(async () => run("!!document.querySelector('.proj-dock')"), 8000);
   check(S0, '项目管理模块已挂载（悬浮按钮区出现）', mounted, '期望 .proj-dock，实际未渲染');
 
+  const dockInfo = await run(`(function(){
+    var btns = [].slice.call(document.querySelectorAll('.proj-dock-btn'));
+    return {
+      count: btns.length,
+      hasNew: !!document.querySelector('.proj-dock-btn[data-dock="new-project"]'),
+      textEmpty: btns.every(function (b) { return (b.textContent || '').trim() === ''; }),
+      labeled: btns.every(function (b) { return !!(b.getAttribute('aria-label') || '').trim(); }),
+      docks: btns.map(function (b) { return b.dataset.dock; }),
+    };
+  })()`);
+  check(
+    S0,
+    '右下角是 4 个按钮且不存在「新建项目」',
+    dockInfo.count === 4 && !dockInfo.hasNew,
+    '期望 4 个且无 new-project，实际 ' + JSON.stringify(dockInfo)
+  );
+  check(
+    S0,
+    '4 个按钮都没有可见文字、且都带 aria-label',
+    dockInfo.textEmpty && dockInfo.labeled,
+    '期望文本为空 + 都有 aria-label，实际 ' + JSON.stringify(dockInfo)
+  );
+  check(
+    S0,
+    '按钮顺序为 添加版块 / 移除版块 / 打开根目录 / 设置',
+    dockInfo.docks.join(',') === 'add-section,remove-section,open-root,settings',
+    '实际 ' + JSON.stringify(dockInfo.docks)
+  );
+
   // ---- 段 1：建项目 ----
   sec('1', '建项目');
   const projDir = path.join(tmpRoot, 'proj');
@@ -263,10 +369,21 @@ async function mainFlow() {
     '期望 rootPath=' + path.join(tmpRoot, projName) + '，实际 ' + (created ? created.rootPath : '未落盘')
   );
   await closeMessageDialog();
+  // .work 是项目索引的落点（不是资料树的一部分），计数时按模板目录口径排除它
   const uiTree = created ? walk(created.rootPath) : { dirs: [] };
-  check(S1, '界面新建的项目目录同样是 45 个目录', uiTree.dirs.length === 45, '期望 45，实际 ' + uiTree.dirs.length);
+  const uiDirs = uiTree.dirs.filter((p) => path.relative(created.rootPath, p).split(path.sep)[0] !== '.work');
+  check(S1, '界面新建的项目目录同样是 45 个目录', uiDirs.length === 45, '期望 45，实际 ' + uiDirs.length);
 
   const rootPath = created ? created.rootPath : path.join(tmpRoot, projName);
+  const indexFile = path.join(rootPath, '.work', '项目索引.md');
+  const readIndex = () => (fs.existsSync(indexFile) ? fs.readFileSync(indexFile, 'utf8') : '');
+  const idxOnCreate = await waitFor(() => readIndex().indexOf('# 零件管理') !== -1, 8000);
+  check(
+    S1,
+    '新建项目后生成 .work/项目索引.md 且含「# 零件管理」',
+    !!idxOnCreate,
+    '期望索引文件含内置版块，实际 ' + JSON.stringify(readIndex())
+  );
   const dirA = path.join(rootPath, '2_WIP', '01_2D');
   const dirB = path.join(rootPath, '2_WIP', '02_3D');
   const projA = JSON.stringify(dirA);
@@ -286,14 +403,37 @@ async function mainFlow() {
 
   const ensured = [];
   for (const item of [
-    { dir: dirA, index: 'index-a' },
-    { dir: dirB, index: 'index-b' },
-    { dir: dirB, index: 'index-c' },
+    { dir: dirA, index: 'index-a', title: '零件 2D' },
+    { dir: dirB, index: 'index-b', title: '环境件' },
+    { dir: dirB, index: 'index-c', title: '交付物' },
   ]) {
-    const res = await run(`window.wbProject.ensureIndex(${JSON.stringify(item.dir)}, ${JSON.stringify(item.index)})`);
+    const res = await run(
+      `window.wbProject.ensureIndex(${JSON.stringify(item.dir)}, ${JSON.stringify(item.index)}, ${JSON.stringify(item.title)})`
+    );
     ensured.push(!!res && res.ok === true && fs.existsSync(path.join(item.dir, item.index + '.md')));
   }
   check(S2, 'ensureIndex 真实创建 3 个 md 文件', ensured.every(Boolean), '期望 3/3，实际 ' + ensured.filter(Boolean).length + '/3');
+
+  const mdAFirst = firstLine(path.join(dirA, 'index-a.md'));
+  check(
+    S2,
+    '建标签后 md 首行是标签名（不是索引名 / 旧格式条目）',
+    mdAFirst === '# 零件 2D',
+    '期望 "# 零件 2D"，实际 ' + JSON.stringify(mdAFirst)
+  );
+
+  // 段 2 的标签是绕过界面直接写进台账的，这里补一次索引同步（等价于建标签后的那一次）
+  await run('window.WBProjectIndexSync.sync()');
+  const idxWithTags = await waitFor(() => {
+    const t = readIndex();
+    return t.indexOf('## 零件 2D') !== -1 && t.indexOf('- 路径：') !== -1 ? t : null;
+  }, 8000);
+  check(
+    S2,
+    '项目索引在标签建好后含「## 标签名」与「- 路径：」',
+    !!idxWithTags,
+    '期望含二级节点与路径行，实际 ' + JSON.stringify(readIndex())
+  );
 
   // ---- 段 3：界面反映 ----
   sec('3', '界面反映');
@@ -302,6 +442,52 @@ async function mainFlow() {
   check(S3, '版块里出现 3 张标签卡片', cards === 3, '期望 3 张，实际 ' + cards);
   const secCount = await run("document.querySelectorAll('.proj-sec').length");
   check(S3, '3 个版块都在', secCount === 3, '期望 3 个，实际 ' + secCount);
+
+  const newSecName = '冒烟自定义版块';
+  const defaultUnchecked = await addSectionViaUi(newSecName);
+  const secCount4 = await waitFor(async () => {
+    const n = await run("document.querySelectorAll('.proj-sec').length");
+    return n === 4 ? n : null;
+  }, 5000);
+  const secTitles = await run(
+    "[].map.call(document.querySelectorAll('.proj-sec-title'), function (n) { return n.textContent; })"
+  );
+  const diskSecs = (diskProject() || {}).sections || [];
+  const addedSec = diskSecs.filter((s) => s && s.name === newSecName)[0];
+  check(S3, '添加版块：勾选框默认不勾', defaultUnchecked === true, '期望 false，实际 ' + defaultUnchecked);
+  check(S3, '添加版块后版块数变 4', secCount4 === 4, '期望 4 个，实际 ' + secCount4);
+  check(
+    S3,
+    '新版块标题为所填名称',
+    Array.isArray(secTitles) && secTitles.indexOf(newSecName) !== -1,
+    '实际 ' + JSON.stringify(secTitles)
+  );
+  check(
+    S3,
+    '新版块落盘且 dateFolder=false（不勾就不按日期分类）',
+    !!addedSec && addedSec.dateFolder === false,
+    '实际 ' + JSON.stringify(addedSec)
+  );
+
+  const removedOk = await removeSectionViaUi(addedSec ? addedSec.id : '');
+  const secCount3 = await waitFor(async () => {
+    const n = await run("document.querySelectorAll('.proj-sec').length");
+    return n === 3 ? n : null;
+  }, 5000);
+  const secsAfterRemove = (diskProject() || {}).sections || [];
+  check(
+    S3,
+    '移除版块：二次确认后版块数回到 3，项目里也不再有该版块',
+    removedOk && secCount3 === 3 && secsAfterRemove.every((s) => !s || s.name !== newSecName),
+    '实际 操作成功=' + removedOk + ' 版块数=' + secCount3 + ' 落盘=' + JSON.stringify(secsAfterRemove.map((s) => s.name))
+  );
+  const idxKept = await waitFor(() => readIndex().indexOf('# ' + newSecName) !== -1, 8000);
+  check(
+    S3,
+    '移除版块后项目索引里仍保留该版块名（留档，供以后恢复）',
+    !!idxKept,
+    '期望索引含「# ' + newSecName + '」，实际 ' + JSON.stringify(readIndex())
+  );
   const barName = await run("(function(){ var n = document.querySelector('.proj-bar-name'); return n ? n.textContent : ''; })()");
   check(S3, '顶部项目标签显示项目名', barName === projName, '期望 ' + projName + '，实际 ' + barName);
   const cardNames = await run("[].map.call(document.querySelectorAll('.proj-card-name'), function(n){ return n.textContent; })");
@@ -338,12 +524,24 @@ async function mainFlow() {
   }
   const mdText = fs.readFileSync(path.join(dirA, 'index-a.md'), 'utf8');
   const headings = mdText.split(/\r?\n/).filter((l) => l.trim());
-  const headingOk = headings.every((l) => /^# .+ \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(l.trim()));
+  const headingOk =
+    headings.length === 3 &&
+    headings[0].trim() === '# 零件 2D' &&
+    headings.slice(1).every((l) => /^## .+ \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(l.trim()));
   check(
     S4,
-    'appendEntry 写入 2 条「# 文件名 时间」一级标题',
-    appended.every(Boolean) && headings.length === 2 && headingOk,
-    '期望 2 条合法一级标题，实际 ' + headings.length + ' 条：' + JSON.stringify(headings)
+    'appendEntry 在标签名首行之后写入 2 条「## 文件名 时间」',
+    appended.every(Boolean) && headingOk,
+    '期望 1 行标签名 + 2 条二级条目，实际 ' + headings.length + ' 条：' + JSON.stringify(headings)
+  );
+
+  const entryShapeOk = headings.slice(1).every((l) => /^## .+ \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(l.trim()));
+  const entriesNamed = names.every((n) => headings.some((l) => l.trim().indexOf('## ' + n + ' ' + today()) === 0));
+  check(
+    S4,
+    '移动文件后出现「## 文件名 ' + today() + ' HH:mm」，首行仍是标签名',
+    entryShapeOk && entriesNamed && headings[0].trim() === '# 零件 2D',
+    '实际 ' + JSON.stringify(headings)
   );
 
   const histA = await run(`window.wbProject.readHistory(${projA}, 'index-a')`);
@@ -369,6 +567,44 @@ async function mainFlow() {
     '条目日期为今天',
     dates.length === 2 && dates.every((d) => d === today()),
     '期望 ' + today() + '，实际 ' + JSON.stringify(dates)
+  );
+
+  // ---- 段 5 附：标签改名后 md 首行跟着改（走右键菜单 → 修改 → 保存） ----
+  const renamedTo = '零件 2D 图';
+  const menuOpened = await run(`(function(){
+    var card = document.querySelector('.proj-card[data-tag="tag_a"]');
+    if (!card) return false;
+    card.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    return true;
+  })()`);
+  const clickedEdit = menuOpened
+    ? await waitFor(async () =>
+        run(`(function(){
+          var items = [].slice.call(document.querySelectorAll('.wb-menu-item'));
+          var item = items.filter(function (n) { return n.textContent.trim() === '修改'; })[0];
+          if (!item) return false;
+          item.click();
+          return true;
+        })()`)
+      , 5000)
+    : false;
+  const editShown = clickedEdit ? await waitFor(async () => (await dialogTitle()) === '修改标签', 5000) : false;
+  if (editShown) {
+    // 只改名字、路径与索引名都不动：旧实现会因 needIndex=false 直接放过，首行不会改
+    await run(`(function(){
+      var input = document.querySelectorAll('.wb-dialog .fd-input')[0];
+      input.value = ${JSON.stringify(renamedTo)};
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      var btns = document.querySelectorAll('.wb-dialog-foot button');
+      btns[btns.length - 1].click();
+    })()`);
+  }
+  const renamedFirst = await waitFor(() => firstLine(path.join(dirA, 'index-a.md')) === '# ' + renamedTo, 8000);
+  check(
+    S5,
+    '标签改名后 md 首行同步为新名字（旧名不再出现在首行）',
+    !!editShown && !!renamedFirst,
+    '实际首行 ' + JSON.stringify(firstLine(path.join(dirA, 'index-a.md'))) + '（对话框出现=' + !!editShown + '）'
   );
 
   // ---- 段 6：删标签 + 清理 ----
@@ -416,6 +652,60 @@ async function mainFlow() {
   }, 5000);
   check(S6, '删标签后界面剩 2 张卡片', cardsAfterDelete === 2, '期望 2 张，实际 ' + cardsAfterDelete);
 
+  // ---- 段 6 附：移除过的版块，建同名版块时按项目索引恢复 ----
+  const restoreSecName = '恢复试验版块';
+  await run(`window.Workbench.storage.update(function (d) {
+    var p = d.projects.find(function (x) { return x.id === d.activeProjectId; });
+    p.sections = window.WBProjectModel.listSections(p).concat([
+      { id: 'sec_restore_test', name: ${JSON.stringify(restoreSecName)}, dateFolder: false }
+    ]);
+    p.tags = (Array.isArray(p.tags) ? p.tags : []).concat([
+      { id: 'tag_restore_test', section: 'sec_restore_test', name: '恢复标签', index: 'index-restore', path: ${projA}, createdAt: Date.now() }
+    ]);
+  })`);
+  await run('window.WBProjectIndexSync.sync()');
+  await waitFor(() => readIndex().indexOf('## 恢复标签') !== -1, 8000);
+  const injectedSec = (diskProject().sections || []).filter((s) => s && s.name === restoreSecName)[0];
+  const removedForRestore = injectedSec ? await removeSectionViaUi(injectedSec.id) : false;
+  await waitFor(async () => (await run("document.querySelectorAll('.proj-card').length")) === 2, 5000);
+
+  await clickDock('add-section');
+  await waitFor(async () => (await dialogTitle()) === '添加版块', 5000);
+  await run(`(function(){
+    var input = document.querySelector('.wb-dialog .fd-input');
+    input.value = ${JSON.stringify(restoreSecName)};
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    var btns = document.querySelectorAll('.wb-dialog-foot button');
+    btns[btns.length - 1].click();
+  })()`);
+  const restoreAsked = await waitFor(async () => (await dialogTitle()) === '按项目索引恢复版块', 5000);
+  check(
+    S6,
+    '建同名版块时按项目索引弹「恢复」确认（而不是新建空版块）',
+    removedForRestore && !!restoreAsked,
+    '实际 移除=' + removedForRestore + ' 对话框=' + JSON.stringify(await dialogTitle())
+  );
+  await run(`(function(){
+    var btns = document.querySelectorAll('.wb-dialog-foot button');
+    btns[btns.length - 1].click();
+  })()`);
+  const cardsRestored = await waitFor(async () => {
+    const n = await run("document.querySelectorAll('.proj-card').length");
+    return n === 3 ? n : null;
+  }, 5000);
+  const restoredTag = (diskProject().tags || []).filter((t) => t && t.name === '恢复标签');
+  check(
+    S6,
+    '确认恢复后标签回到恢复出的版块里（卡片数 2 → 3）',
+    cardsRestored === 3 && restoredTag.length === 1 && !!restoredTag[0].section && restoredTag[0].section !== 'parts',
+    '实际 卡片=' + cardsRestored + ' 标签=' + JSON.stringify(restoredTag)
+  );
+
+  // 收尾：再移除这个自定义版块，别影响段 7 的「只剩 2 个标签」断言
+  const restoredSec = (diskProject().sections || []).filter((s) => s && s.name === restoreSecName)[0];
+  await (restoredSec ? removeSectionViaUi(restoredSec.id) : Promise.resolve(false));
+  await waitFor(async () => (await run("document.querySelectorAll('.proj-card').length")) === 2, 5000);
+
   // ---- 段 7：重启保持 ----
   sec('7', '重启保持');
   win.destroy();
@@ -439,7 +729,13 @@ async function mainFlow() {
   );
   const info = await run(`window.wbProject.pathInfo(${JSON.stringify(rootPath)})`);
   check(S7, '重启后项目目录仍可访问', !!info && info.exists === true && info.isDirectory === true, '期望存在且是目录，实际 ' + JSON.stringify(info));
-
+  const idxAfterReboot = readIndex();
+  check(
+    S7,
+    '重启后 .work/项目索引.md 仍在且含前面建过的版块名',
+    idxAfterReboot.indexOf('# 零件管理') !== -1 && idxAfterReboot.indexOf('# ' + restoreSecName) !== -1,
+    '期望含「# 零件管理」与被移除版块的留档节点，实际 ' + JSON.stringify(idxAfterReboot)
+  );
   check('整体', '运行期间无渲染进程报错', errors.length === 0, '期望 0 条，实际 ' + errors.join(' | '));
   finish();
 }
@@ -478,11 +774,17 @@ handle('store:load', () => inst.load());
 handle('store:save', (payload) => inst.save(payload));
 handle('wb-project:pick-directory', () => pickTarget);
 handle('wb-project:create-tree', (rootPath) => pfs.createTree(inside(rootPath)));
-handle('wb-project:ensure-index', (dirPath, indexName) => pfs.ensureIndex(inside(dirPath), indexName));
-handle('wb-project:append-entry', (dirPath, indexName, fileName, stamp) =>
-  pfs.appendEntry(inside(dirPath), indexName, fileName, stamp)
+handle('wb-project:ensure-index', (dirPath, indexName, title, prevTitle) =>
+  pfs.ensureIndex(inside(dirPath), indexName, title, prevTitle)
+);
+handle('wb-project:append-entry', (dirPath, indexName, fileName, stamp, title) =>
+  pfs.appendEntry(inside(dirPath), indexName, fileName, stamp, title)
 );
 handle('wb-project:read-history', (dirPath, indexName) => pfs.readHistory(inside(dirPath), indexName));
+handle('wb-project:read-project-index', (rootPath) => projectIndex.readIndex(inside(rootPath)));
+handle('wb-project:write-project-index', (rootPath, sections, opts) =>
+  projectIndex.writeIndex(inside(rootPath), sections, opts)
+);
 handle('wb-project:move-files', (dirPath, filePaths, options) =>
   pfs.moveFiles(inside(dirPath), (filePaths || []).map(inside), options)
 );

@@ -16,11 +16,26 @@
   var O = root.WBOverlay;
   var M = root.WBProjectModel;
 
+  /**
+   * 四个纯图标按钮：名称只放在 aria-label / data-label（悬停浮层由 CSS 的
+   * ::after 读取 data-label 渲染），不设 title——否则会和自制浮层弹两个提示。
+   * 图标统一 20×20、viewBox 24、1.7 描边、圆角端点，风格保持一致。
+   */
   var ITEMS = [
-    { id: 'new-project', label: '新建项目', title: '在所选父目录下新建项目' },
-    { id: 'open-root', label: '打开根目录', title: '在资源管理器中打开当前项目根目录' },
-    { id: 'settings', label: '⚙ 设置', title: '项目设置：目录、版块显隐、清理失效索引' },
+    { id: 'add-section', label: '添加版块' },
+    { id: 'remove-section', label: '移除版块' },
+    { id: 'open-root', label: '打开根目录' },
+    { id: 'settings', label: '设置' },
   ];
+
+  var ICONS = {
+    'add-section': '<path d="M12 6v12M6 12h12"/>',
+    'remove-section': '<path d="M6 12h12"/>',
+    'open-root': '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    // 齿轮用的是一份 24 网格的齿形轮廓（含内圆）：只用「圆 + 放射线」会看成太阳
+    settings:
+      '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  };
 
   var ITEM_IDS = ITEMS.map(function (it) {
     return it.id;
@@ -176,13 +191,25 @@
       });
     }
 
+    /** 图标外壳：与 ICONS 里的路径拼成完整 SVG（属性统一在这里设一次） */
+    function iconSvg(id) {
+      return (
+        '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"' +
+        ' stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+        (ICONS[id] || '') +
+        '</svg>'
+      );
+    }
+
     function buildButton(id) {
       var def = itemById(id);
       if (!def) return null;
-      var btn = el('button', 'proj-dock-btn', def.label);
+      var btn = el('button', 'proj-dock-btn');
       btn.type = 'button';
       btn.dataset.dock = id;
-      btn.title = def.title || def.label;
+      btn.dataset.label = def.label;
+      btn.setAttribute('aria-label', def.label);
+      btn.innerHTML = iconSvg(id);
       bindButton(btn);
       return btn;
     }
@@ -202,7 +229,6 @@
         var btn = buildButton(id);
         if (btn) el_.appendChild(btn);
       });
-      if (state && state.project && state.project.rootPath) el_.title = state.project.rootPath;
     }
 
     function destroy() {
@@ -262,14 +288,16 @@
     reselectRow.appendChild(reselectBtn);
     body.appendChild(reselectRow);
 
-    // 3 显隐版块
+    // 3 显隐 / 改名版块（版块表按当前项目解析，自定义版块才能出现在这里）
     var secBlock = el('div', 'proj-settings-block');
     secBlock.appendChild(el('div', 'proj-settings-label', '显示哪些版块'));
     var secList = el('div', 'proj-settings-secs');
-    M.SECTIONS.forEach(function (sec) {
+    M.listSections(project).forEach(function (sec) {
+      var row = el('div', 'proj-sec-row');
       var label = el('label', 'sf-check');
       var box = el('input');
       box.type = 'checkbox';
+      box.dataset.section = sec.id;
       box.checked = hidden.indexOf(sec.id) === -1;
       box.addEventListener('change', function () {
         if (box.checked) hidden = hidden.filter(function (x) {
@@ -280,7 +308,17 @@
       });
       label.appendChild(box);
       label.appendChild(el('span', null, sec.name));
-      secList.appendChild(label);
+      row.appendChild(label);
+
+      var renameBtn = el('button', 'proj-rename-btn', '改名');
+      renameBtn.type = 'button';
+      renameBtn.addEventListener('click', function () {
+        // 先关上设置面板再弹改名框：两层弹窗叠在一起容易点错
+        dialog.close();
+        if (typeof options.onRenameSection === 'function') options.onRenameSection(sec.id);
+      });
+      row.appendChild(renameBtn);
+      secList.appendChild(row);
     });
     secBlock.appendChild(secList);
     body.appendChild(secBlock);

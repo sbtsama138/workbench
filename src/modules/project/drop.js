@@ -125,7 +125,9 @@
       if (i >= paths.length) return Promise.resolve({ okCount: okCount, failed: failed });
       var p = paths[i];
       var name = M.lastSegment(p);
-      return Promise.resolve(b.appendEntry(tag.path, tag.index, name, stamp)).then(
+      // 第 5 个参数是标签名：md 还不存在（或为空）时用它当首行标题；
+      // 旧文件（已有内容）只追加条目，一个字节都不动
+      return Promise.resolve(b.appendEntry(tag.path, tag.index, name, stamp, tag.name)).then(
         function (res) {
           if (res && res.ok) okCount++;
           else failed.push({ path: p, error: (res && res.error) || '未知错误' });
@@ -258,15 +260,17 @@
   }
 
   /**
-   * 每次移动的选项。环境件版块按当天日期归档：先在标签路径下备好 20260908 这样的
-   * 子目录再落文件；零件 / 交付物不传 dateFolder，行为与改造前一致。
-   * 覆盖分两趟（先探测再真搬），两趟必须带同一个日期，否则文件会落到标签根目录。
+   * 每次移动的选项。「按日期分类存放」的版块先在标签路径下备好 20260908 这样的
+   * 子目录再落文件（内置里只有环境件勾了这项）；其余版块不传 dateFolder，
+   * 行为与改造前一致。覆盖分两趟（先探测再真搬），两趟必须带同一个日期，
+   * 否则文件会落到标签根目录。
    */
   function moveOptions(tag, overwrite, stamp) {
     var opts = { overwrite: !!overwrite };
-    if (tag && tag.section === 'env') {
-      opts.dateFolder = M.dateFolderName(stamp instanceof Date ? stamp : new Date());
-    }
+    var list =
+      root.WBSections && typeof root.WBSections.sections === 'function' ? root.WBSections.sections() : null;
+    var folder = M.dateFolderForSection(tag && tag.section, list, stamp instanceof Date ? stamp : new Date());
+    if (folder) opts.dateFolder = folder;
     return opts;
   }
 

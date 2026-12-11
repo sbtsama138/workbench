@@ -114,31 +114,103 @@ async function main() {
     // ---------- 索引 md ----------
     section('3 索引 md：建 / 追加 / 解析');
     const target = path.join(root, '3_DELIVERY');
-    const missingDir = await fsApi.ensureIndex(path.join(tmp, 'nope'), 'delivery');
+    const missingDir = await fsApi.ensureIndex(path.join(tmp, 'nope'), 'delivery', '交付物');
     eq('目录不存在 → dir-missing', { ok: missingDir.ok, error: missingDir.error }, { ok: false, error: 'dir-missing' });
 
-    const idx1 = await fsApi.ensureIndex(target, 'delivery');
+    const idx1 = await fsApi.ensureIndex(target, 'delivery', '交付物');
     ok('首次建索引返回 created', idx1.ok === true && idx1.created === true, idx1);
     eq('索引文件名为 <indexName>.md', path.basename(idx1.path), 'delivery.md');
-    fs.writeFileSync(idx1.path, '# 手写笔记\n', 'utf8');
-    const idx2 = await fsApi.ensureIndex(target, 'delivery');
-    ok('已存在的 md 直接复用不覆盖', idx2.created === false && fs.readFileSync(idx1.path, 'utf8') === '# 手写笔记\n');
+    eq('新建索引首行是标签名', fs.readFileSync(idx1.path, 'utf8'), '# 交付物\n');
+
+    const idx2 = await fsApi.ensureIndex(target, 'delivery', '交付物');
+    ok(
+      '首行已等于标签名 → 一个字节都不改',
+      idx2.retitled === false && fs.readFileSync(idx1.path, 'utf8') === '# 交付物\n',
+      idx2
+    );
+
+    // 标签改名：只改首行，其余行原样保留（第 4 个参数 = 旧标签名，首行对上才动）
+    fs.writeFileSync(idx1.path, '# 旧标签名\n## 老条目.step 2026-12-01 09:00\n', 'utf8');
+    const renamed = await fsApi.ensureIndex(target, 'delivery', '交付物', '旧标签名');
+    ok('带 title + prevTitle 二次调用改写首行（retitled）', renamed.retitled === true, renamed);
+    eq('只改首行，其它行原样保留', fs.readFileSync(idx1.path, 'utf8'), '# 交付物\n## 老条目.step 2026-12-01 09:00\n');
+
+    // 旧格式：首行就是历史条目（带时间戳）→ 绝不能被当成标题覆盖
+    const legacyText = '# 旧记录.step 2026-12-01 09:00\n# 更旧.step 2026-11-30 08:00\n';
+    fs.writeFileSync(idx1.path, legacyText, 'utf8');
+    const legacyKeep = await fsApi.ensureIndex(target, 'delivery', '交付物');
+    ok('旧格式首行带时间戳 → 不改写', legacyKeep.retitled === false && fs.readFileSync(idx1.path, 'utf8') === legacyText);
+
+    // 旧格式首行结尾多一个空格：仍然是旧条目，一个字节都不能动
+    // （老实现不 trim 首行，`\s*$` 前面的空格会让时间戳判定失败，这条归档会被标题覆盖掉）
+    const legacySpace = '# 旧条目 2026-12-09 18:30 \n## 后面的条目 2026-12-08 10:00\n';
+    fs.writeFileSync(idx1.path, legacySpace, 'utf8');
+    const spaceKeep = await fsApi.ensureIndex(target, 'delivery', '新标题', '旧标题');
+    ok(
+      '首行是「# 旧条目 时间戳 + 空格」→ 不改写、字节不变',
+      spaceKeep.retitled === false && fs.readFileSync(idx1.path, 'utf8') === legacySpace,
+      spaceKeep
+    );
+
+    // prevTitle 与首行一致 → 确认这行就是旧标签名，改写成新标题
+    fs.writeFileSync(idx1.path, '# 旧标签名\n## 老条目.step 2026-12-01 09:00\n', 'utf8');
+    const prevHit = await fsApi.ensureIndex(target, 'delivery', '新标题', '旧标签名');
+    ok('首行等于 prevTitle → 改写成新标题（retitled）', prevHit.retitled === true, prevHit);
+    eq(
+      'prevTitle 命中时只改首行',
+      fs.readFileSync(idx1.path, 'utf8'),
+      '# 新标题\n## 老条目.step 2026-12-01 09:00\n'
+    );
+
+    // 首行是用户手写的备注（不等于 prevTitle）→ 绝不动
+    const handText = '# 手写备注\n## 老条目.step 2026-12-01 09:00\n';
+    fs.writeFileSync(idx1.path, handText, 'utf8');
+    const handKeep = await fsApi.ensureIndex(target, 'delivery', '新标题', '旧标签名');
+    ok(
+      '手写首行与 prevTitle 不符 → 不改写',
+      handKeep.retitled === false && fs.readFileSync(idx1.path, 'utf8') === handText,
+      handKeep
+    );
+
+    // 不传 prevTitle（老调用）→ 一律不改写，手写内容照样安全
+    fs.writeFileSync(idx1.path, handText, 'utf8');
+    const noPrev = await fsApi.ensureIndex(target, 'delivery', '新标题');
+    ok('不传 prevTitle → 不改写', noPrev.retitled === false && fs.readFileSync(idx1.path, 'utf8') === handText, noPrev);
+
     eq('非法索引名被拒', (await fsApi.ensureIndex(target, '中文 名')).error, 'invalid-index');
 
+    // 清成新格式再测追加
+    fs.writeFileSync(idx1.path, '# 交付物\n', 'utf8');
     const a1 = await fsApi.appendEntry(target, 'delivery', '零件A.step', '2026-12-09 18:30');
     const a2 = await fsApi.appendEntry(target, 'delivery', '零件B.step', '2026-12-09 19:05');
     ok('追加成功', a1.ok === true && a2.ok === true, [a1, a2]);
-    const text = fs.readFileSync(idx1.path, 'utf8');
-    ok('原内容保留（只追加不重写）', text.indexOf('# 手写笔记') === 0);
-    ok(
-      '条目格式为 # 文件名 日期 时间',
-      text.indexOf('# 零件A.step 2026-12-09 18:30') !== -1 && text.indexOf('# 零件B.step 2026-12-09 19:05') !== -1,
-      text
+    eq(
+      '首行标题保留，条目写成二级 ##',
+      fs.readFileSync(idx1.path, 'utf8'),
+      '# 交付物\n## 零件A.step 2026-12-09 18:30\n## 零件B.step 2026-12-09 19:05\n'
     );
+
+    // md 不存在：先按 title 建首行，再追加二级条目
+    const fresh = await fsApi.appendEntry(target, 'fresh', '新文件.step', '2026-12-09 20:30', '新标签');
+    ok('md 不存在 → 先建首行', fresh.ok === true, fresh);
+    eq(
+      '新文件首行是标签名、条目是二级',
+      fs.readFileSync(path.join(target, 'fresh.md'), 'utf8'),
+      '# 新标签\n## 新文件.step 2026-12-09 20:30\n'
+    );
+
+    // 旧文件没有首行标题：只追加二级条目，不补标题
+    const noHead = path.join(target, 'nohead.md');
+    fs.writeFileSync(noHead, '# 旧条目.step 2026-12-01 09:00\n', 'utf8');
+    await fsApi.appendEntry(target, 'nohead', '新条目.step', '2026-12-09 21:00', '不该出现的标题');
+    eq('没有首行标题的旧文件只追加二级条目', fs.readFileSync(noHead, 'utf8').split('\n').filter(Boolean), [
+      '# 旧条目.step 2026-12-01 09:00',
+      '## 新条目.step 2026-12-09 21:00',
+    ]);
 
     const hist = await fsApi.readHistory(target, 'delivery');
     ok('readHistory ok', hist.ok === true, hist.error);
-    eq('只读回 2 条记录（手写的那行不算条目）', hist.entries.length, 2);
+    eq('只读回 2 条记录（标签名标题不算条目）', hist.entries.length, 2);
     eq(
       '按文件顺序返回且字段正确',
       hist.entries.map((e) => [e.date, e.time, e.title]),
@@ -147,8 +219,25 @@ async function main() {
         ['2026-12-09', '19:05', '零件B.step'],
       ]
     );
-    ok('raw 为整行标题', hist.entries[0].raw === '# 零件A.step 2026-12-09 18:30', hist.entries[0]);
+    ok('raw 为整行标题', hist.entries[0].raw === '## 零件A.step 2026-12-09 18:30', hist.entries[0]);
     ok('无日期格式的行被忽略', hist.entries.every((e) => /^\d{4}-\d{2}-\d{2}$/.test(e.date)));
+
+    // 新旧混排：一级标题（标签名）与二级无日期标题都不算条目
+    const mixed = path.join(target, 'mixed.md');
+    fs.writeFileSync(
+      mixed,
+      '# 标签名\n# 旧条目 2026-12-01 09:00\n## 二级标题\n## 新条目 2026-12-09 18:30\n',
+      'utf8'
+    );
+    const mixHist = await fsApi.readHistory(target, 'mixed');
+    eq(
+      '新旧混排只回带时间戳的条目',
+      mixHist.entries.map((e) => [e.date, e.time, e.title]),
+      [
+        ['2026-12-01', '09:00', '旧条目'],
+        ['2026-12-09', '18:30', '新条目'],
+      ]
+    );
 
     const noNl = path.join(target, 'noeol.md');
     fs.writeFileSync(noNl, '# 旧记录 2026-12-01 09:00', 'utf8');
@@ -156,7 +245,7 @@ async function main() {
     eq(
       '末尾缺换行时先补一行再接',
       fs.readFileSync(noNl, 'utf8').split('\n').filter(Boolean),
-      ['# 旧记录 2026-12-01 09:00', '# 新文件.step 2026-12-09 20:00']
+      ['# 旧记录 2026-12-01 09:00', '## 新文件.step 2026-12-09 20:00']
     );
     eq('不存在的 md 读历史 → file-missing', (await fsApi.readHistory(target, 'nofile')).error, 'file-missing');
 

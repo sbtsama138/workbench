@@ -612,21 +612,17 @@ check('带时间戳的记录行解析出 title / date / time', () => {
   assert.strictEqual(e.title, '前保险杠总成.stp');
   assert.strictEqual(e.date, '2026-12-09');
   assert.strictEqual(e.time, '18:30');
+  assert.strictEqual(projectModel.parseEntryLine('## 文件名 2026-12-09 18:30').title, '文件名');
 });
 
-check('二级标题 / 空行 / 表格行 / 正文不被误判为记录', () => {
+check('一级标题（标签名）/ 无时间戳 / 空行 / 表格行 / 正文都不算记录', () => {
+  assert.strictEqual(projectModel.parseEntryLine('# 没有时间'), null);
   assert.strictEqual(projectModel.parseEntryLine('## 二级标题'), null);
   assert.strictEqual(projectModel.parseEntryLine(''), null);
   assert.strictEqual(projectModel.parseEntryLine('    '), null);
   assert.strictEqual(projectModel.parseEntryLine(null), null);
   assert.strictEqual(projectModel.parseEntryLine('| 时间 | 文件 |'), null);
   assert.strictEqual(projectModel.parseEntryLine('普通正文 2026-12-09 18:30'), null);
-  // 设计约定（见 model.js 注释）：没有时间戳的一级标题仍算条目，归入「未标注日期」
-  const undated = projectModel.parseEntryLine('# 没有时间');
-  assert.ok(undated, '一级标题应被识别');
-  assert.strictEqual(undated.date, '');
-  assert.strictEqual(undated.time, '');
-  assert.strictEqual(undated.title, '没有时间');
 });
 
 console.log('[15] 项目管理 · 按日期聚合');

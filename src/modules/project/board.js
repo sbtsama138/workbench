@@ -89,14 +89,18 @@
       if (!project) return;
 
       var tags = project.tags || [];
-      // 版块顺序由用户拖出来（sections.js 读写 settings.project.sectionOrder）；
-      // 取不到就回退到 model 里的声明顺序，顺序口径只在 model 里定义一次
+      // 版块表与顺序都由 sections.js 读（它负责拖拽写回），取不到就回退 model 的
+      // 内置声明顺序与内置三版块，解析口径只在 model 里定义一次
+      var list =
+        root.WBSections && typeof root.WBSections.sections === 'function'
+          ? root.WBSections.sections()
+          : M.listSections(null);
       var order =
         root.WBSections && typeof root.WBSections.order === 'function'
           ? root.WBSections.order()
-          : M.normalizeSectionOrder(null);
+          : M.normalizeSectionOrder(null, list);
       order.forEach(function (id) {
-        var sec = M.sectionById(id);
+        var sec = M.sectionById(id, list);
         if (!sec || hidden.indexOf(sec.id) !== -1) return;
 
         var mine = tags.filter(function (t) {
