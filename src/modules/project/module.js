@@ -27,6 +27,8 @@
   var Cleanup = window.WBProjectCleanup;
   var Drop = window.WBDrop;
   var IndexSync = window.WBProjectIndexSync;
+  // 新建项目流程（确认目录 / 按索引导入）全在 create-flow.js，本模块只负责触发与落地后的重渲染
+  var CreateFlow = window.WBProjectCreateFlow;
 
   var ctx = null;
   var root = null;
@@ -49,6 +51,17 @@
     message: D.message,
     confirm: D.confirm,
     getBridge: bridge,
+  });
+
+  CreateFlow.init({
+    allProjects: allProjects,
+    // 新项目落地后本模块要先清失效标记再重渲染（弹窗与写盘都在 create-flow 里）
+    onCreated: function (id) {
+      invalid = {};
+      lastProjectId = id;
+      render();
+      validatePaths();
+    },
   });
 
   // ---------------- 数据 ----------------
@@ -297,94 +310,8 @@
   }
 
   function newProject() {
-    var b = needBridge();
-    if (!b) return;
-
-    D.openNewProjectDialog({
-      existing: allProjects().map(function (p) {
-        return p.name;
-      }),
-      onSubmit: function (name) {
-        Promise.resolve(b.pickDirectory()).then(
-          function (parent) {
-            if (!parent) return;
-            createProjectUnder(b, name, parent);
-          },
-          function (err) {
-            D.message({ title: '选择目录失败', text: (err && err.message) || '未知错误' });
-          }
-        );
-      },
-    });
-  }
-
-  function createProjectUnder(b, name, parent) {
-    // 兜底再清洗一次：建目录与显示都用清洗后的名字，绝不把 `..\..\x` 拼进父目录之外
-    var safeName = D.sanitizeProjectName(name);
-    var nameErr = D.projectNameError(name);
-    if (nameErr || !parent) {
-      D.message({ title: '项目名称不可用', text: nameErr || '请重新填写项目名称与父目录。' });
-      return;
-    }
-    name = safeName;
-    var dirPath = M.joinPath(parent, name);
-    Promise.resolve(b.createTree(dirPath)).then(
-      function (res) {
-        if (!res || !res.ok) {
-          D.message({
-            title: '目录创建失败',
-            text: '创建标准资料目录时出错，项目未保存。',
-            detail: treeErrorText(res) + '\n' + dirPath,
-          });
-          return;
-        }
-        var id = storage.uid('p');
-        storage
-          .update(
-            function (draft) {
-              draft.projects.push({
-                id: id,
-                name: name,
-                createdAt: Date.now(),
-                fields: [],
-                stages: [],
-                links: [],
-                rootPath: dirPath,
-                tags: [],
-                orphanIndexes: [],
-              });
-              draft.activeProjectId = id;
-            },
-            { source: 'project:create' }
-          )
-          .then(function (r) {
-            if (!r.ok) {
-              D.message({ title: '项目保存失败', text: r.error || '未知错误' });
-              return;
-            }
-            invalid = {};
-            lastProjectId = id;
-            render();
-            validatePaths();
-            IndexSync.sync(); // 新项目立刻有 .work/项目索引.md（内置三版块、无标签）
-            var existed = Array.isArray(res.existed) ? res.existed.length : 0;
-            var created = Array.isArray(res.created) ? res.created.length : 0;
-            D.message({
-              title: '项目已创建',
-              text:
-                '目录树就绪：新建 ' +
-                created +
-                ' 个' +
-                (existed ? '，复用已存在的 ' + existed + ' 个' : '') +
-                '。',
-              detail: dirPath,
-            });
-          });
-      },
-      function (err) {
-        D.message({ title: '目录创建失败', text: (err && err.message) || '未知错误', detail: dirPath });
-      }
-    );
+    // 整个流程（名称 → 父目录 → 确认复用/新建 → 按索引导入）都在 create-flow.js
+    CreateFlow.start();
   }
 
   function reselectRoot() {
@@ -404,7 +331,7 @@
               D.message({
                 title: '目录创建失败',
                 text: '按模板补齐目录时出错，项目目录未更改。',
-                detail: treeErrorText(res) + '\n' + dir,
+                detail: CreateFlow.treeErrorText(res) + '\n' + dir,
               });
               return;
             }

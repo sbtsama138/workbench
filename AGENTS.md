@@ -17,7 +17,7 @@
 | `main.js` | 主进程：窗口生命周期、`store:*` 与 `wb-project:*` IPC 注册（`main.js:38`） |
 | `preload.js` | contextBridge 暴露 `window.wbHost`（load/save）与 `window.wbProject`（文件能力 + `getDroppedPath`） |
 | `src/core/` | `bus.js` 总线、`storage.js` 数据入口、`kernel.js` 模块加载/崩溃隔离、`overlay.js` 弹窗与下拉 |
-| `src/modules/` | 按 `manifest.js` 登记的模块：`home/`（工作流画布、字段、布局；`fixed-stages.js` 负责 M0/M1EM/M1/M2EM/M2 固定标签补齐与锁定，`card-fit.js` 负责卡片名称字号自适应，`empty-state.js` 负责「一个项目都没有」时的空态）、`project/`（文件层项目管理；`sections.js` 负责版块拖动排序，`remove-project.js` 负责删除当前项目）、`settings/`（全局导航栏配色与名称） |
+| `src/modules/` | 按 `manifest.js` 登记的模块：`home/`（工作流画布、字段、布局；`fixed-stages.js` 负责 M0/M1EM/M1/M2EM/M2 固定标签补齐与锁定，`card-fit.js` 负责卡片名称字号自适应，`empty-state.js` 负责「一个项目都没有」时的空态）、`project/`（文件层项目管理；`sections.js` 负责版块拖动排序，`remove-project.js` 负责删除当前项目，`create-flow.js` 负责新建项目的「确认目录 / 按索引导入」，`index-import.js` 是导入与同名旧版块检测的纯逻辑）、`settings/`（全局导航栏配色与名称） |
 | `src/app.js` | 引导：校验 `wbHost` → 读清单 → `kernel.boot()` |
 | `src/appearance.css` | 外观覆盖层（加载在 `styles.css` 之后）：卡片名称区、版块拖动状态、设置页、固定标签角标；因 `styles.css` 触到行数基线，新增样式一律写这里 |
 | `src/modules/settings/` | 外观模块，**只调左侧导航栏配色（背景/文字两项）与工作台名称**：`model.js`（纯逻辑，可 Node require）、`theme.js`（订阅 store 事件写 `--sidebar-*` 变量，开机即生效）、`module.js`（设置页） |
@@ -99,7 +99,7 @@
 ## 9. 代码规范
 
 - 单文件超过 500 行且还要加独立逻辑 → 先拆，拆法先例见 `project/drop.js`（从 `module.js` 拆出 426 行）。当前超限的 7 个文件登记在 `scripts/size-baseline.json`，**只许降不许升**，由 `npm run check:size` 拦截；新建文件硬上限 500（`scripts/` 800）。
-- 用户输入必须校验：索引名 `/^[A-Za-z0-9_-]+$/`（`model.js:21` 与 `lib/project-fs.js:22` 同口径，两处同改）；项目名去 `[\\/:*?"<>|]`、首尾点空格，限 40 字（`dialogs.js:55`）。
+- 用户输入必须校验：索引名 `/^[A-Za-z0-9_-]+$/`（`model.js:21` 与 `lib/project-fs.js:22` 同口径，两处同改）；项目名去 `[\\/:*?"<>|]`、首尾点空格，限 40 字（`dialogs.js:55`）；版块名限 10 字（`model.js` 的 `SECTION_NAME_MAX`，索引里更长的旧名导入时截断并计数）。
 - 弹窗/下拉统一用 `src/core/overlay.js`（`openDialog` / `dropdown` / `closeTransient`），不要各写一份。
 - 点击统一用 `WBOverlay.pressClick`（mouseup 且按下 <500ms），拖放落点用 `suppressNextClick`；悬浮按钮按住满 1 秒进拖拽排序（`project/dock.js`）。
 - 路径比较在 Windows 下大小写不敏感：先 `path.resolve` 再 `toLowerCase()`，与 `lib/project-fs.js` 判定同口径。

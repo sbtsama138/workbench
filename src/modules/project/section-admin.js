@@ -18,6 +18,8 @@
   var O = root.WBOverlay;
   var M = root.WBProjectModel;
   var D = root.WBProjectDialogs;
+  // 索引导入的清洗与同名检测在 project/index-import.js：导入新项目与这里恢复旧版块同一套口径
+  var II = root.WBProjectIndexImport;
 
   function el(tag, cls, text) {
     var node = document.createElement(tag);
@@ -120,57 +122,25 @@
   // ---------------- 添加版块 ----------------
 
   /**
-   * 索引里的同名版块节点（仅在它不属于当前项目时算「可恢复」：
-   * 已属于当前项目的同名版块在表单校验阶段就被顶回来了）。
+   * 按索引节点重建版块与标签。不调 ensureIndex：路径可能已失效，别在那儿造文件
    */
-  function indexNodeOf(res, name, currentNames) {
-    if (currentNames.indexOf(name) !== -1) return null;
-    if (!res || !res.ok || !Array.isArray(res.sections)) return null;
-    for (var i = 0; i < res.sections.length; i++) {
-      var s = res.sections[i];
-      if (s && s.name === name) {
-        return { name: s.name, dateFolder: !!s.dateFolder, tags: Array.isArray(s.tags) ? s.tags : [] };
-      }
-    }
-    return null;
-  }
-
-  /**
-   * 索引节点标签逐条体检：`index` 合法（与表单同一正则）、`path` / `name` 非空、
-   * 不与现有标签撞同一个 `path + index`。返回 { list, skipped }。
-   */
-  function usableTags(nodeTags, existing) {
-    var keys = {};
-    (Array.isArray(existing) ? existing : []).forEach(function (t) {
-      if (t) keys[M.pathKey(t.path) + '|' + String(t.index)] = true;
-    });
-    var list = [];
-    var skipped = 0; // 被过滤的条数，用来在确认框里说实话
-    (Array.isArray(nodeTags) ? nodeTags : []).forEach(function (t) {
-      var name = t && typeof t.name === 'string' ? t.name.trim() : '';
-      var index = t && typeof t.index === 'string' ? t.index.trim() : '';
-      var tagPath = t && typeof t.path === 'string' ? t.path.trim() : '';
-      var key = M.pathKey(tagPath) + '|' + index;
-      if (!name || !tagPath || !index || !M.INDEX_NAME_RE.test(index) || keys[key]) {
-        skipped++;
-        return;
-      }
-      keys[key] = true; // 节点内自己重复的也只剩第一条
-      list.push({ name: name, index: index, path: tagPath });
-    });
-    return { list: list, skipped: skipped };
-  }
-
-  /** 按索引节点重建版块与标签。不调 ensureIndex：路径可能已失效，别在那儿造文件 */
   function restoreSection(node) {
     var st = storage();
     var sid = st.uid('sec');
     var now = Date.now();
+    // 索引 md 允许更长的旧名（历史上没有 10 字限制）：写进台账前先截到上限
+    var name = II.cleanSectionName(node.name);
     return updateProject('project:section-restore', function (p) {
       if (!Array.isArray(p.tags)) p.tags = [];
+      var list = M.listSections(p);
+      // 截断后可能撞上已有版块名：绝不能建出两个同名版块（索引里也会出现两条同名来源）
+      var clash = list.some(function (s) {
+        return II.cleanSectionName(s.name) === name;
+      });
+      if (!name || clash) throw new Error('「' + name + '」已存在同名版块，请返回上一步换个名字');
       // 手改坏的索引会带进非法索引名 / 撞车条目：写盘前按当前台账再过滤一次
-      var plan = usableTags(node.tags, p.tags);
-      p.sections = M.listSections(p).concat([{ id: sid, name: node.name, dateFolder: !!node.dateFolder }]);
+      var plan = II.usableTags(node.tags, p.tags);
+      p.sections = list.concat([{ id: sid, name: name, dateFolder: !!node.dateFolder }]);
       var used = Object.create(null);
       plan.list.forEach(function (t) {
         p.tags.push({ id: st.uid('tag'), section: sid, name: t.name, index: t.index, path: t.path, createdAt: now });
@@ -186,8 +156,13 @@
     });
   }
 
-  function add() {
+  /**
+   * 添加版块。initial 只由「返回上一步」用：保留已填名称与「按日期分类」勾选，
+   * 让用户改个名字就能继续，不用从头再填一遍。
+   */
+  function add(initial) {
     if (!checkProject()) return;
+    var keep = initial || {};
     var list = M.listSections(currentProject());
     var names = namesOf(list);
 
@@ -198,6 +173,7 @@
     nameInput.type = 'text';
     nameInput.maxLength = M.SECTION_NAME_MAX;
     nameInput.placeholder = '例如：竞品资料';
+    nameInput.value = keep.name || '';
     var err = errNode();
     body.appendChild(fieldRow('版块名称', nameInput, err));
 
@@ -205,7 +181,7 @@
     var box = el('input');
     box.type = 'checkbox';
     box.dataset.field = 'date-folder';
-    box.checked = false; // 默认不勾：只有确实要按天归档的版块才勾
+    box.checked = !!keep.dateFolder; // 默认不勾：只有确实要按天归档的版块才勾
     check.appendChild(box);
     check.appendChild(el('span', null, '按日期分类存放文件'));
     body.appendChild(check);
@@ -230,17 +206,31 @@
       });
     }
 
-    function restore(node) {
-      var plan = usableTags(node.tags, currentProject().tags);
+    /**
+     * 索引里已有同名版块（通常是移除过的版块留档）→ 警告框。
+     * 只有两个出口：按索引里的旧数据重建，或回到上一步改名字；不提供「当新建空版块」，
+     * 否则同名节点会一直在索引里躺着，下次再建还弹。
+     */
+    function warn(node, chosen) {
+      var plan = II.usableTags(node.tags, currentProject().tags);
+      var renamed =
+        node.rawName && node.rawName !== node.name
+          ? '\n索引里的旧名是「' + node.rawName + '」，超过 ' + M.SECTION_NAME_MAX + ' 字，将按「' + node.name + '」创建。'
+          : '';
       D.confirm({
-        title: '按项目索引恢复版块',
+        title: '检测到曾经删除的同名版块',
         message:
-          '项目索引里已有「' + node.name + '」（' + node.tags.length + ' 个标签）。\n' +
-          '恢复会按索引重建该版块与标签，路径失效的标签会标红。' +
-          (plan.skipped ? '\n' + plan.skipped + ' 个条目格式不合法，已跳过。' : ''),
-        confirmLabel: '恢复',
+          '项目索引里已有同名版块「' + node.name + '」（' + node.tags.length + ' 个标签）。' +
+          renamed +
+          '\n使用旧数据创建会按索引重建该版块与标签，路径失效的标签会标红。' +
+          (plan.skipped ? '\n' + plan.skipped + ' 个条目格式不合法，将跳过。' : ''),
+        confirmLabel: '使用旧数据创建',
+        cancelLabel: '返回上一步',
       }).then(function (ok) {
-        if (!ok) return; // 取消就什么都不做：不回退成新建
+        if (!ok) {
+          add(chosen); // 返回上一步：重开表单并保留刚填的内容
+          return;
+        }
         restoreSection(node).then(function (r) {
           reportFailure(r, '恢复版块失败');
         });
@@ -255,19 +245,18 @@
         return;
       }
       dialog.close();
-      var name = input.value.name;
-      var dateFolder = !!box.checked;
-      // 先读项目索引：移除过的版块在索引里留了节点，同名再建时应恢复它而不是新建空版块
+      var chosen = { name: input.value.name, dateFolder: !!box.checked };
+      // 先读项目索引：移除过的版块在索引里留了节点，同名再建时先警告，不能悄悄当新空版块建
       var S = root.WBProjectIndexSync;
       Promise.resolve(S && typeof S.read === 'function' ? S.read() : null).then(
         function (res) {
-          var node = indexNodeOf(res, name, names);
-          if (node) restore(node);
-          else create(name, dateFolder);
+          var node = II.findIndexNode(res, chosen.name, names);
+          if (node) warn(node, chosen);
+          else create(chosen.name, chosen.dateFolder);
         },
         function () {
           // 索引读不出来按新建处理，不要用错误提示打断用户
-          create(name, dateFolder);
+          create(chosen.name, chosen.dateFolder);
         }
       );
     }
@@ -290,6 +279,7 @@
     if (buttons[0]) buttons[0].onclick = dialog.close;
 
     nameInput.focus();
+    if (keep.name) nameInput.select();
   }
 
   // ---------------- 移除版块 ----------------
@@ -453,6 +443,11 @@
     });
 
     function submit() {
+      // 名字没改就直接退出：老数据里可能有超过上限的旧名，不该因为「打开又保存」被挡
+      if (nameInput.value.trim() === sec.name) {
+        dialog.close();
+        return;
+      }
       var input = M.validateSectionInput({ name: nameInput.value }, others);
       if (!input.ok) {
         showErr(err, input.errors.name);

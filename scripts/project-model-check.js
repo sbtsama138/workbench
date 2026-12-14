@@ -178,8 +178,8 @@ eq(
 
 console.log('[9 版块表单校验]');
 eq('空名称被拒', M.validateSectionInput({ name: '   ' }, []).errors.name, '请填写版块名称');
-ok('21 字被拒', M.validateSectionInput({ name: '一二三四五六七八九十一二三四五六七八九十一' }, []).ok === false);
-ok('正好 20 字通过', M.validateSectionInput({ name: '一二三四五六七八九十一二三四五六七八九十' }, []).ok === true);
+ok('11 字被拒', M.validateSectionInput({ name: '一二三四五六七八九十多' }, []).ok === false);
+ok('正好 10 字通过', M.validateSectionInput({ name: '一二三四五六七八九十' }, []).ok === true);
 eq(
   '与本项目现有版块重名被拒',
   M.validateSectionInput({ name: ' 零件管理 ' }, ['零件管理']).errors.name,

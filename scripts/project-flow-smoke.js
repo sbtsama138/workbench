@@ -205,6 +205,9 @@ async function newProjectViaUi(name) {
     var btns = document.querySelectorAll('.wb-dialog-foot button');
     btns[btns.length - 1].click();
   })()`);
+  // 选完父目录后多了「确认项目目录」（新建 / 复用 + 索引导入），点「创建项目」继续
+  if (!(await waitFor(async () => (await dialogTitle()) === '确认项目目录', 8000))) return false;
+  await run("(function(){var b=document.querySelectorAll('.wb-dialog-foot button');b[b.length-1].click();})()");
   return true;
 }
 
@@ -678,10 +681,10 @@ async function mainFlow() {
     var btns = document.querySelectorAll('.wb-dialog-foot button');
     btns[btns.length - 1].click();
   })()`);
-  const restoreAsked = await waitFor(async () => (await dialogTitle()) === '按项目索引恢复版块', 5000);
+  const restoreAsked = await waitFor(async () => (await dialogTitle()) === '检测到曾经删除的同名版块', 5000);
   check(
     S6,
-    '建同名版块时按项目索引弹「恢复」确认（而不是新建空版块）',
+    '建同名版块时按项目索引弹「曾经删除的同名版块」警告（而不是新建空版块）',
     removedForRestore && !!restoreAsked,
     '实际 移除=' + removedForRestore + ' 对话框=' + JSON.stringify(await dialogTitle())
   );

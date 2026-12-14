@@ -21,8 +21,12 @@
     { id: 'delivery', name: '交付物管理', dateFolder: false },
   ];
 
-  /** 版块名称上限（不建磁盘目录，所以只卡长度与重名） */
-  var SECTION_NAME_MAX = 20;
+  /**
+   * 版块名称上限（不建磁盘目录，所以只卡长度与重名）。
+   * 10 字：版块名会进索引 md 的 `# 标题` 与看板列头，过长会在窄列里折行、也让
+   * 「曾经删除的同名版块」这类比对更容易撞名；索引里更长的旧名导入时一律截断。
+   */
+  var SECTION_NAME_MAX = 10;
 
   /** 索引名称：只允许英文、数字、下划线、短横线 */
   var INDEX_NAME_RE = /^[A-Za-z0-9_-]+$/;
@@ -356,7 +360,7 @@
     return sec && sec.dateFolder ? dateFolderName(date) : '';
   }
 
-  /** 版块表单校验：trim 后非空、≤20 字、不与现有版块重名；不卡 Windows 非法字符（不建目录） */
+  /** 版块表单校验：trim 后非空、≤10 字、不与现有版块重名；不卡 Windows 非法字符（不建目录） */
   function validateSectionInput(input, existingNames) {
     var src = input || {};
     var raw = src.name === undefined || src.name === null ? '' : src.name;
