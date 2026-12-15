@@ -214,6 +214,24 @@ function main() {
     eq('版块名截断到 80 字', cleaned[0].name.length, 80);
     eq('超长路径 / 空名标签被丢弃', cleaned[0].tags.map((t) => t.index), ['a']);
 
+    // ---------- 0 版块：空合并跳过，不建 .work / 空文件 ----------
+    section('7 空结果跳过与旧索引留档');
+    const rootZero = path.join(tmp, '零版块项目');
+    fs.mkdirSync(rootZero, { recursive: true });
+    const wz = PI.writeIndex(rootZero, []);
+    eq('空版块 + 索引不存在 → ok 且 skipped（不报错）', [wz.ok, wz.skipped, wz.sectionCount, wz.keptCount], [true, true, 0, 0]);
+    eq('返回路径仍指向 .work/项目索引.md', wz.path, path.join(rootZero, '.work', '项目索引.md'));
+    ok('不创建 .work 目录、不写空文件', !fs.existsSync(path.join(rootZero, '.work')));
+    eq('空版块 + 索引不存在（无 .work）readIndex 仍是 exists:false', [PI.readIndex(rootZero).ok, PI.readIndex(rootZero).exists], [true, false]);
+
+    const wz2 = PI.writeIndex(rootZero, [{ name: '空标签版块', dateFolder: false, tags: [] }]);
+    ok('非空结果照常写盘（未被跳过逻辑误伤）', wz2.ok === true && !wz2.skipped && fs.existsSync(wz2.path), wz2);
+    const onlyFile = path.join(rootZero, '.work', '项目索引.md');
+    const wEmptyExisting = PI.writeIndex(rootZero, [], { dropNames: ['空标签版块'] });
+    eq('旧索引存在时即使合并结果为空仍留档写入（ok，不跳过）', [wEmptyExisting.ok, wEmptyExisting.skipped === true, wEmptyExisting.sectionCount], [true, false, 0]);
+    ok('旧索引文件仍在（被写为空内容，而不是删除或跳过）', fs.existsSync(onlyFile));
+    eq('读回为空数组', PI.readIndex(rootZero).sections, []);
+
     // ---------- 空版块边界 ----------
     section('6 空版块与空标签');
     const rootEmpty = path.join(tmp, '空项目');

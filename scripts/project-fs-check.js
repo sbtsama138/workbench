@@ -111,6 +111,25 @@ async function main() {
     await fsApi.createTree(root);
     ok('重复建树不覆盖已有文件', fs.readFileSync(path.join(root, '1_INCOMING_DATA', 'keep.txt'), 'utf8') === 'x');
 
+    // 选项 dirs / 注入 getActiveDirs / 不依赖 electron 的默认模板解析
+    const customRoot = path.join(tmp, '自定义树');
+    const custom = await fsApi.createTree(customRoot, { dirs: ['A/B', ' A/C/ ', '../越界', 'a/b/'] });
+    eq('dirs 入参再经 normDirs：补父目录 / 去重 / 拒绝越界', [custom.ok, custom.created], [true, ['A', 'A/B', 'A/C']]);
+    const isDirCheck = (p) => { try { return fs.statSync(p).isDirectory(); } catch (_) { return false; } };
+    ok('自定义树目录真实建出', isDirCheck(path.join(customRoot, 'A', 'B')) && isDirCheck(path.join(customRoot, 'A', 'C')) && !fs.existsSync(path.join(customRoot, '..', '越界')));
+    const injected = projectFs.createProjectFs({
+      getActiveDirs: () => ['X/Y', 'Z'],
+      trash: async () => {},
+    });
+    eq('注入 getActiveDirs：templateDirs 返回清洗后的生效树', injected.templateDirs(), { ok: true, dirs: ['X', 'X/Y', 'Z'] });
+    const injectedRoot = path.join(tmp, '生效树项目');
+    const injectedTree = await injected.createTree(injectedRoot);
+    eq('createTree 默认使用生效树 dirs', [injectedTree.ok, injectedTree.created], [true, ['X', 'X/Y', 'Z']]);
+    eq('注入解析失败 → template-missing', projectFs.createProjectFs({ getActiveDirs: () => { throw new Error('x'); }, trash: async () => {} }).templateDirs(), { ok: false, dirs: [], error: 'template-missing' });
+    const defaultApi = projectFs.createProjectFs({ trash: async () => {} });
+    ok('纯 Node 不传 templatePath 也能读默认模板（45 条）', defaultApi.templateDirs().ok && defaultApi.templateDirs().dirs.length === 45, defaultApi.templateDirs().dirs.length);
+    ok('导出 resolveTemplatePath（不依赖 electron）', typeof projectFs.resolveTemplatePath === 'function' && path.resolve(projectFs.resolveTemplatePath()) === path.resolve(TEMPLATE), projectFs.resolveTemplatePath);
+
     // ---------- 索引 md ----------
     section('3 索引 md：建 / 追加 / 解析');
     const target = path.join(root, '3_DELIVERY');
@@ -408,11 +427,16 @@ async function main() {
     }
 
     // ---------- 数据迁移 ----------
-    section('12 老数据补默认字段');
+    section('12 老数据升级 v4：清空旧项目、保留设置、补标准树种子');
     const legacy = {
       version: 3,
       activeProjectId: 'p1',
-      settings: { mindmap: { currentColor: '#2563eb', normalColor: '#eef2f7' } },
+      savedAt: 1,
+      settings: {
+        appName: '老工作台',
+        mindmap: { currentColor: '#123456', normalColor: '#eef2f7' },
+        project: { dockOrder: ['settings', 'remove-section'], hiddenSections: ['env'], sectionOrder: ['env'] },
+      },
       layout: { home: { panels: { mindmap: { span: 12, height: 600 }, overdue: { span: 12, height: 240 } } } },
       projects: [
         {
@@ -428,15 +452,24 @@ async function main() {
       ],
     };
     const m1 = store.migrate(legacy);
-    eq('project.rootPath 补空串', m1.data.projects[0].rootPath, '');
-    eq('project.tags 补空数组', m1.data.projects[0].tags, []);
-    eq('project.orphanIndexes 补空数组', m1.data.projects[0].orphanIndexes, []);
-    eq('settings.project 补默认值', m1.data.settings.project, { dockOrder: ['settings'], hiddenSections: [] });
+    eq('旧版本项目被清空，activeProjectId 置空', [m1.data.projects, m1.data.activeProjectId], [[], '']);
+    eq('版本升到 v4', m1.data.version, store.DATA_VERSION);
+    eq('保留用户设置（appName / mindmap / dockOrder）', [
+      m1.data.settings.appName,
+      m1.data.settings.mindmap.currentColor,
+      m1.data.settings.project,
+    ], ['老工作台', '#123456', { dockOrder: ['settings', 'remove-section'] }]);
+    eq('补默认预设与标准目录树种子', [
+      m1.data.settings.newProjectPreset,
+      m1.data.settings.standardTrees.trees[0].name,
+      m1.data.settings.standardTrees.trees[0].dirs.length,
+    ], [{ sections: [] }, 'Default', 45]);
     eq('迁移置 changed', m1.changed, true);
     eq('迁移后仍通过结构校验', store.validateShape(m1.data), null);
     const m2 = store.migrate(m1.data);
     eq('二次迁移不再产生变更', m2.changed, false);
     ok('moveFile 已从 store 导出', typeof store.moveFile === 'function');
+    ok('旧迁移专用 ensureGeometry 已移除', store.ensureGeometry === undefined);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -5,6 +5,7 @@
  * 版块顺序例外：交给 project/sections.js 读（它也负责拖拽写回），这里只管照单渲染。
  * 交互出口（由 module.js 提供）：
  *   onAddTag(sectionId)
+ *   onAddSection()                0 版块空态里的「添加版块」
  *   onOpenTag(tag, cardEl)        左键点击卡片
  *   onTagMenu(tag, cardEl)        右键菜单
  *   onInvalidTag(tag, cardEl)     路径失效卡片的点击
@@ -79,6 +80,27 @@
       return card;
     }
 
+    /** 0 版块（或全部隐藏）时的空态：复用页面级 .proj-empty / .proj-empty-card 样式 */
+    function buildEmpty(hasSections) {
+      var wrap = el('div', 'proj-empty');
+      var card = el('div', 'proj-empty-card');
+      if (hasSections) {
+        card.appendChild(el('h2', null, '没有可见的版块'));
+        card.appendChild(el('p', null, '所有版块都已隐藏，可在右下角「设置」里重新显示。'));
+      } else {
+        card.appendChild(el('h2', null, '还没有版块'));
+        card.appendChild(el('p', null, '添加版块后，就可以在版块下建标签、归档项目资料。'));
+        var btn = el('button', 'btn btn-primary', '添加版块');
+        btn.type = 'button';
+        O.pressClick(btn, function () {
+          call('onAddSection');
+        });
+        card.appendChild(btn);
+      }
+      wrap.appendChild(card);
+      return wrap;
+    }
+
     /** @param {object|null} project @param {{hidden?:string[], invalid?:Object}} opts */
     function render(project, opts) {
       var options = opts || {};
@@ -90,21 +112,23 @@
 
       var tags = project.tags || [];
       // 版块表与顺序都由 sections.js 读（它负责拖拽写回），取不到就回退 model 的
-      // 内置声明顺序与内置三版块，解析口径只在 model 里定义一次
+      // 项目版块表与项目级顺序；0 版块时列表为空，下面走空态
       var list =
         root.WBSections && typeof root.WBSections.sections === 'function'
           ? root.WBSections.sections()
-          : M.listSections(null);
+          : M.listSections(project);
       var order =
         root.WBSections && typeof root.WBSections.order === 'function'
           ? root.WBSections.order()
-          : M.normalizeSectionOrder(null, list);
+          : M.sectionOrderOf(project);
+      var shown = 0;
       order.forEach(function (id) {
         var sec = M.sectionById(id, list);
         if (!sec || hidden.indexOf(sec.id) !== -1) return;
+        shown++;
 
         var mine = tags.filter(function (t) {
-          return (t.section || 'parts') === sec.id;
+          return t && t.section === sec.id;
         });
 
         var section = el('section', 'proj-sec');
@@ -140,7 +164,8 @@
         rootEl.appendChild(section);
       });
 
-      if (root.WBSections && typeof root.WBSections.attach === 'function') root.WBSections.attach(rootEl);
+      if (!shown) rootEl.appendChild(buildEmpty(list.length > 0));
+      if (shown && root.WBSections && typeof root.WBSections.attach === 'function') root.WBSections.attach(rootEl);
     }
 
     function destroy() {

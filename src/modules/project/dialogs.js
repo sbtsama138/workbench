@@ -82,7 +82,7 @@
       el(
         'p',
         'sf-hint',
-        '填写项目名称后，下一步会让你选择父目录；应用会在父目录下建同名文件夹，并按模板补齐标准资料目录。父目录已有同名文件夹时直接复用，只补缺失的目录。'
+        '填写项目名称后，下一步会让你选择父目录；应用会在父目录下建同名文件夹，并按当前标准目录树补齐资料目录。父目录已有同名文件夹时直接复用，只补缺失的目录。'
       )
     );
 
@@ -153,12 +153,12 @@
     var options = opts || {};
     var isEdit = options.mode === 'edit';
     var initial = options.initial || {};
-    var section = options.section || initial.section || 'parts';
-    // 所属版块名要按「当前项目的版块表」解析：自定义版块不查这里会显示成零件管理
+    var section = options.section || initial.section || '';
+    // 所属版块名要按「当前项目的版块表」解析；版块可能已被删除，解析不到时给安全占位
     var secList =
       root.WBSections && typeof root.WBSections.sections === 'function'
         ? root.WBSections.sections()
-        : M.listSections(null);
+        : M.listSections(root.Workbench && root.Workbench.storage && root.Workbench.storage.activeProject ? root.Workbench.storage.activeProject() : null);
     var secInfo = M.sectionById(section, secList);
 
     var body = el('div', 'sf-body');
@@ -172,7 +172,7 @@
       )
     );
 
-    body.appendChild(row('所属版块', el('div', 'proj-static', secInfo.name)));
+    body.appendChild(row('所属版块', el('div', 'proj-static', secInfo ? secInfo.name : '未归属版块（原版块已移除）')));
 
     var nameInput = el('input', 'fd-input');
     nameInput.type = 'text';

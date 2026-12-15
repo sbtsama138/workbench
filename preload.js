@@ -23,6 +23,10 @@ contextBridge.exposeInMainWorld('wbProject', {
   pickDirectory: () => ipcRenderer.invoke('wb-project:pick-directory'),
   createTree: (rootPath) => ipcRenderer.invoke('wb-project:create-tree', rootPath),
   templateDirs: () => ipcRenderer.invoke('wb-project:template-dirs'),
+  // 选目录 + 扫描为标准目录树（主进程完成，渲染层拿不到任意路径扫描能力）
+  pickTreeFolder: () => ipcRenderer.invoke('wb-tree:pick-folder'),
+  // 默认目录树种子（id/name/dirs 来自主进程 assets 模板）
+  defaultTreeSeed: () => ipcRenderer.invoke('wb-tree:default-seed'),
   ensureIndex: (dirPath, indexName, title, prevTitle) =>
     ipcRenderer.invoke('wb-project:ensure-index', dirPath, indexName, title, prevTitle),
   appendEntry: (dirPath, indexName, fileName, stamp, title) =>
@@ -43,4 +47,13 @@ contextBridge.exposeInMainWorld('wbProject', {
       return '';
     }
   },
+});
+
+/**
+ * 设置文件导出 / 导入（实现在 lib/settings-io.js）。
+ * 渲染层只传文本或取回文本，目标路径由主进程对话框决定。
+ */
+contextBridge.exposeInMainWorld('wbSettings', {
+  exportFile: (text) => ipcRenderer.invoke('wb-settings:export', text),
+  importFile: () => ipcRenderer.invoke('wb-settings:import'),
 });

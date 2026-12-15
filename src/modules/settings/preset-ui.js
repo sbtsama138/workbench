@@ -56,6 +56,7 @@
     var draft = { sections: [] };
     var dirs = [];
     var dirsReady = false;
+    var activeTreeName = '';
 
     var rootEl = el('section', 'set-sec np-sec');
     var head = el('div', 'np-head');
@@ -66,10 +67,13 @@
     head.appendChild(addSecBtn);
     rootEl.appendChild(head);
     rootEl.appendChild(
-      el('p', 'set-hint', '新建项目时按这里的版块与标签自动建好项目结构；未配置时新建项目沿用默认版块（零件管理 / 环境件管理 / 交付物管理）。')
+      el('p', 'set-hint', '新建项目时按这里的版块与标签自动建好项目结构；未配置时新建项目不创建版块。')
     );
-    var emptyEl = el('div', 'np-empty', '未配置时新建项目沿用默认版块。');
+    var emptyEl = el('div', 'np-empty', '未配置时新建项目不创建版块。');
     rootEl.appendChild(emptyEl);
+    var warnEl = el('div', 'np-path-warn');
+    warnEl.hidden = true;
+    rootEl.appendChild(warnEl);
     var listEl = el('div', 'np-list');
     rootEl.appendChild(listEl);
     var countEl = el('p', 'set-hint np-count', '');
@@ -87,13 +91,62 @@
       return dirsReady && dirs.length > 0;
     }
 
+    function hasPath(path) {
+      if (!dirsReady) return false;
+      var key = NP.pathKey(path);
+      return dirs.some(function (d) {
+        return NP.pathKey(d) === key;
+      });
+    }
+
+    function missingTagList() {
+      var out = [];
+      draft.sections.forEach(function (sec, si) {
+        sec.tags.forEach(function (tag, ti) {
+          if (!hasPath(tag.path)) {
+            out.push({
+              sectionIndex: si,
+              tagIndex: ti,
+              sectionName: sec.name,
+              tagName: tag.name,
+              path: tag.path,
+            });
+          }
+        });
+      });
+      return out;
+    }
+
+    function renderMissing(missing) {
+      warnEl.innerHTML = '';
+      warnEl.hidden = missing.length === 0;
+      if (!missing.length) return;
+      warnEl.appendChild(
+        el(
+          'strong',
+          'np-path-warn-title',
+          '有 ' +
+            missing.length +
+            ' 个标签的路径不在当前生效目录树' +
+            (activeTreeName ? '「' + activeTreeName + '」' : '') +
+            '中，保存前请改路径或删除标签，或切换/编辑目录树：'
+        )
+      );
+      missing.forEach(function (m) {
+        warnEl.appendChild(el('div', 'np-missing-row', m.sectionName + ' / ' + m.tagName + '（' + m.path + '）'));
+      });
+    }
+
     function render() {
       listEl.innerHTML = '';
       emptyEl.hidden = draft.sections.length > 0;
       addSecBtn.disabled = draft.sections.length >= NP.SECTION_MAX;
+      var missing = missingTagList();
+      renderMissing(missing);
       var countText = '版块 ' + draft.sections.length + '/' + NP.SECTION_MAX + ' · 标签 ' + totalTags() + '/' + NP.TAG_MAX;
       if (!dirsReady) countText += ' · 正在读取标准目录树…';
       else if (!dirs.length) countText += ' · 标准目录树为空或读取失败';
+      else if (missing.length) countText += ' · 缺少路径的标签 ' + missing.length + ' 个';
       countEl.textContent = countText;
 
       draft.sections.forEach(function (sec, i) {
@@ -155,11 +208,14 @@
         if (!sec.tags.length) tagsEl.appendChild(el('div', 'np-tag-empty', '暂无标签（保存后该项目版块下不建标签）'));
 
         sec.tags.forEach(function (tag, j) {
-          var row = el('div', 'np-tag-row');
+          var missingPath = !hasPath(tag.path);
+          var row = el('div', 'np-tag-row' + (missingPath ? ' is-missing' : ''));
+          row.dataset.tag = tag.name;
           var info = el('div', 'np-tag-info');
           info.appendChild(el('span', 'np-tag-name', tag.name));
           info.appendChild(el('code', 'np-tag-index', tag.index));
           info.appendChild(el('span', 'np-tag-path', tag.path));
+          if (missingPath) info.appendChild(el('span', 'np-badge is-missing', '当前树缺少此路径'));
           row.appendChild(info);
           var tagActions = el('div', 'np-tag-actions');
           tagActions.appendChild(
@@ -259,7 +315,7 @@
         item.dataset.path = rel;
         item.title = rel;
         item.style.paddingLeft = 8 + (parts.length - 1) * 16 + 'px';
-        if (rel === selectedPath) item.classList.add('is-active');
+        if (selectedPath && NP.pathKey(rel) === NP.pathKey(selectedPath)) item.classList.add('is-active');
         press(item, function () {
           selectedPath = rel;
           items.forEach(function (n) {
@@ -388,14 +444,17 @@
     // ---------------- 对外句柄 ----------------
 
     function setPreset(next) {
-      draft = NP.normalizePreset(next, Array.isArray(dirs) && dirsReady && dirs.length ? dirs : undefined);
+      // 禁止静默丢标签：只做结构清洗（相对路径/重名/重复），不按目录树过滤；
+      // 路径不在当前生效树里的标签保留在草稿里，由 missingTags 标红并在保存时拦截。
+      draft = NP.normalizePreset(next);
       render();
     }
 
-    function setDirs(nextDirs) {
+    function setDirs(nextDirs, treeName) {
       dirs = Array.isArray(nextDirs) ? nextDirs.slice() : [];
+      activeTreeName = typeof treeName === 'string' ? treeName : '';
       dirsReady = true;
-      draft = NP.normalizePreset(draft, Array.isArray(nextDirs) ? dirs : undefined);
+      // 同样不重新按 dirs 过滤：切树/改树后只重绘缺失提示
       render();
     }
 
@@ -411,6 +470,7 @@
       setDirs: setDirs,
       get: getPreset,
       countTags: totalTags,
+      missingTags: missingTagList,
     };
   }
 

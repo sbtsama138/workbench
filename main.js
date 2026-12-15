@@ -6,11 +6,14 @@
  * 不承载任何业务逻辑；业务全部在渲染层由模块 + 总线完成。
  */
 
-const { app, BrowserWindow, ipcMain, Menu, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, screen, dialog } = require('electron');
 const path = require('node:path');
 const createStore = require('./lib/store');
 const projectFs = require('./lib/project-fs');
 const projectIndex = require('./lib/project-index');
+const treePreset = require('./lib/tree-preset');
+const treeScan = require('./lib/tree-scan');
+const settingsIo = require('./lib/settings-io');
 
 const APP_TITLE = '工作台';
 
@@ -25,6 +28,29 @@ if (!gotLock) {
 
 let mainWindow = null;
 let store = null;
+// 当前生效标准目录树 dirs：只在 store:load / store:save 成功或启动初始化时更新，
+// 供建树与目录清单读取使用；store 数据损坏回退或读不到时兜底到默认种子。
+let activeTreeDirs = treePreset.defaultTreeSeed().dirs;
+// 启动时 store.load() 的结果留给渲染层第一次 store:load 复用，避免首次创建 / 损坏恢复结果被提前消耗
+let bootResult = null;
+let bootPending = false;
+
+function pickTreeDirs(data) {
+  try {
+    const st = data && data.settings && data.settings.standardTrees;
+    const norm = treePreset.normalizeStandardTrees(st);
+    for (const t of norm.trees) {
+      if (t.id === norm.activeId) return t.dirs.slice();
+    }
+  } catch (_) {
+    /* 落不下去时走下面的种子兜底 */
+  }
+  return treePreset.defaultTreeSeed().dirs;
+}
+
+function updateTreeCache(payload) {
+  activeTreeDirs = pickTreeDirs(payload);
+}
 
 // ready-to-show 在少数启动中不会触发（实测约 15%）。窗口以 show:false 创建、
 // 只在该事件里 show 的话会永久隐藏；隐藏实例还占着单实例锁，之后每次双击都静默退出。
@@ -38,18 +64,57 @@ function revealWindow(win) {
 
 function registerIpc() {
   store = createStore.init(app);
+  try {
+    bootResult = store.load();
+    bootPending = true;
+    if (bootResult && bootResult.ok) updateTreeCache(bootResult.data);
+  } catch (_) {
+    bootResult = null;
+    activeTreeDirs = treePreset.defaultTreeSeed().dirs;
+  }
 
-  ipcMain.handle('store:load', () => store.load());
+  // save 失败（校验不过 / 只读保护 / 写盘异常）绝不更新生效树缓存
+  ipcMain.handle('store:load', () => {
+    let res = null;
+    if (bootPending) {
+      bootPending = false;
+      res = bootResult;
+      bootResult = null;
+    }
+    if (!res) res = store.load();
+    if (res && res.ok) updateTreeCache(res.data);
+    return res;
+  });
 
-  ipcMain.handle('store:save', (_evt, payload) => store.save(payload));
+  ipcMain.handle('store:save', (_evt, payload) => {
+    const res = store.save(payload);
+    if (res && res.ok) updateTreeCache(payload);
+    return res;
+  });
 
   // ---------- 项目管理（文件层，见 lib/project-fs.js） ----------
   // 统一前缀 wb-project:*，preload 侧一一对应 window.wbProject
   ipcMain.handle('wb-project:pick-directory', (evt) =>
     projectFs.pickDirectory(BrowserWindow.fromWebContents(evt.sender))
   );
-  ipcMain.handle('wb-project:create-tree', (_evt, rootPath) => projectFs.createTree(rootPath));
-  ipcMain.handle('wb-project:template-dirs', () => projectFs.templateDirs());
+  ipcMain.handle('wb-project:create-tree', (_evt, rootPath) =>
+    projectFs.createTree(rootPath, { dirs: activeTreeDirs })
+  );
+  ipcMain.handle('wb-project:template-dirs', () => ({ ok: true, dirs: activeTreeDirs.slice() }));
+  // 选文件夹 + 扫描合并成一个通道：不向渲染层暴露任意路径扫描能力
+  ipcMain.handle('wb-tree:pick-folder', (evt) =>
+    treeScan.pickAndScan(dialog, BrowserWindow.fromWebContents(evt.sender))
+  );
+  // 默认目录树种子（渲染层拿不到 assets，恢复默认时向主进程取）
+  ipcMain.handle('wb-tree:default-seed', () => ({ ok: true, seed: treePreset.defaultTreeSeed() }));
+  // 设置文件导出 / 导入：路径选择与读写只在主进程完成
+  const settingsIoApi = settingsIo.createSettingsIo();
+  ipcMain.handle('wb-settings:export', (evt, text) =>
+    settingsIoApi.exportFile(text, BrowserWindow.fromWebContents(evt.sender))
+  );
+  ipcMain.handle('wb-settings:import', (evt) =>
+    settingsIoApi.importFile(BrowserWindow.fromWebContents(evt.sender))
+  );
   ipcMain.handle('wb-project:ensure-index', (_evt, dirPath, indexName, title, prevTitle) =>
     projectFs.ensureIndex(dirPath, indexName, title, prevTitle)
   );

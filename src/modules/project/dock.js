@@ -279,7 +279,7 @@
     body.appendChild(rootRow);
 
     // 2 重新指定项目目录
-    var reselectRow = settingsRow('重新指定项目目录', '按模板补齐缺失目录，不覆盖已有文件');
+    var reselectRow = settingsRow('重新指定项目目录', '按当前标准目录树补齐缺失目录，不覆盖已有文件');
     var reselectBtn = el('button', 'btn btn-sm', '选择…');
     reselectBtn.type = 'button';
     reselectBtn.addEventListener('click', function () {
@@ -292,7 +292,13 @@
     var secBlock = el('div', 'proj-settings-block');
     secBlock.appendChild(el('div', 'proj-settings-label', '显示哪些版块'));
     var secList = el('div', 'proj-settings-secs');
-    M.listSections(project).forEach(function (sec) {
+    var secRows = M.listSections(project);
+    if (!secRows.length) {
+      secList.appendChild(
+        el('div', 'proj-settings-desc', '还没有版块。点右下角「添加版块」创建后，可在这里控制显示 / 隐藏与改名。')
+      );
+    }
+    secRows.forEach(function (sec) {
       var row = el('div', 'proj-sec-row');
       var label = el('label', 'sf-check');
       var box = el('input');

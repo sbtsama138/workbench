@@ -5,7 +5,7 @@
  * ---------------------------------------------------------------
  * 验证：设置页配置预设（版块/标签/树选择/保存/恢复默认+放弃回滚）→ 新建项目按预设
  *       建版块标签、绝对路径反斜杠口径、补齐标签 md、回写 .work/项目索引.md、失败标签跳过提示；
- *       已有可用索引的目录导入优先（预设不生效、不补 md）；清空预设后新建回到内置三版块；
+ *       已有可用索引的目录导入优先（预设不生效、不补 md）；清空预设后新建为 0 版块且不写索引；
  *       切换模块卸载设置页关闭残留弹窗。
  * 隔离：WB_DATA_DIR 指向临时目录；pickDirectory 返回替身；不弹原生对话框；不碰真实数据。
  * 运行：npm run smoke:preset
@@ -35,6 +35,7 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-preset-smoke-'));
 process.env.WB_DATA_DIR = path.join(tmpRoot, 'data');
 
 const store = require('../lib/store');
+const treePreset = require('../lib/tree-preset');
 const inst = store.init({ getPath: () => process.env.WB_DATA_DIR });
 const { createProjectFs } = require('../lib/project-fs');
 const projectIndex = require('../lib/project-index');
@@ -294,8 +295,8 @@ async function mainFlow() {
   const settingsMounted = await waitFor(async () => run("!!document.querySelector('.np-sec')"), 8000);
   check(S0, '设置页已挂载且出现「新建项目预设」区块', settingsMounted, '未找到 .np-sec');
   if (!settingsMounted) return finish();
-  const hintPresent = await run("document.querySelector('.np-sec').textContent.indexOf('未配置时新建项目沿用默认版块') !== -1");
-  check(S0, '未配置时明确提示「未配置时新建项目沿用默认版块」', !!hintPresent, '未找到提示文案');
+  const hintPresent = await run("document.querySelector('.np-sec').textContent.indexOf('未配置时新建项目不创建版块') !== -1");
+  check(S0, '未配置时明确提示「未配置时新建项目不创建版块」', !!hintPresent, '未找到提示文案');
   await waitFor(async () => run("!document.querySelector('.np-count').textContent.includes('正在读取')"), 5000);
 
   // ---- 段 1：设置页配置预设 ----
@@ -396,13 +397,24 @@ async function mainFlow() {
   const savedStatus = await run("document.querySelector('.set-status').textContent");
   check(S1, '保存成功状态提示', savedStatus === '已保存', JSON.stringify(savedStatus));
 
-  // 恢复默认 → 预设草稿清空；放弃修改 → 回到已落盘预设
+  // 恢复默认 → 确认（提示清空自定义目录树）→ 预设草稿清空；放弃修改 → 回到已落盘预设
   await run("document.querySelectorAll('.set-foot button')[0].click()");
+  const resetDialog = await waitFor(
+    async () => run("document.querySelectorAll('.wb-dialog').length === 1 && (document.querySelector('.wb-dialog-title') || {}).textContent === '恢复默认设置'"),
+    3000
+  );
+  const resetText = await run("(function(){ var d = document.querySelector('.wb-dialog'); return d ? d.textContent : ''; })()");
+  if (resetDialog) await clickDialogPrimary();
   const resetCleared = await waitFor(async () => (await cardNames()).length === 0, 3000);
   const emptyVisible = await run("(function(){var e=document.querySelector('.np-empty');return !!e && !e.hidden;})()");
   await run("document.querySelectorAll('.set-foot button')[1].click()");
   const discardRestored = await waitFor(async () => (await cardNames()).join(',') === '设计资料,前期', 5000);
-  check(S1, '恢复默认同时清空预设草稿，放弃修改回滚回已保存预设', resetCleared && emptyVisible && discardRestored, '顺序=' + JSON.stringify(await cardNames()));
+  check(
+    S1,
+    '恢复默认弹出确认（提示清空自定义目录树）并清空预设草稿，放弃修改回滚回已保存预设',
+    !!resetDialog && resetText.indexOf('自定义目录树') !== -1 && resetCleared && emptyVisible && discardRestored,
+    '确认=' + !!resetDialog + ' 顺序=' + JSON.stringify(await cardNames())
+  );
 
   // ---- 段 2：新建项目应用预设 ----
   sec('2', '新建项目应用预设');
@@ -571,38 +583,28 @@ async function mainFlow() {
   await closeMessage('项目已创建');
   check(
     S4,
-    '空预设完全保持现状（不写 sections、无标签）',
-    (!Array.isArray(defProj.sections) || defProj.sections.length === 0) &&
+    '空预设新建：显式 sections=[] 且无标签',
+    Array.isArray(defProj.sections) && defProj.sections.length === 0 &&
       Array.isArray(defProj.tags) && defProj.tags.length === 0,
     JSON.stringify({ sections: defProj.sections, tags: defProj.tags })
   );
-  const defIdx = await waitFor(() => {
-    const f = path.join(defProj.rootPath, '.work', '项目索引.md');
-    if (!fs.existsSync(f)) return null;
-    const t = fs.readFileSync(f, 'utf8');
-    return t.indexOf('# 零件管理') !== -1 && t.indexOf('# 环境件管理') !== -1 && t.indexOf('# 交付物管理') !== -1 ? t : null;
-  }, 10000);
+  await sleep(300);
   check(
     S4,
-    '空预设新建后 .work/项目索引.md 仍是内置三版块且无预设标签 md',
-    !!defIdx && !fs.existsSync(path.join(defProj.rootPath, '1_INCOMING_DATA', 'req_docs.md')),
-    defIdx ? '索引内容不符' : '索引未写出'
+    '空预设 0 版块：不创建 .work 目录 / 项目索引.md，也不建预设标签 md',
+    !fs.existsSync(path.join(defProj.rootPath, '.work', '项目索引.md')) &&
+      !fs.existsSync(path.join(defProj.rootPath, '.work')) &&
+      !fs.existsSync(path.join(defProj.rootPath, '1_INCOMING_DATA', 'req_docs.md')),
+    JSON.stringify(fs.existsSync(path.join(defProj.rootPath, '.work')) ? fs.readdirSync(path.join(defProj.rootPath, '.work')) : [])
   );
-  const defSecTitles = await waitFor(
-    async () => {
-      const arr = await run("[].map.call(document.querySelectorAll('.proj-sec-title'), function(n){ return n.textContent; })");
-      return arr && arr.length === 3 ? arr : null;
-    },
+  const defEmptyUi = await waitFor(
+    async () => run("(function(){ var e = document.querySelector('.proj-board .proj-empty'); return !!e && !e.hidden && e.querySelector('.proj-empty-card h2').textContent === '还没有版块'; })()"),
     5000
   );
-  check(
-    S4,
-    '空预设新建后界面显示内置三版块',
-    !!defSecTitles && defSecTitles.join(',') === '零件管理,环境件管理,交付物管理',
-    JSON.stringify(defSecTitles)
-  );
+  const defSecTitles = await run("[].map.call(document.querySelectorAll('.proj-sec-title'), function(n){ return n.textContent; })");
+  check(S4, '空预设 0 版块：看板显示空态引导（还没有版块 + 添加版块按钮）', !!defEmptyUi && Array.isArray(defSecTitles) && defSecTitles.length === 0, JSON.stringify({ emptyUi: !!defEmptyUi, titles: defSecTitles }));
 
-  // 原始预设非空但清洗后没有版块（版块名超 10 字被清洗掉）→ 弹窗文案与实际结果都按内置三版块
+  // 原始预设非空但清洗后没有版块（版块名超 10 字被清洗掉）→ 仍按 0 版块保存且不写索引
   await run(
     "window.Workbench.storage.update(function (d) { d.settings.newProjectPreset = { sections: [{ name: '这个名字超过十个字会被清洗', dateFolder: false, tags: [{ name: '坏标签', index: 'bad_idx', path: '9_模板外' }] }] }; }, { source: 'smoke:preset-dirty' })"
   );
@@ -622,29 +624,22 @@ async function mainFlow() {
   if (dirtyProj) await closeMessage('项目已创建');
   check(
     S4,
-    '清洗后无版块的脏预设：确认弹窗提示按内置三版块处理（与结果一致）',
+    '清洗后无版块的脏预设：确认弹窗提示创建后不创建版块（与结果一致）',
     !!dirtySaved &&
-      lastConfirmDetail.indexOf('项目索引：未发现（创建后生成内置三版块）') !== -1 &&
+      lastConfirmDetail.indexOf('项目索引：未发现（创建后不创建版块，可在项目中添加）') !== -1 &&
       lastConfirmDetail.indexOf('按新建项目预设') === -1,
     JSON.stringify(lastConfirmDetail)
   );
-  const dirtyIdx = dirtyProj
-    ? await waitFor(() => {
-        const f = path.join(dirtyProj.rootPath, '.work', '项目索引.md');
-        if (!fs.existsSync(f)) return null;
-        const t = fs.readFileSync(f, 'utf8');
-        return t.indexOf('# 零件管理') !== -1 && t.indexOf('# 环境件管理') !== -1 && t.indexOf('# 交付物管理') !== -1 ? t : null;
-      }, 10000)
-    : null;
+  await sleep(300);
   check(
     S4,
-    '脏预设实际回退内置三版块（不落预设版块 / 标签，不建预设标签 md）',
+    '脏预设实际保存 0 版块（不落预设版块 / 标签，不写索引，不建预设标签 md）',
     !!dirtyProj &&
-      (!Array.isArray(dirtyProj.sections) || dirtyProj.sections.length === 0) &&
+      Array.isArray(dirtyProj.sections) && dirtyProj.sections.length === 0 &&
       Array.isArray(dirtyProj.tags) && dirtyProj.tags.length === 0 &&
-      !!dirtyIdx &&
+      !fs.existsSync(path.join(dirtyProj.rootPath, '.work')) &&
       !fs.existsSync(path.join(dirtyProj.rootPath, '1_INCOMING_DATA', 'bad_idx.md')),
-    JSON.stringify({ proj: dirtyProj && { sections: dirtyProj.sections, tags: dirtyProj.tags }, idx: !!dirtyIdx })
+    JSON.stringify({ proj: dirtyProj && { sections: dirtyProj.sections, tags: dirtyProj.tags } })
   );
 
   // ---- 段 5：卸载设置页关闭残留弹窗 ----
@@ -696,6 +691,10 @@ handle('store:save', (payload) => inst.save(payload));
 handle('wb-project:pick-directory', () => pickTarget);
 handle('wb-project:create-tree', (rootPath) => pfs.createTree(inside(rootPath)));
 handle('wb-project:template-dirs', () => pfs.templateDirs());
+handle('wb-tree:pick-folder', () => ({ ok: false, canceled: true, error: 'canceled' }));
+handle('wb-tree:default-seed', () => ({ ok: true, seed: treePreset.defaultTreeSeed() }));
+handle('wb-settings:export', () => ({ canceled: true }));
+handle('wb-settings:import', () => ({ canceled: true }));
 handle('wb-project:ensure-index', (dirPath, indexName, title, prevTitle) => {
   ensureCalls.push(indexName);
   if (failEnsureName && indexName === failEnsureName) {

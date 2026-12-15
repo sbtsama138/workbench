@@ -11,17 +11,6 @@
   'use strict';
 
   /**
-   * 内置版块（老项目没有 project.sections 时用的就是这份）。
-   * dateFolder 决定拖文件时是否落到 `标签路径\YYYYMMDD\`：
-   * 环境件一直按日期归档，零件与交付物不归档。
-   */
-  var SECTIONS = [
-    { id: 'parts', name: '零件管理', dateFolder: false },
-    { id: 'env', name: '环境件管理', dateFolder: true },
-    { id: 'delivery', name: '交付物管理', dateFolder: false },
-  ];
-
-  /**
    * 版块名称上限（不建磁盘目录，所以只卡长度与重名）。
    * 10 字：版块名会进索引 md 的 `# 标题` 与看板列头，过长会在窄列里折行、也让
    * 「曾经删除的同名版块」这类比对更容易撞名；索引里更长的旧名导入时一律截断。
@@ -221,8 +210,7 @@
           })
         : [],
       // 版块表也带进副本：设置面板 / 改名都拿这份副本解析版块，
-      // 掉了 sections 就只剩内置三版块（自定义的看不见、内置的删不掉）。
-      // 这里只做「数组 + 对象」这层，id/name 的清洗仍交给 listSections。
+      // 掉了 sections 就等于 0 版块（自定义的看不见）。这里只做「数组 + 对象」这层清洗。
       sections: Array.isArray(p.sections)
         ? p.sections.filter(function (s) {
             return s && typeof s === 'object';
@@ -301,13 +289,6 @@
     return { remaining: remaining, removedCount: removedCount, failed: failed, statusText: statusText };
   }
 
-  /** 内置三版块的一份拷贝：调用方改返回值也不会污染 SECTIONS */
-  function builtinSections() {
-    return SECTIONS.map(function (s) {
-      return { id: s.id, name: s.name, dateFolder: !!s.dateFolder };
-    });
-  }
-
   /** 单版块的类型兜底：只卡 id / name 两项，结构可用的项一律保留（丢了标签就看不见） */
   function cleanSection(raw) {
     if (!raw || typeof raw !== 'object') return null;
@@ -318,12 +299,12 @@
   }
 
   /**
-   * 当前项目的版块表（完整列表，含内置项）：project.sections 缺失 / 不是数组 /
-   * 一项都不可用时等同内置三版块；按 id 去重保留第一个。
+   * 当前项目的版块表：project.sections 缺失 / 不是数组 / 一项都不可用时返回空数组
+   * （项目允许 0 版块，不再回退内置版块）；按 id 去重保留第一个。
    */
   function listSections(project) {
     var raw = (project || {}).sections;
-    if (!Array.isArray(raw) || !raw.length) return builtinSections();
+    if (!Array.isArray(raw) || !raw.length) return [];
     var out = [];
     var seen = {};
     raw.forEach(function (item) {
@@ -332,26 +313,26 @@
       seen[sec.id] = true;
       out.push(sec);
     });
-    return out.length ? out : builtinSections();
+    return out;
   }
 
-  /** 版块 id 列表：id 数组与版块对象数组都接受（口径统一在这里） */
+  /** 版块 id 列表：id 数组与版块对象数组都接受；空 / 缺省 → []（口径统一在这里） */
   function sectionIds(list) {
-    var arr = Array.isArray(list) && list.length ? list : builtinSections();
-    return arr
+    if (!Array.isArray(list)) return [];
+    return list
       .map(function (s) {
         return typeof s === 'string' ? s : (s && s.id) || '';
       })
       .filter(Boolean);
   }
 
-  /** list 可省略：缺省走内置三版块（老调用方语义不变） */
+  /** 按 id 查版块：list 必须是当前版块表（缺省为空表）；找不到返回 null（不回退第一项） */
   function sectionById(id, list) {
-    var arr = Array.isArray(list) && list.length ? list : SECTIONS;
+    var arr = Array.isArray(list) ? list : [];
     for (var i = 0; i < arr.length; i++) {
       if (arr[i] && arr[i].id === id) return arr[i];
     }
-    return arr[0];
+    return null;
   }
 
   /** 版块要不要按日期存放：是则返回 'YYYYMMDD'，否则 '' */
@@ -380,15 +361,10 @@
     return { ok: Object.keys(errors).length === 0, errors: errors, value: { name: name } };
   }
 
-  /** 移除版块的准入：不能一个不勾，也不能把版块删空 */
+  /** 移除版块的准入：不能一个不勾；允许把版块全部删光（项目允许 0 版块） */
   function canRemoveSections(list, ids) {
-    var arr = Array.isArray(list) ? list : [];
     var chosen = Array.isArray(ids) ? ids : [];
     if (!chosen.length) return { ok: false, reason: '请先勾选要移除的版块' };
-    var remain = arr.filter(function (s) {
-      return chosen.indexOf(s.id) === -1;
-    });
-    if (!remain.length) return { ok: false, reason: '至少要保留一个版块' };
     return { ok: true, reason: '' };
   }
 
@@ -408,26 +384,26 @@
     return out;
   }
 
-  /** 版块顺序：与悬浮按钮同一口径；ids 可省略（缺省仍按内置三版块，老调用方语义不变） */
+  /** 版块顺序：与悬浮按钮同一口径；ids 缺省 / 为空时按空表归一并返回 [] */
   function normalizeSectionOrder(order, ids) {
     return normalizeDockOrder(order, sectionIds(ids));
   }
 
-  /** 项目级顺序优先，缺字段才回退旧全局 settings.project.sectionOrder；按当前项目版块集合归一 */
-  function sectionOrderOf(project, legacyOrder) {
+  /** 版块顺序：只看项目自己的 sectionOrder，缺字段即 []；按当前项目版块集合归一 */
+  function sectionOrderOf(project) {
     var p = project || {};
     var list = listSections(p);
-    var src = Array.isArray(p.sectionOrder) ? p.sectionOrder : legacyOrder;
+    var src = Array.isArray(p.sectionOrder) ? p.sectionOrder : [];
     return normalizeSectionOrder(src, list);
   }
 
-  /** 显隐同理：项目字段优先，缺字段回退全局；只留当前项目有效的 id */
-  function hiddenSectionsOf(project, legacyHidden) {
+  /** 显隐：只看项目自己的 hiddenSections，缺字段即 []；只留当前项目有效的 id */
+  function hiddenSectionsOf(project) {
     var p = project || {};
     var ids = sectionIds(listSections(p));
-    var src = Array.isArray(p.hiddenSections) ? p.hiddenSections : legacyHidden;
+    var src = Array.isArray(p.hiddenSections) ? p.hiddenSections : [];
     var out = [];
-    (Array.isArray(src) ? src : []).forEach(function (id) {
+    src.forEach(function (id) {
       if (ids.indexOf(id) === -1 || out.indexOf(id) !== -1) return;
       out.push(id);
     });
@@ -459,7 +435,6 @@
   }
 
   var API = {
-    SECTIONS: SECTIONS,
     SECTION_NAME_MAX: SECTION_NAME_MAX,
     INDEX_NAME_RE: INDEX_NAME_RE,
     formatStamp: formatStamp,

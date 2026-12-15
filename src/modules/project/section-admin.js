@@ -9,7 +9,7 @@
  * 边界：
  *   - 版块是纯数据：只在 project.sections 里增删改，不碰 project-fs
  *   - 写只走 Workbench.storage.update()；写成功后靠 store:changed 重渲染
- *   - 项目缺 sections 字段时，一律以 model 的内置三版块为底再追加，写盘即完整列表
+ *   - 项目允许 0 版块：项目缺 sections 字段时以空表为底，不移除任何内置版块
  *
  * 对外：window.WBSectionAdmin = { add, remove, rename }
  */
@@ -78,7 +78,7 @@
   function tagsIn(project, sectionId) {
     var tags = Array.isArray(project.tags) ? project.tags : [];
     return tags.filter(function (t) {
-      return (t && (t.section || 'parts')) === sectionId;
+      return (t && t.section) === sectionId;
     });
   }
 
@@ -189,7 +189,7 @@
       el(
         'p',
         'sf-hint',
-        '勾选后，拖进这个版块下标签的文件会落到「标签路径\\YYYYMMDD\\」；不勾则直接放在标签路径，与零件管理一致。'
+        '勾选后，拖进这个版块下标签的文件会落到「标签路径\\YYYYMMDD\\」；不勾则直接放在标签路径。'
       )
     );
 
@@ -288,6 +288,10 @@
     if (!checkProject()) return;
     var p = currentProject();
     var list = M.listSections(p);
+    if (!list.length) {
+      D.message({ title: '移除版块', text: '当前项目还没有版块。' });
+      return;
+    }
 
     var body = el('div', 'sf-body');
     body.appendChild(
@@ -379,7 +383,7 @@
 
       var kept = [];
       p.tags.forEach(function (t) {
-        var sid = t && (t.section || 'parts');
+        var sid = t && t.section;
         if (ids.indexOf(sid) === -1) {
           kept.push(t);
           return;
@@ -395,12 +399,10 @@
       });
       p.tags = kept;
 
-      var remain = M.listSections(p).filter(function (s) {
+      // 允许删到 0 版块：项目不再强制保留版块
+      p.sections = M.listSections(p).filter(function (s) {
         return ids.indexOf(s.id) === -1;
       });
-      // 兜底：哪怕界面放行了，写盘前也不能把版块删空
-      if (!remain.length) throw new Error('至少要保留一个版块');
-      p.sections = remain;
       // 顺序 / 显隐里顺手摘掉已删 id，数据别留悬空引用
       ['sectionOrder', 'hiddenSections'].forEach(function (field) {
         if (Array.isArray(p[field]))

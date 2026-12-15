@@ -9,7 +9,7 @@
  *   - 只读写 project.sections / sectionOrder / hiddenSections 与标签，不动文件
  *   - 写只走 Workbench.storage.update()（全应用唯一写入口）
  *   - 顺序 / 显隐口径统一交给 model（非法项过滤 + 缺项补齐），所以删版块 /
- *     加版块后旧数据不会把版块弄丢；老项目缺项目级字段时回退全局旧字段
+ *     加版块后旧数据不会把版块弄丢；项目允许 0 版块，缺项目级字段时为 []
  *
  * 对外：window.WBSections
  *   sections()                 当前项目的完整版块表
@@ -55,22 +55,16 @@
     return findActive(data());
   }
 
-  /** 老的全局字段：只有项目里缺对应字段时才读，写入后不再更新它 */
-  function legacy() {
-    var d = data();
-    return (d && d.settings && d.settings.project) || {};
-  }
-
   function sections() {
     return M.listSections(activeProject());
   }
 
   function order() {
-    return M.sectionOrderOf(activeProject(), legacy().sectionOrder);
+    return M.sectionOrderOf(activeProject());
   }
 
   function hidden() {
-    return M.hiddenSectionsOf(activeProject(), legacy().hiddenSections);
+    return M.hiddenSectionsOf(activeProject());
   }
 
   /** 统一写路径：找不到当前项目就抛错（storage.update 只认抛错） */

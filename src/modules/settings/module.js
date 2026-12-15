@@ -2,34 +2,41 @@
  * 设置模块（settings）
  * ---------------------------------------------------------------
  * 全局外观：工作台名称 + 左侧导航栏配色（背景 / 文字两项，RGB 输入）
- * + 新建项目预设（版块 / 标签 / 按日期归档）。
+ * + 标准目录树（可视化编辑 / 上传 / 恢复默认）+ 新建项目预设（版块 / 标签 / 按日期归档）
+ * + 配置文件导出 / 导入。
  *   - 只改导航栏这一块，页面背景、面板、正文等其它区域不开放调整
  *   - 输入即预览（只改 CSS 变量，不落盘），点「保存」才写数据
- *   - 「放弃修改」按已落盘的数据回滚；「恢复默认」同时清空草稿里的预设
+ *   - 全部改动只改设置页草稿，保存时统一校验后一次 storage.update 落盘
+ *   - 「放弃修改」按已落盘的数据回滚；「恢复默认」确认后重置为默认名称/配色/空预设/单棵 Default 树
  *   - 正文色与背景的对比度低于 4.5 时给提示，但不阻止保存（用户自己的选择）
  *
  * 边界：
  *   - 写数据只走 ctx.storage.update()
  *   - 配色生效在 settings/theme.js（它订阅 store 事件，开机即生效，与本模块是否打开无关）
- *   - 预设交互在 settings/preset-ui.js；本模块只把草稿在保存时落盘
- *   - 本模块不碰项目文件数据，只读标准目录树模板清单用于路径选择
+ *   - 预设交互在 settings/preset-ui.js；目录树交互在 settings/tree-ui.js；
+ *     配置文件交互在 settings/settings-file-ui.js；本模块只编排草稿与落盘
+ *   - 预设的可用路径来自「草稿当前生效树」的 dirs，切树/改树只标红不静默丢标签
  */
 (function () {
   'use strict';
 
   var WB = window.Workbench;
-  var S = window.WBSettingsModel;
   var T = window.WBTheme;
+  var S = window.WBSettingsModel;
   var O = window.WBOverlay;
   var NP = window.WBNewProjectPresetModel;
   var PU = window.WBNewProjectPresetUI;
+  var TM = window.WBTreeModel;
+  var TU = window.WBTreeUI;
+  var SF = window.WBSettingsFile;
+  var FUI = window.WBSettingsFileUI;
+  var CR = window.WBSettingsColorRow;
+  var DR = window.WBDefaultReset;
 
   var ctx = null;
   var root = null;
   var dom = {};
   var rows = {};
-  // 模板目录：undefined=未读取，null=读取失败，数组=生效的标准目录树
-  var presetDirs = undefined;
   var loadToken = 0;
 
   function el(tag, cls, text) {
@@ -41,9 +48,16 @@
 
   // ---------------- 数据 ----------------
 
+  function savedTrees() {
+    var data = ctx.storage.get() || {};
+    var s = data.settings || {};
+    return TM ? TM.normalizeState(s.standardTrees) : { trees: [], activeId: '' };
+  }
+
   function saved() {
-    var data = ctx.storage.get();
-    return T.readFrom(data);
+    var cur = T.readFrom(ctx.storage.get());
+    cur.trees = savedTrees();
+    return cur;
   }
 
   function draftAppearance() {
@@ -56,6 +70,29 @@
 
   function draftPreset() {
     return dom.presetUI ? dom.presetUI.get() : { sections: [] };
+  }
+
+  function draftTrees() {
+    return dom.treeUI ? dom.treeUI.get() : savedTrees();
+  }
+
+  function activeDraftTree() {
+    return TM ? TM.activeTree(draftTrees()) : null;
+  }
+
+  function draftDirs() {
+    var t = activeDraftTree();
+    return t ? t.dirs.slice() : [];
+  }
+
+  function draftTreeName() {
+    var t = activeDraftTree();
+    return t ? t.name : '';
+  }
+
+  function syncPresetDirs() {
+    if (!dom.presetUI) return;
+    dom.presetUI.setDirs(draftDirs(), draftTreeName());
   }
 
   function hideSaveError() {
@@ -73,40 +110,125 @@
     }
   }
 
-  /** 保存外观 / 名称 / 新建项目预设，写进 settings.appearance / appName / newProjectPreset */
+  function missingText(missing) {
+    if (SF) return SF.formatMissingTags(missing);
+    return missing
+      .map(function (m) {
+        return m.section + ' / ' + m.name + '（' + m.path + '）';
+      })
+      .join('；');
+  }
+
+  /**
+   * 保存名称 / 配色 / 新建项目预设 / 标准目录树：一次 storage.update 写四个键，
+   * 保留 settings 其它字段（mindmap / project.dockOrder 等）与 layout、项目数据。
+   * @returns {Promise<{ok:boolean,error?:string}>}
+   */
   function save(next) {
     hideSaveError();
-    var dirs = Array.isArray(presetDirs) ? presetDirs : undefined;
-    var preset = next.preset || { sections: [] };
+    if (!dom || !dom.name) return Promise.resolve({ ok: false, error: '设置页已关闭' });
+    var n = next || {};
+    var appearance = n.appearance || draftAppearance();
+    var name = n.name !== undefined ? n.name : S.normalizeName(dom.name.value);
+    var preset = n.preset || draftPreset();
+    var treesRaw = n.trees || draftTrees();
+    if (TM) {
+      var tv = TM.validateState(treesRaw);
+      if (!tv.ok) {
+        var treeMsg = '保存失败：' + tv.error;
+        failSave(treeMsg);
+        return Promise.resolve({ ok: false, error: treeMsg });
+      }
+    }
+    var trees = TM ? TM.cleanState(treesRaw) : treesRaw;
+    var active = TM ? TM.activeTree(trees) : null;
+    var dirs = active ? active.dirs.slice() : [];
+    var missing = SF ? SF.missingPresetTags(preset, dirs) : dom.presetUI ? dom.presetUI.missingTags() : [];
+    if (missing.length) {
+      var missMsg =
+        '保存失败：以下标签的路径不在当前生效目录树「' +
+        ((active && active.name) || '') +
+        '」中：' +
+        missingText(missing) +
+        '（请修改/删除这些标签，或切换/编辑目录树）';
+      failSave(missMsg);
+      return Promise.resolve({ ok: false, error: missMsg });
+    }
     if (NP) {
-      // 保存前拦截非法字段与超限（版块/标签上限、模板外路径、跨版块重复 path+index）
       var check = NP.validatePreset(preset, dirs);
       if (!check.ok) {
-        failSave('保存失败：' + ((check.errors[0] && check.errors[0].message) || '预设配置不合法'));
-        return;
+        var presetMsg = '保存失败：' + ((check.errors[0] && check.errors[0].message) || '预设配置不合法');
+        failSave(presetMsg);
+        return Promise.resolve({ ok: false, error: presetMsg });
       }
       preset = NP.normalizePreset(preset, dirs);
     }
-    ctx.storage
-      .update(function (draft) {
-        if (!draft.settings) draft.settings = {};
-        draft.settings.appearance = next.appearance;
-        draft.settings.appName = next.name;
-        draft.settings.newProjectPreset = preset;
-      }, { source: 'settings:appearance' })
-      .then(function (res) {
-        if (res && res.ok) {
-          setStatus('已保存');
-          return;
+    var payload = { appearance: appearance, name: name, preset: preset, trees: trees };
+    return Promise.resolve()
+      .then(function () {
+        return ctx.storage.update(
+          function (draft) {
+            if (!draft.settings) draft.settings = {};
+            draft.settings.appearance = payload.appearance;
+            draft.settings.appName = payload.name;
+            draft.settings.newProjectPreset = payload.preset;
+            draft.settings.standardTrees = payload.trees;
+          },
+          { source: 'settings:appearance' }
+        );
+      })
+      .then(
+        function (res) {
+          if (res && res.ok) {
+            setStatus('已保存');
+            if (dom && dom.warn) renderPreview(payload.appearance);
+            return { ok: true };
+          }
+          var msg = '保存失败：' + ((res && res.error) || '未知错误') + '（草稿已保留，可重试保存）';
+          failSave(msg);
+          return { ok: false, error: msg };
+        },
+        function (err) {
+          var msg = '保存失败：' + ((err && err.message) || '未知错误') + '（草稿已保留，可重试保存）';
+          failSave(msg);
+          return { ok: false, error: msg };
         }
-        // 写盘失败保留草稿：用户刚改的内容清掉就白改了，提示后可重试保存
-        failSave('保存失败：' + ((res && res.error) || '未知错误') + '（草稿已保留，可重试保存）');
-      });
+      );
+  }
+
+  function hasUnsaved() {
+    if (!dom || !dom.name) return false;
+    var cur = saved();
+    if (S.normalizeName(dom.name.value) !== cur.name) return true;
+    if (JSON.stringify(S.normalizeAppearance(draftAppearance())) !== JSON.stringify(S.normalizeAppearance(cur.appearance))) return true;
+    var p1 = NP ? NP.normalizePreset(draftPreset()) : draftPreset();
+    var p2 = NP ? NP.normalizePreset(cur.preset) : cur.preset;
+    if (JSON.stringify(p1) !== JSON.stringify(p2)) return true;
+    var t1 = TM ? TM.cleanState(draftTrees()) : draftTrees();
+    var t2 = TM ? TM.cleanState(cur.trees) : cur.trees;
+    return JSON.stringify(t1) !== JSON.stringify(t2);
+  }
+
+  /** 导出用：只取已落盘的四个设置键（已规范化） */
+  function getSavedSettings() {
+    var data = ctx.storage.get() || {};
+    var s = data.settings || {};
+    var trees = TM ? TM.normalizeState(s.standardTrees) : { trees: [], activeId: '' };
+    var active = TM ? TM.activeTree(trees) : null;
+    var dirs = active ? active.dirs : [];
+    var preset = NP ? NP.normalizePreset(s.newProjectPreset, trees.trees.length ? dirs : undefined) : { sections: [] };
+    return {
+      appName: S.normalizeName(s.appName),
+      appearance: S.normalizeAppearance(s.appearance),
+      standardTrees: TM ? TM.cleanState(trees) : trees,
+      newProjectPreset: preset,
+    };
   }
 
   function rollback() {
     var cur = saved();
     applyToForm(cur);
+    T.apply(cur.appearance, cur.name);
     renderPreview(cur.appearance);
     setStatus('');
     hideSaveError();
@@ -119,55 +241,15 @@
   // ---------------- 颜色行 ----------------
 
   function colorRow(key, label, value) {
-    var row = el('div', 'set-color');
-    var head = el('div', 'set-color-head');
-    head.appendChild(el('span', 'set-color-label', label));
-    var swatch = el('i', 'set-swatch');
-    head.appendChild(swatch);
-    row.appendChild(head);
-
-    var box = el('div', 'set-channels');
-    var inputs = {};
-    [
-      ['r', 'R'],
-      ['g', 'G'],
-      ['b', 'B'],
-    ].forEach(function (pair) {
-      var cell = el('label', 'set-channel');
-      cell.appendChild(el('span', 'set-channel-name', pair[1]));
-      var input = el('input', 'set-input is-num');
-      input.type = 'number';
-      input.min = '0';
-      input.max = '255';
-      input.step = '1';
-      input.value = '0';
-      cell.appendChild(input);
-      box.appendChild(cell);
-      inputs[pair[0]] = input;
+    var row = CR.create({
+      label: label,
+      value: value,
+      onInput: function () {
+        preview();
+      },
     });
-    row.appendChild(box);
-
-    function get() {
-      return S.rgbToHex(inputs.r.value, inputs.g.value, inputs.b.value);
-    }
-
-    function set(hex) {
-      var c = S.hexToRgb(hex);
-      inputs.r.value = String(c.r);
-      inputs.g.value = String(c.g);
-      inputs.b.value = String(c.b);
-      swatch.style.background = hex;
-    }
-
-    set(value);
-    row.addEventListener('input', function () {
-      var hex = get();
-      swatch.style.background = hex;
-      preview();
-    });
-
-    rows[key] = { el: row, get: get, set: set, swatch: swatch };
-    return row;
+    rows[key] = row;
+    return row.el;
   }
 
   // ---------------- 预览与提示 ----------------
@@ -181,6 +263,7 @@
   }
 
   function renderPreview(appearance) {
+    if (!dom.warn) return;
     var problems = [];
     var ratio = S.contrastRatio(appearance.sidebarFg, appearance.sidebarBg);
     if (!S.isReadable(appearance.sidebarFg, appearance.sidebarBg)) {
@@ -199,13 +282,11 @@
   function build() {
     root.innerHTML = '';
     root.classList.add('mod-settings');
-
     var page = el('div', 'set-page');
     page.appendChild(el('h2', 'set-title', '外观与名称'));
     page.appendChild(
       el('p', 'set-sub', '只调整左侧导航栏的配色（背景、文字），右侧工作区的背景、卡片与正文不受影响。悬停与选中状态会自动跟着算。改完点「保存」才会记住。')
     );
-
     // 名称
     var nameSec = el('section', 'set-sec');
     nameSec.appendChild(el('h3', 'set-sec-title', '工作台名称'));
@@ -221,14 +302,12 @@
     nameSec.appendChild(nameRow);
     nameSec.appendChild(el('p', 'set-hint', '显示在左上角与窗口标题上。'));
     page.appendChild(nameSec);
-
     // 配色
     var colorSec = el('section', 'set-sec');
     colorSec.appendChild(el('h3', 'set-sec-title', '左侧导航栏配色'));
     colorSec.appendChild(colorRow('sidebarBg', '导航栏背景', S.DEFAULT_APPEARANCE.sidebarBg));
     colorSec.appendChild(colorRow('sidebarFg', '导航栏文字', S.DEFAULT_APPEARANCE.sidebarFg));
     page.appendChild(colorSec);
-
     // 新建项目预设（草稿交互全在 preset-ui.js，保存前不写盘）
     if (PU) {
       dom.presetUI = PU.create({
@@ -239,18 +318,67 @@
       });
       page.appendChild(dom.presetUI.el);
     }
-
+    // 标准目录树（在预设设置下；改动只进草稿，切树/改树同步刷新预设区）
+    if (TU) {
+      dom.treeUI = TU.create({
+        uid: ctx.uid,
+        onChange: function () {
+          setStatus('');
+          hideSaveError();
+          syncPresetDirs();
+        },
+      });
+      page.appendChild(dom.treeUI.el);
+    }
+    if (DR) {
+      dom.reset = DR.create({
+        onDefaults: function (st) {
+          if (!dom || !dom.treeUI) return;
+          applyToForm({ appearance: S.DEFAULT_APPEARANCE, name: S.DEFAULT_NAME, preset: { sections: [] }, trees: st });
+          preview();
+          setStatus('已恢复默认设置，点「保存」生效');
+        },
+        onError: function (message) {
+          if (!dom || !dom.saveErr) return;
+          dom.saveErr.textContent = '恢复默认失败：' + message;
+          dom.saveErr.hidden = false;
+          setStatus('恢复默认失败');
+        },
+      });
+    }
+    // 配置文件导出 / 导入
+    if (FUI) {
+      dom.fileUI = FUI.create({
+        hasUnsaved: hasUnsaved,
+        save: function () {
+          return save({
+            appearance: draftAppearance(),
+            name: S.normalizeName(dom.name.value),
+            preset: draftPreset(),
+            trees: draftTrees(),
+          });
+        },
+        getSavedSettings: getSavedSettings,
+        update: function (fn, meta) {
+          return ctx.storage.update(fn, meta);
+        },
+        onApplied: function () {
+          refreshFromStore();
+          setStatus('已套用设置文件');
+        },
+        uid: ctx.uid,
+      });
+      page.appendChild(dom.fileUI.el);
+    }
     dom.warn = el('div', 'set-warn');
     dom.warn.hidden = true;
     page.appendChild(dom.warn);
     dom.saveErr = el('div', 'set-warn');
     dom.saveErr.hidden = true;
     page.appendChild(dom.saveErr);
-
     var foot = el('div', 'set-foot');
     dom.status = el('span', 'set-status', '');
     foot.appendChild(dom.status);
-
     var resetBtn = el('button', 'btn', '恢复默认');
     resetBtn.type = 'button';
     var discardBtn = el('button', 'btn', '放弃修改');
@@ -261,41 +389,35 @@
     foot.appendChild(discardBtn);
     foot.appendChild(saveBtn);
     page.appendChild(foot);
-
     root.appendChild(page);
     dom = Object.assign(dom, { name: nameInput, page: page });
-
     nameInput.addEventListener(
       'input',
       ctx.safe(function () {
         preview();
       }, 'settings:name')
     );
-
     resetBtn.addEventListener(
       'click',
       ctx.safe(function () {
         hideSaveError();
-        applyToForm({ appearance: S.DEFAULT_APPEARANCE, name: S.DEFAULT_NAME, preset: { sections: [] } });
-        preview();
-        setStatus('已恢复默认外观与新建项目预设，点「保存」生效');
+        if (dom.reset) dom.reset.open();
       }, 'settings:reset')
     );
-
     discardBtn.addEventListener(
       'click',
       ctx.safe(function () {
         rollback();
       }, 'settings:discard')
     );
-
     saveBtn.addEventListener(
       'click',
       ctx.safe(function () {
-        save({
+        return save({
           appearance: draftAppearance(),
           name: S.normalizeName(nameInput.value),
           preset: draftPreset(),
+          trees: draftTrees(),
         });
       }, 'settings:save')
     );
@@ -307,32 +429,34 @@
       rows[key].set(a[key]);
     });
     if (dom.name) dom.name.value = next.name === undefined ? S.DEFAULT_NAME : next.name;
-    if (dom.presetUI && NP) {
-      // 模板目录还没读完时只做结构清洗；到达后 setDirs 会再按模板路径清一遍
-      var dirs = Array.isArray(presetDirs) ? presetDirs : undefined;
-      dom.presetUI.set(NP.normalizePreset(next.preset, dirs));
-    }
+    if (dom.treeUI) dom.treeUI.set(next.trees !== undefined ? next.trees : savedTrees());
+    if (dom.presetUI && NP) dom.presetUI.set(NP.normalizePreset(next.preset));
+    syncPresetDirs();
   }
 
-  function loadTemplateDirs() {
-    var token = loadToken;
+  function refreshFromStore() {
+    var cur = saved();
+    applyToForm(cur);
+    T.apply(cur.appearance, cur.name);
+    renderPreview(cur.appearance);
+    hideSaveError();
+  }
+
+  function ensureTreesDraft() {
+    if (!dom.treeUI || draftTrees().trees.length) return;
     var bridge = window.wbProject;
-    var job =
-      bridge && typeof bridge.templateDirs === 'function'
-        ? Promise.resolve(bridge.templateDirs())
-        : Promise.reject(new Error('文件接口未就绪'));
-    job.then(
+    if (!bridge || typeof bridge.defaultTreeSeed !== 'function') return;
+    var token = loadToken;
+    Promise.resolve(bridge.defaultTreeSeed()).then(
       function (res) {
-        if (token !== loadToken || !dom.presetUI) return;
-        var ok = res && res.ok && Array.isArray(res.dirs);
-        presetDirs = ok ? res.dirs.slice() : null;
-        dom.presetUI.setDirs(ok ? presetDirs : null);
+        if (token !== loadToken || !dom.treeUI || draftTrees().trees.length) return;
+        var seed = res && res.ok && res.seed ? res.seed : null;
+        var st = seed && TM ? TM.defaultState(seed) : null;
+        if (!st || !st.trees.length) return;
+        dom.treeUI.set(st);
+        syncPresetDirs();
       },
-      function () {
-        if (token !== loadToken || !dom.presetUI) return;
-        presetDirs = null;
-        dom.presetUI.setDirs(null);
-      }
+      function () {}
     );
   }
 
@@ -340,27 +464,25 @@
     id: 'settings',
     title: '设置',
     order: 30,
-
     mount: function (moduleCtx) {
       ctx = moduleCtx;
       root = ctx.container;
       loadToken++;
-      presetDirs = undefined;
       build();
       var cur = saved();
       applyToForm(cur);
       renderPreview(cur.appearance);
-      loadTemplateDirs();
+      ensureTreesDraft();
       ctx.log('设置已挂载');
     },
-
     unmount: function () {
       // 离开页面时把未保存的预览撤掉，回到已落盘的样子
       if (T && T.restore) T.restore();
-      // 设置页里的预设弹窗挂在 body 上，必须随卸载收口
+      // 设置页里的弹窗挂在 body 上，必须随卸载收口
       if (O && O.ui) O.ui.closeTransient();
+      if (dom.treeUI && dom.treeUI.destroy) dom.treeUI.destroy();
+      if (dom.fileUI && dom.fileUI.destroy) dom.fileUI.destroy();
       loadToken++;
-      presetDirs = undefined;
       if (root) {
         root.classList.remove('mod-settings');
         root.innerHTML = '';

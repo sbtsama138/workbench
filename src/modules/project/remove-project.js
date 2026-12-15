@@ -51,7 +51,7 @@
     var body = el('div', 'sf-body');
     body.appendChild(el('p', 'del-lead', '删除后无法撤销。工作台里关于「' + name + '」的全部数据都会消失。'));
     var list = el('ul', 'del-list');
-    ['阶段、字段以及它们的内容', '标签绑定、三块版块的排序偏好', '失效索引记录'].forEach(function (t) {
+    ['阶段、字段以及它们的内容', '标签绑定、版块与显示偏好', '失效索引记录'].forEach(function (t) {
       list.appendChild(el('li', '', t));
     });
     body.appendChild(list);

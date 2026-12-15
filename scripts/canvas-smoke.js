@@ -4,7 +4,7 @@
  * 画布交互冒烟（需 Electron，无界面）
  * ---------------------------------------------------------------
  * 在真实渲染进程里派发鼠标/键盘事件，验证：
- *   旧数据横排一行 → 拖节点落盘 → 端口拉线 → 删线 → 滚轮缩放 → 拖动吸附 → 缩放不落盘
+ *   画布节点横排 → 拖节点落盘 → 端口拉线 → 删线 → 滚轮缩放 → 拖动吸附 → 缩放不落盘
  * 全程使用临时数据目录，不触碰真实 %APPDATA%\Workbench。
  *
  * 运行：npx electron scripts/canvas-smoke.js
@@ -21,12 +21,12 @@ process.env.WB_DATA_DIR = path.join(tmpRoot, 'Workbench');
 const store = require('../lib/store');
 const inst = store.init({ getPath: () => process.env.WB_DATA_DIR });
 
-// v2 旧数据：3 个阶段，没有任何画布字段
+// v4 数据：3 个阶段带显式画布几何（横排一行），验证画布交互与落盘
 const legacy = {
-  version: 2,
+  version: 4,
   activeProjectId: 'p1',
   savedAt: 1765200000000,
-  settings: { mindmap: { currentColor: '#2563eb', normalColor: '#eef2f7' } },
+  settings: { mindmap: { currentColor: '#2563eb', normalColor: '#eef2f7' }, newProjectPreset: { sections: [] }, project: { dockOrder: ['settings'] } },
   layout: { home: { panels: { mindmap: { span: 12, height: 600 }, overdue: { span: 12, height: 240 } } } },
   projects: [
     {
@@ -34,15 +34,15 @@ const legacy = {
       name: '冒烟项目',
       createdAt: 1765100000000,
       fields: [{ id: 'f1', name: '负责人', type: 'text' }],
+      links: [],
       stages: [
-        { id: 's1', name: '需求确认', status: 'done', deadline: '2026-12-01', isCurrent: false, values: { f1: '张三' } },
-        { id: 's2', name: 'DFM 分析', status: 'pending', deadline: '2026-12-05', isCurrent: true, values: {} },
-        { id: 's3', name: '3D 设计', status: 'pending', deadline: '2026-12-20', isCurrent: false, values: {} },
+        { id: 's1', name: '需求确认', status: 'done', deadline: '2026-12-01', isCurrent: false, values: { f1: '张三' }, x: 48, y: 48, w: 280, h: 200 },
+        { id: 's2', name: 'DFM 分析', status: 'pending', deadline: '2026-12-05', isCurrent: true, values: {}, x: 364, y: 48, w: 280, h: 200 },
+        { id: 's3', name: '3D 设计', status: 'pending', deadline: '2026-12-20', isCurrent: false, values: {}, x: 680, y: 48, w: 280, h: 200 },
       ],
-    },
+      },
   ],
 };
-
 fs.mkdirSync(process.env.WB_DATA_DIR, { recursive: true });
 fs.writeFileSync(path.join(process.env.WB_DATA_DIR, 'workbench-data.json'), JSON.stringify(legacy), 'utf8');
 
@@ -180,7 +180,7 @@ app.whenReady().then(async () => {
   await win.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
 
   const ready = await waitFor(async () => { const n = await run("document.querySelectorAll('.cv-node').length"); return n === 5 ? n : 0; }, 12000);
-  check('首页画布渲染出节点（3 个旧阶段 + 2 个补位的固定标签）', ready === 5, '节点数 ' + ready);
+  check('首页画布渲染出节点（3 个原始阶段 + 2 个补位的固定标签）', ready === 5, '节点数 ' + ready);
 
   if (!ready) return finish();
 
@@ -193,7 +193,7 @@ app.whenReady().then(async () => {
   })()`);
 
   check(
-    '旧数据横排一行（y 相同，x 递增）',
+    '节点横排一行（y 相同，x 递增）',
     layout.nodes.length === 5 &&
       new Set(layout.nodes.map((n) => n.y)).size === 1 &&
       layout.nodes[1].x > layout.nodes[0].x &&
@@ -203,8 +203,8 @@ app.whenReady().then(async () => {
 
   const diskAfterLoad = disk();
   check(
-    '迁移已落盘 v3 且阶段数为 5（3 个旧阶段 + 2 个固定标签）',
-    diskAfterLoad.version === 3 && diskAfterLoad.projects[0].stages.length === 5,
+    '数据版本为 v4 且阶段数为 5（3 个原始阶段 + 2 个固定标签）',
+    diskAfterLoad.version === 4 && diskAfterLoad.projects[0].stages.length === 5,
     'v' + diskAfterLoad.version
   );
 

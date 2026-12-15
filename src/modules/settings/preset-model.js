@@ -43,10 +43,27 @@
     });
   }
 
-  function inTemplate(p, dirs) {
+  /** 相对路径比较键：正斜杠 + 小写（Windows 大小写不敏感，模板目录与标签路径同口径） */
+  function pathKey(value) {
+    return M.pathKey(cleanRelPath(value));
+  }
+
+  /** 目录列表一次性归一成比较键集合，供逐标签校验/清洗 O(1) 命中（避免每标签重扫 dirs） */
+  function dirKeySet(dirs) {
+    if (!Array.isArray(dirs)) return null;
+    var set = Object.create(null);
+    for (var i = 0; i < dirs.length; i++) set[pathKey(dirs[i])] = true;
+    return set;
+  }
+
+  function inTemplateSet(p, set, key) {
     if (!safeRel(p)) return false;
-    if (!Array.isArray(dirs)) return true;
-    return dirs.indexOf(p) !== -1;
+    if (!set) return true;
+    return !!set[key !== undefined ? key : pathKey(p)];
+  }
+
+  function inTemplate(p, dirs) {
+    return inTemplateSet(p, dirKeySet(dirs));
   }
 
   function defaultPreset() {
@@ -94,7 +111,7 @@
     var seenNames = Object.create(null);
     var seenKeys = Object.create(null);
     var totalTags = 0;
-    var hasDirs = Array.isArray(dirs);
+    var dirSet = dirKeySet(dirs);
 
     for (var i = 0; i < list.length; i++) {
       if (out.sections.length >= SECTION_MAX) break;
@@ -115,7 +132,7 @@
         if (!tname || tname.length > TAG_NAME_MAX) continue;
         if (!index || !INDEX_RE.test(index)) continue;
         if (!rel || rel.length > PATH_MAX) continue;
-        if (hasDirs ? !inTemplate(rel, dirs) : !safeRel(rel)) continue;
+        if (dirSet ? !inTemplateSet(rel, dirSet) : !safeRel(rel)) continue;
         var key = tagKey(rel, index);
         if (seenKeys[key]) continue;
         seenKeys[key] = true;
@@ -193,13 +210,16 @@
     var o = opts || {};
     var check = M.validateTagInput(input);
     var value = { name: check.value.name, index: check.value.index, path: cleanRelPath(check.value.path) };
+    var dirSet = o.dirSet !== undefined ? o.dirSet : dirKeySet(o.dirs);
+    var pkey = pathKey(value.path);
     if (!check.errors.path) {
       if (value.path.length > PATH_MAX) check.errors.path = '路径最多 ' + PATH_MAX + ' 个字符';
-      else if (Array.isArray(o.dirs) && !inTemplate(value.path, o.dirs)) check.errors.path = '只能选择标准目录树模板中的目录';
+      else if (dirSet && !inTemplateSet(value.path, dirSet, pkey)) check.errors.path = '只能选择标准目录树模板中的目录';
       else if (!safeRel(value.path)) check.errors.path = '路径必须是标准目录树模板中的相对路径';
     }
     if (!check.errors.index) {
-      var dup = typeof o.isDuplicate === 'function' ? o.isDuplicate(value) : hasDuplicateKey(preset, value, o.except);
+      var key = pkey + '|' + value.index;
+      var dup = typeof o.isDuplicate === 'function' ? o.isDuplicate(value, key) : hasDuplicateKey(preset, value, o.except);
       if (dup) check.errors.index = '同一路径下的索引名称不能重复（含其它版块）';
     }
     check.ok = Object.keys(check.errors).length === 0;
@@ -225,6 +245,7 @@
     var overReported = false;
     // 先一次遍历统计每个 '<pathKey>|<索引名>' 出现次数；每个标签判重复只查表 O(1)，整体 O(n)
     var keyCounts = countTagKeys(preset);
+    var dirSet = dirKeySet(dirs);
     sections.forEach(function (sec, i) {
       var s = sec && typeof sec === 'object' ? sec : {};
       var sc = validateSection(preset, { name: s.name }, i);
@@ -246,9 +267,10 @@
         var self = t && typeof t === 'object' ? 1 : 0;
         var tc = validateTag(preset, t, {
           dirs: dirs,
+          dirSet: dirSet,
           except: { section: i, tag: j },
-          isDuplicate: function (value) {
-            return (keyCounts[tagKey(value.path, value.index)] || 0) > self;
+          isDuplicate: function (value, key) {
+            return (keyCounts[key !== undefined ? key : tagKey(value.path, value.index)] || 0) > self;
           },
         });
         if (!tc.ok) {
@@ -310,6 +332,7 @@
     SECTION_NAME_MAX: SECTION_NAME_MAX,
     TAG_NAME_MAX: TAG_NAME_MAX,
     defaultPreset: defaultPreset,
+    pathKey: pathKey,
     countTags: countTags,
     clonePreset: clonePreset,
     normalizePreset: normalizePreset,

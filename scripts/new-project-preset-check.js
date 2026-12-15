@@ -6,7 +6,7 @@
  * 运行：node scripts/new-project-preset-check.js
  * 覆盖：预设版块/标签校验、模板路径限制、跨版块重复拦截、超限拦截与清洗、
  *       展开后的绝对路径（反斜杠口径 / 无混合斜杠）、缺路径跳过、空预设、
- *       store.migrate 补默认值并落盘、模板目录只读通道。
+ *       store.migrate 补 v4 默认值（预设 + 标准目录树种子）并落盘、模板目录只读通道。
  */
 
 const fs = require('node:fs');
@@ -22,6 +22,7 @@ const NP = require(path.join(ROOT, 'src', 'modules', 'settings', 'preset-model.j
 const M = require(path.join(ROOT, 'src', 'modules', 'project', 'model.js'));
 const projectFs = require(path.join(ROOT, 'lib', 'project-fs.js'));
 const store = require(path.join(ROOT, 'lib', 'store.js'));
+const treePreset = require(path.join(ROOT, 'lib', 'tree-preset.js'));
 
 const dirs = projectFs.readTemplate(TEMPLATE);
 
@@ -288,7 +289,7 @@ async function main() {
     eq('defaultPreset 每次返回独立对象', NP.defaultPreset() !== NP.defaultPreset(), true);
 
     // ---------- store migrate ----------
-    section('7 store.migrate 补默认值并落盘');
+    section('7 store.migrate 补默认值（v4）并落盘');
     function legacyData() {
       return {
         version: store.DATA_VERSION,
@@ -296,7 +297,8 @@ async function main() {
         savedAt: 1,
         settings: {
           mindmap: { currentColor: '#2563eb', normalColor: '#eef2f7' },
-          project: { dockOrder: ['settings'], hiddenSections: [] },
+          project: { dockOrder: ['settings'] },
+          standardTrees: treePreset.defaultStandardTrees(),
         },
         layout: { home: { panels: { mindmap: { span: 12, height: 600 }, overdue: { span: 12, height: 240 } } } },
         projects: [],
@@ -308,6 +310,7 @@ async function main() {
     eq('migrate 后仍通过 validateShape（未改校验）', store.validateShape(mig1.data), null);
     const mig2 = store.migrate(JSON.parse(JSON.stringify(mig1.data)));
     eq('二次 migrate 幂等（changed=false）', mig2.changed, false);
+    eq('migrate 不凭空造项目（projects 仍为空）', [mig1.data.projects.length, mig1.data.activeProjectId], [0, '']);
 
     const kept = legacyData();
     kept.settings.newProjectPreset = samplePreset();
@@ -319,8 +322,24 @@ async function main() {
     const migBad = store.migrate(badType);
     eq('预设结构坏掉时 migrate 兜底成空预设', [migBad.changed, migBad.data.settings.newProjectPreset], [true, { sections: [] }]);
 
+    const noTrees = legacyData();
+    delete noTrees.settings.standardTrees;
+    const migTrees = store.migrate(noTrees);
+    eq('缺 standardTrees 时补默认树种子并置 changed', [
+      migTrees.changed,
+      migTrees.data.settings.standardTrees.activeId,
+      migTrees.data.settings.standardTrees.trees[0].name,
+      migTrees.data.settings.standardTrees.trees[0].dirs.length,
+    ], [true, 'default', 'Default', 45]);
+    eq('合法 standardTrees 原样保留', store.migrate(migTrees.data).changed, false);
+
     const emptyDefault = store.defaultData();
     eq('defaultData 自带空预设', emptyDefault.settings.newProjectPreset, { sections: [] });
+    eq('defaultData 自带默认树种子且为空工作台', [
+      emptyDefault.projects,
+      emptyDefault.activeProjectId,
+      emptyDefault.settings.standardTrees.trees[0].name,
+    ], [[], '', 'Default']);
 
     const dataDir = process.env.WB_DATA_DIR;
     fs.mkdirSync(dataDir, { recursive: true });
@@ -331,6 +350,7 @@ async function main() {
     eq('load 返回内存数据含默认预设', loaded.data.settings.newProjectPreset, { sections: [] });
     const disk = JSON.parse(fs.readFileSync(inst.file, 'utf8'));
     eq('迁移结果已落盘', disk.settings.newProjectPreset, { sections: [] });
+    eq('落盘数据为 v4 且带默认树种子', [disk.version, disk.settings.standardTrees.trees[0].name], [4, 'Default']);
     ok('落盘数据未出现损坏归档', !fs.readdirSync(dataDir).some((f) => f.indexOf('.corrupt-') !== -1));
   } finally {
     try {

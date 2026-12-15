@@ -5,7 +5,7 @@
  *   1. 填名称（WBProjectDialogs.openNewProjectDialog）
  *   2. 选父目录（wbProject.pickDirectory）
  *   3. 确认项目目录（新建 / 复用 + 项目索引里有多少版块标签）
- *   4. 按模板建树 + 落地项目（索引里有版块标签就一并导入）
+ *   4. 按当前标准目录树建树 + 落地项目（索引里有版块标签就一并导入）
  *
  * 边界：
  *   - 写只走 Workbench.storage.update()；文件只走 window.wbProject 现有通道
@@ -14,7 +14,8 @@
  *     回写会被 mergeIndex 把旧节点再留一份，还会抹掉索引里「索引名为中文」这类条目
  *   - 预设分支只在「目录里没有可用索引导入条目」且预设配置了版块时生效：
  *     先建树、按预设展开并 ensureIndex 补齐 md（失败标签跳过），再保存项目并显式 sync()
- *   - 空预设 / 预设为空完全走原默认流程（内置三版块、无标签）
+ *   - 无导入且空预设（或预设清洗后无版块）时保存显式 sections: []，不写任何版块、不调 sync
+ *     （主进程写索引对空结果直接跳过，不会创建 .work 目录或空文件）
  *   - 不碰 DOM：弹窗一律走 WBOverlay / WBProjectDialogs
  *
  * 对外：window.WBProjectCreateFlow = { init(deps), start(), treeErrorText(res) }
@@ -42,7 +43,7 @@
   /** createTree 错误码 → 用户能看懂的一句话（错误码不直接甩给用户） */
   var TREE_ERROR_TEXT = {
     'invalid-path': '目录路径无效',
-    'template-missing': '找不到项目模板（assets/project-template.json）',
+    'template-missing': '标准目录树不可用（assets/project-template.json）',
     'not-a-directory': '同名位置已存在，但不是文件夹',
     'path-blocked': '要建的标准目录被同名文件占着',
     'no-permission': '没有权限写入该目录',
@@ -158,13 +159,12 @@
   function dirSummary(info) {
     return info && info.exists
       ? '目录已存在 → 复用（只补缺失的标准目录，已有内容不动）'
-      : '目录不存在 → 新建（按模板建标准资料目录）';
+      : '目录不存在 → 新建（按当前标准目录树建资料目录）';
   }
 
   /**
-   * 预设里是否配置了版块：与建树后真正展开前的清洗同口径（拿模板目录清洗后仍有版块才算数），
-   * 免得弹窗按原始数据说有预设、实际清洗后却回退内置三版块，文案与实际结果不符。
-   * 读取 / 模板目录 / 清洗任一失败一律按「没有预设」处理，不阻断新建。
+   * 预设里是否配置了版块：与建树后真正展开前的清洗同口径（拿当前生效树的目录清洗后仍有版块才算数），
+   * 免得弹窗说有预设、实际清洗后却没有版块。读取 / 目录 / 清洗任一失败一律按「没有预设」处理，不阻断新建。
    * @returns {Promise<boolean>}
    */
   function hasConfiguredPreset(b) {
@@ -189,12 +189,14 @@
 
   function indexSummary(idx, plan, hasPreset) {
     if (!idx || !idx.exists) {
-      return hasPreset ? '项目索引：未发现（创建后按新建项目预设生成版块）' : '项目索引：未发现（创建后生成内置三版块）';
+      return hasPreset
+        ? '项目索引：未发现（创建后按新建项目预设生成版块）'
+        : '项目索引：未发现（创建后不创建版块，可在项目中添加）';
     }
     if (!plan || !plan.ok || !plan.sectionCount) {
       return hasPreset
         ? '项目索引：已发现，但没有可用条目（按新建项目预设处理）'
-        : '项目索引：已发现，但没有可用条目（按内置三版块处理）';
+        : '项目索引：已发现，但没有可用条目（创建后不创建版块，可在项目中添加）';
     }
     var notes = [];
     if (plan.skippedSections) notes.push(plan.skippedSections + ' 个版块重名被跳过');
@@ -265,7 +267,7 @@
 
   /**
    * 当前目录没有可用可导入索引条目时：有预设版块就按预设建好标签 md 再落库；
-   * 预设为空 / 清洗后没有版块时退回原默认流程（内置三版块、sync）。
+   * 预设为空 / 清洗后没有版块时保存 0 版块（sections: []）且不写索引。
    */
   function applyPresetOrSave(b, tree, name, dirPath) {
     var raw = rawPreset();
@@ -375,6 +377,7 @@
                 links: [],
                 rootPath: dirPath,
                 tags: [],
+                sections: [],
                 orphanIndexes: [],
               };
               if (plan) {
@@ -393,8 +396,8 @@
         ).then(function (r) {
           if (!r || !r.ok) return failed(r && r.error);
           if (typeof deps.onCreated === 'function') deps.onCreated(id);
-          // 索引导入不回写索引（见文件头注释）；默认流程与预设分支都显式回写
-          if (!plan && root.WBProjectIndexSync) root.WBProjectIndexSync.sync();
+          // 索引导入不回写索引（见文件头注释）；预设分支显式回写，0 版块不调 sync
+          if (!plan && preset && preset.sections.length && root.WBProjectIndexSync) root.WBProjectIndexSync.sync();
 
           var existed = Array.isArray(tree.existed) ? tree.existed.length : 0;
           var created = Array.isArray(tree.created) ? tree.created.length : 0;

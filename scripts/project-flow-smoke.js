@@ -43,6 +43,7 @@ const store = require('../lib/store');
 const inst = store.init({ getPath: () => process.env.WB_DATA_DIR });
 const { createProjectFs } = require('../lib/project-fs');
 const projectIndex = require('../lib/project-index');
+const treePreset = require('../lib/tree-preset');
 // 只用纯逻辑（pathKey / orphanKey / summarize / formatStamp），不碰界面
 const M = require('../src/modules/project/model');
 
@@ -100,16 +101,13 @@ async function waitFor(fn, timeoutMs) {
 function run(js) {
   return win.webContents.executeJavaScript(js, true);
 }
-
 function diskData() {
   return JSON.parse(fs.readFileSync(inst.file, 'utf8'));
 }
-
 function diskProject() {
   const d = diskData();
   return d.projects.find((p) => p.id === d.activeProjectId) || d.projects[0] || null;
 }
-
 /** 越界守卫：任何文件操作都不许跑出临时根 */
 function inside(p) {
   const abs = path.resolve(String(p));
@@ -117,7 +115,6 @@ function inside(p) {
   if (abs !== base && abs.indexOf(base + path.sep) !== 0) throw new Error('越界路径: ' + abs);
   return abs;
 }
-
 function walk(root, out) {
   const acc = out || { dirs: [], files: [] };
   fs.readdirSync(root).forEach((name) => {
@@ -131,18 +128,14 @@ function walk(root, out) {
   });
   return acc;
 }
-
 const today = () => M.formatStamp(new Date()).slice(0, 10);
-
 /** md 首行（去掉 CR 与首尾空白）：标签 md 的首行应是标签名 */
 function firstLine(file) {
   const text = fs.readFileSync(file, 'utf8');
   const nl = text.indexOf('\n');
   return (nl === -1 ? text : text.slice(0, nl)).replace(/\r$/, '').trim();
 }
-
 // ---------------- 窗口 ----------------
-
 async function bootWindow() {
   win = new BrowserWindow({
     width: 1280,
@@ -380,13 +373,15 @@ async function mainFlow() {
   const rootPath = created ? created.rootPath : path.join(tmpRoot, projName);
   const indexFile = path.join(rootPath, '.work', '项目索引.md');
   const readIndex = () => (fs.existsSync(indexFile) ? fs.readFileSync(indexFile, 'utf8') : '');
-  const idxOnCreate = await waitFor(() => readIndex().indexOf('# 零件管理') !== -1, 8000);
+  await sleep(300);
   check(
     S1,
-    '新建项目后生成 .work/项目索引.md 且含「# 零件管理」',
-    !!idxOnCreate,
-    '期望索引文件含内置版块，实际 ' + JSON.stringify(readIndex())
+    '空预设新建项目：显式 0 版块且不创建 .work/项目索引.md',
+    !!created && Array.isArray(created.sections) && created.sections.length === 0 && Array.isArray(created.tags) && created.tags.length === 0 && !fs.existsSync(indexFile),
+    JSON.stringify({ sections: created && created.sections, tags: created && created.tags, idx: fs.existsSync(indexFile) })
   );
+  // 为后续标签用例准备 3 个版块（等价于用户在界面添加版块）
+  await run(`window.Workbench.storage.update(function (d) { var p = d.projects.find(function (x) { return x.id === d.activeProjectId; }); p.sections = [{ id: 'parts', name: '零件管理', dateFolder: false }, { id: 'env', name: '环境件管理', dateFolder: true }, { id: 'delivery', name: '交付物管理', dateFolder: false }]; })`);
   const dirA = path.join(rootPath, '2_WIP', '01_2D');
   const dirB = path.join(rootPath, '2_WIP', '02_3D');
   const projA = JSON.stringify(dirA);
@@ -777,6 +772,11 @@ handle('store:load', () => inst.load());
 handle('store:save', (payload) => inst.save(payload));
 handle('wb-project:pick-directory', () => pickTarget);
 handle('wb-project:create-tree', (rootPath) => pfs.createTree(inside(rootPath)));
+handle('wb-project:template-dirs', () => pfs.templateDirs());
+handle('wb-tree:pick-folder', () => ({ ok: false, canceled: true, error: 'canceled' }));
+handle('wb-tree:default-seed', () => ({ ok: true, seed: treePreset.defaultTreeSeed() }));
+handle('wb-settings:export', () => ({ canceled: true }));
+handle('wb-settings:import', () => ({ canceled: true }));
 handle('wb-project:ensure-index', (dirPath, indexName, title, prevTitle) =>
   pfs.ensureIndex(inside(dirPath), indexName, title, prevTitle)
 );

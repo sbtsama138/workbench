@@ -41,7 +41,7 @@
         name: sec.name,
         dateFolder: !!sec.dateFolder,
         tags: tags
-          .filter(function (t) { return t && (t.section || 'parts') === sec.id; })
+          .filter(function (t) { return t && t.section === sec.id; })
           .map(function (t) { return { name: t.name, index: t.index, path: t.path }; }),
       };
     }

@@ -115,7 +115,7 @@
   function saveSettings(patch, meta) {
     return storage.update(function (draft) {
       if (!draft.settings) draft.settings = {};
-      if (!draft.settings.project) draft.settings.project = { dockOrder: [], hiddenSections: [] };
+      if (!draft.settings.project) draft.settings.project = { dockOrder: [] };
       if (patch.dockOrder) draft.settings.project.dockOrder = patch.dockOrder.slice();
     }, meta || { source: 'project:settings' });
   }
@@ -199,6 +199,9 @@
       onAddTag: ctx.safe(function (sectionId) {
         openAddTag(sectionId);
       }, 'project:add-tag'),
+      onAddSection: ctx.safe(function () {
+        window.WBSectionAdmin.add();
+      }, 'project:add-section'),
       onOpenTag: ctx.safe(function (tag) {
         openTagDir(tag);
       }, 'project:open-tag'),
@@ -330,7 +333,7 @@
             if (!res || !res.ok) {
               D.message({
                 title: '目录创建失败',
-                text: '按模板补齐目录时出错，项目目录未更改。',
+                text: '按当前标准目录树补齐目录时出错，项目目录未更改。',
                 detail: CreateFlow.treeErrorText(res) + '\n' + dir,
               });
               return;
@@ -584,7 +587,7 @@
         onClick: ctx.safe(function () {
           D.openTagDialog({
             mode: 'edit',
-            section: tag.section || 'parts',
+            section: tag.section || '',
             initial: tag,
             onSubmit: ctx.safe(function (values) {
               saveTagEdit(tag, values);
