@@ -49,6 +49,7 @@ function registerIpc() {
     projectFs.pickDirectory(BrowserWindow.fromWebContents(evt.sender))
   );
   ipcMain.handle('wb-project:create-tree', (_evt, rootPath) => projectFs.createTree(rootPath));
+  ipcMain.handle('wb-project:template-dirs', () => projectFs.templateDirs());
   ipcMain.handle('wb-project:ensure-index', (_evt, dirPath, indexName, title, prevTitle) =>
     projectFs.ensureIndex(dirPath, indexName, title, prevTitle)
   );

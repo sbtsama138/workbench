@@ -18,6 +18,7 @@
   'use strict';
   var WB = root.Workbench;
   var M = root.WBSettingsModel;
+  var NP = root.WBNewProjectPresetModel;
 
   var NAME_SELECTOR = '.brand-text strong';
   var applied = false;
@@ -27,6 +28,8 @@
     return {
       appearance: M.normalizeAppearance(s.appearance),
       name: M.normalizeName(s.appName),
+      // 预设随 store 读取/回滚一起带上；这里只做结构清洗，模板路径校验由设置页做了目录树后补
+      preset: NP ? NP.normalizePreset(s.newProjectPreset) : { sections: [] },
     };
   }
 

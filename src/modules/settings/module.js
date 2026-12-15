@@ -1,16 +1,18 @@
 /**
  * 设置模块（settings）
  * ---------------------------------------------------------------
- * 全局外观：工作台名称 + 左侧导航栏配色（背景 / 文字两项，RGB 输入）。
+ * 全局外观：工作台名称 + 左侧导航栏配色（背景 / 文字两项，RGB 输入）
+ * + 新建项目预设（版块 / 标签 / 按日期归档）。
  *   - 只改导航栏这一块，页面背景、面板、正文等其它区域不开放调整
  *   - 输入即预览（只改 CSS 变量，不落盘），点「保存」才写数据
- *   - 「放弃修改」按已落盘的数据回滚
+ *   - 「放弃修改」按已落盘的数据回滚；「恢复默认」同时清空草稿里的预设
  *   - 正文色与背景的对比度低于 4.5 时给提示，但不阻止保存（用户自己的选择）
  *
  * 边界：
  *   - 写数据只走 ctx.storage.update()
  *   - 配色生效在 settings/theme.js（它订阅 store 事件，开机即生效，与本模块是否打开无关）
- *   - 本模块不碰文件、不碰项目数据
+ *   - 预设交互在 settings/preset-ui.js；本模块只把草稿在保存时落盘
+ *   - 本模块不碰项目文件数据，只读标准目录树模板清单用于路径选择
  */
 (function () {
   'use strict';
@@ -18,11 +20,17 @@
   var WB = window.Workbench;
   var S = window.WBSettingsModel;
   var T = window.WBTheme;
+  var O = window.WBOverlay;
+  var NP = window.WBNewProjectPresetModel;
+  var PU = window.WBNewProjectPresetUI;
 
   var ctx = null;
   var root = null;
   var dom = {};
   var rows = {};
+  // 模板目录：undefined=未读取，null=读取失败，数组=生效的标准目录树
+  var presetDirs = undefined;
+  var loadToken = 0;
 
   function el(tag, cls, text) {
     var node = document.createElement(tag);
@@ -46,22 +54,53 @@
     return out;
   }
 
-  /** 保存外观：两项颜色 + 名称，写进 settings.appearance / settings.appName */
+  function draftPreset() {
+    return dom.presetUI ? dom.presetUI.get() : { sections: [] };
+  }
+
+  function hideSaveError() {
+    if (dom.saveErr) {
+      dom.saveErr.textContent = '';
+      dom.saveErr.hidden = true;
+    }
+  }
+
+  function failSave(message) {
+    setStatus('保存失败');
+    if (dom.saveErr) {
+      dom.saveErr.textContent = message || '保存失败';
+      dom.saveErr.hidden = false;
+    }
+  }
+
+  /** 保存外观 / 名称 / 新建项目预设，写进 settings.appearance / appName / newProjectPreset */
   function save(next) {
+    hideSaveError();
+    var dirs = Array.isArray(presetDirs) ? presetDirs : undefined;
+    var preset = next.preset || { sections: [] };
+    if (NP) {
+      // 保存前拦截非法字段与超限（版块/标签上限、模板外路径、跨版块重复 path+index）
+      var check = NP.validatePreset(preset, dirs);
+      if (!check.ok) {
+        failSave('保存失败：' + ((check.errors[0] && check.errors[0].message) || '预设配置不合法'));
+        return;
+      }
+      preset = NP.normalizePreset(preset, dirs);
+    }
     ctx.storage
       .update(function (draft) {
         if (!draft.settings) draft.settings = {};
         draft.settings.appearance = next.appearance;
         draft.settings.appName = next.name;
+        draft.settings.newProjectPreset = preset;
       }, { source: 'settings:appearance' })
       .then(function (res) {
         if (res && res.ok) {
           setStatus('已保存');
           return;
         }
-        setStatus('');
-        window.alert('保存失败：' + ((res && res.error) || '未知错误'));
-        rollback();
+        // 写盘失败保留草稿：用户刚改的内容清掉就白改了，提示后可重试保存
+        failSave('保存失败：' + ((res && res.error) || '未知错误') + '（草稿已保留，可重试保存）');
       });
   }
 
@@ -70,6 +109,7 @@
     applyToForm(cur);
     renderPreview(cur.appearance);
     setStatus('');
+    hideSaveError();
   }
 
   function setStatus(text) {
@@ -189,9 +229,23 @@
     colorSec.appendChild(colorRow('sidebarFg', '导航栏文字', S.DEFAULT_APPEARANCE.sidebarFg));
     page.appendChild(colorSec);
 
+    // 新建项目预设（草稿交互全在 preset-ui.js，保存前不写盘）
+    if (PU) {
+      dom.presetUI = PU.create({
+        onChange: function () {
+          setStatus('');
+          hideSaveError();
+        },
+      });
+      page.appendChild(dom.presetUI.el);
+    }
+
     dom.warn = el('div', 'set-warn');
     dom.warn.hidden = true;
     page.appendChild(dom.warn);
+    dom.saveErr = el('div', 'set-warn');
+    dom.saveErr.hidden = true;
+    page.appendChild(dom.saveErr);
 
     var foot = el('div', 'set-foot');
     dom.status = el('span', 'set-status', '');
@@ -221,9 +275,10 @@
     resetBtn.addEventListener(
       'click',
       ctx.safe(function () {
-        applyToForm({ appearance: S.DEFAULT_APPEARANCE, name: S.DEFAULT_NAME });
+        hideSaveError();
+        applyToForm({ appearance: S.DEFAULT_APPEARANCE, name: S.DEFAULT_NAME, preset: { sections: [] } });
         preview();
-        setStatus('已恢复到默认外观，点「保存」生效');
+        setStatus('已恢复默认外观与新建项目预设，点「保存」生效');
       }, 'settings:reset')
     );
 
@@ -237,7 +292,11 @@
     saveBtn.addEventListener(
       'click',
       ctx.safe(function () {
-        save({ appearance: draftAppearance(), name: S.normalizeName(nameInput.value) });
+        save({
+          appearance: draftAppearance(),
+          name: S.normalizeName(nameInput.value),
+          preset: draftPreset(),
+        });
       }, 'settings:save')
     );
   }
@@ -248,6 +307,33 @@
       rows[key].set(a[key]);
     });
     if (dom.name) dom.name.value = next.name === undefined ? S.DEFAULT_NAME : next.name;
+    if (dom.presetUI && NP) {
+      // 模板目录还没读完时只做结构清洗；到达后 setDirs 会再按模板路径清一遍
+      var dirs = Array.isArray(presetDirs) ? presetDirs : undefined;
+      dom.presetUI.set(NP.normalizePreset(next.preset, dirs));
+    }
+  }
+
+  function loadTemplateDirs() {
+    var token = loadToken;
+    var bridge = window.wbProject;
+    var job =
+      bridge && typeof bridge.templateDirs === 'function'
+        ? Promise.resolve(bridge.templateDirs())
+        : Promise.reject(new Error('文件接口未就绪'));
+    job.then(
+      function (res) {
+        if (token !== loadToken || !dom.presetUI) return;
+        var ok = res && res.ok && Array.isArray(res.dirs);
+        presetDirs = ok ? res.dirs.slice() : null;
+        dom.presetUI.setDirs(ok ? presetDirs : null);
+      },
+      function () {
+        if (token !== loadToken || !dom.presetUI) return;
+        presetDirs = null;
+        dom.presetUI.setDirs(null);
+      }
+    );
   }
 
   WB.register({
@@ -258,16 +344,23 @@
     mount: function (moduleCtx) {
       ctx = moduleCtx;
       root = ctx.container;
+      loadToken++;
+      presetDirs = undefined;
       build();
       var cur = saved();
       applyToForm(cur);
       renderPreview(cur.appearance);
+      loadTemplateDirs();
       ctx.log('设置已挂载');
     },
 
     unmount: function () {
       // 离开页面时把未保存的预览撤掉，回到已落盘的样子
       if (T && T.restore) T.restore();
+      // 设置页里的预设弹窗挂在 body 上，必须随卸载收口
+      if (O && O.ui) O.ui.closeTransient();
+      loadToken++;
+      presetDirs = undefined;
       if (root) {
         root.classList.remove('mod-settings');
         root.innerHTML = '';

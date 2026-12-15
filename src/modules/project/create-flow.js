@@ -9,9 +9,12 @@
  *
  * 边界：
  *   - 写只走 Workbench.storage.update()；文件只走 window.wbProject 现有通道
- *     （pathInfo / readProjectIndex / createTree），本模块不新增 IPC
+ *     （pathInfo / readProjectIndex / createTree / templateDirs），本模块不新增 IPC
  *   - 导入分支不调 WBProjectIndexSync.sync()：索引本身已是磁盘真相，
  *     回写会被 mergeIndex 把旧节点再留一份，还会抹掉索引里「索引名为中文」这类条目
+ *   - 预设分支只在「目录里没有可用索引导入条目」且预设配置了版块时生效：
+ *     先建树、按预设展开并 ensureIndex 补齐 md（失败标签跳过），再保存项目并显式 sync()
+ *   - 空预设 / 预设为空完全走原默认流程（内置三版块、无标签）
  *   - 不碰 DOM：弹窗一律走 WBOverlay / WBProjectDialogs
  *
  * 对外：window.WBProjectCreateFlow = { init(deps), start(), treeErrorText(res) }
@@ -73,16 +76,21 @@
       existing: existing,
       initialName: initialName,
       onSubmit: function (name) {
-        Promise.resolve(b.pickDirectory()).then(
-          function (parent) {
-            // 选目录时点取消 = 放弃新建（与改造前一致，不回到名称步骤硬留用户）
-            if (!parent) return;
-            askConfirm(b, name, parent);
-          },
-          function (err) {
-            D.message({ title: '选择目录失败', text: (err && err.message) || '未知错误' });
-          }
-        );
+        // 用 Promise.resolve().then 包一层：bridge 同步抛错也走失败回调，不在异步链里静默 rejected
+        Promise.resolve()
+          .then(function () {
+            return b.pickDirectory();
+          })
+          .then(
+            function (parent) {
+              // 选目录时点取消 = 放弃新建（与改造前一致，不回到名称步骤硬留用户）
+              if (!parent) return;
+              askConfirm(b, name, parent);
+            },
+            function (err) {
+              D.message({ title: '选择目录失败', text: (err && err.message) || '未知错误' });
+            }
+          );
       },
     });
   }
@@ -100,16 +108,26 @@
     var dirPath = M.joinPath(parent, safeName);
 
     Promise.all([
-      Promise.resolve(b.pathInfo(dirPath)).then(null, function () {
-        return { exists: false, isDirectory: false };
-      }),
+      Promise.resolve()
+        .then(function () {
+          return b.pathInfo(dirPath);
+        })
+        .then(null, function () {
+          return { exists: false, isDirectory: false };
+        }),
       // 索引读不出来只当「没有」：不能让一次解析失败挡住新建
-      Promise.resolve(b.readProjectIndex(dirPath)).then(null, function () {
-        return { ok: false, exists: false, sections: [] };
-      }),
+      Promise.resolve()
+        .then(function () {
+          return b.readProjectIndex(dirPath);
+        })
+        .then(null, function () {
+          return { ok: false, exists: false, sections: [] };
+        }),
+      hasConfiguredPreset(b),
     ]).then(function (res) {
       var info = res[0] || {};
       var idx = res[1] || {};
+      var hasPreset = res[2] === true;
       if (info.exists && !info.isDirectory) {
         D.message({
           title: '目标位置被占用',
@@ -124,7 +142,7 @@
       D.confirm({
         title: '确认项目目录',
         message: '项目名称：' + safeName + '\n目标目录：' + dirPath,
-        detail: dirSummary(info) + '\n' + indexSummary(idx, plan),
+        detail: dirSummary(info) + '\n' + indexSummary(idx, plan, hasPreset),
         confirmLabel: '创建项目',
         cancelLabel: '返回上一步',
       }).then(function (ok) {
@@ -143,10 +161,40 @@
       : '目录不存在 → 新建（按模板建标准资料目录）';
   }
 
-  function indexSummary(idx, plan) {
-    if (!idx || !idx.exists) return '项目索引：未发现（创建后生成内置三版块）';
+  /**
+   * 预设里是否配置了版块：与建树后真正展开前的清洗同口径（拿模板目录清洗后仍有版块才算数），
+   * 免得弹窗按原始数据说有预设、实际清洗后却回退内置三版块，文案与实际结果不符。
+   * 读取 / 模板目录 / 清洗任一失败一律按「没有预设」处理，不阻断新建。
+   * @returns {Promise<boolean>}
+   */
+  function hasConfiguredPreset(b) {
+    var raw = rawPreset();
+    if (!raw.sections.length) return Promise.resolve(false);
+    return Promise.resolve()
+      .then(function () {
+        return typeof b.templateDirs === 'function' ? b.templateDirs() : null;
+      })
+      .then(null, function () {
+        return null;
+      })
+      .then(function (res) {
+        var dirs = res && res.ok && Array.isArray(res.dirs) ? res.dirs : undefined;
+        var NP = root.WBNewProjectPresetModel;
+        return !!(NP && NP.normalizePreset(raw, dirs).sections.length);
+      })
+      .then(null, function () {
+        return false;
+      });
+  }
+
+  function indexSummary(idx, plan, hasPreset) {
+    if (!idx || !idx.exists) {
+      return hasPreset ? '项目索引：未发现（创建后按新建项目预设生成版块）' : '项目索引：未发现（创建后生成内置三版块）';
+    }
     if (!plan || !plan.ok || !plan.sectionCount) {
-      return '项目索引：已发现，但没有可用条目（按内置三版块处理）';
+      return hasPreset
+        ? '项目索引：已发现，但没有可用条目（按新建项目预设处理）'
+        : '项目索引：已发现，但没有可用条目（按内置三版块处理）';
     }
     var notes = [];
     if (plan.skippedSections) notes.push(plan.skippedSections + ' 个版块重名被跳过');
@@ -165,23 +213,32 @@
   // ---------------- 步骤 3：建树 + 落库 ----------------
 
   function create(b, name, dirPath, plan) {
-    Promise.resolve(b.createTree(dirPath)).then(
-      function (res) {
-        if (!res || !res.ok) {
-          D.message({
-            title: '目录创建失败',
-            text: '创建标准资料目录时出错，项目未保存。',
-            detail: treeErrorText(res) + '\n' + dirPath,
-          });
-          return;
+    // 用 Promise.resolve().then 包一层：createTree 同步抛错也走下面的失败回调，不静默 rejected
+    Promise.resolve()
+      .then(function () {
+        return b.createTree(dirPath);
+      })
+      .then(
+        function (res) {
+          if (!res || !res.ok) {
+            D.message({
+              title: '目录创建失败',
+              text: '创建标准资料目录时出错，项目未保存。',
+              detail: treeErrorText(res) + '\n' + dirPath,
+            });
+            return;
+          }
+          var imported = plan && plan.ok && plan.sectionCount ? plan : null;
+          if (imported) {
+            save(res, name, dirPath, imported);
+            return;
+          }
+          applyPresetOrSave(b, res, name, dirPath);
+        },
+        function (err) {
+          D.message({ title: '目录创建失败', text: (err && err.message) || '未知错误', detail: dirPath });
         }
-        var imported = plan && plan.ok && plan.sectionCount ? plan : null;
-        save(res, name, dirPath, imported);
-      },
-      function (err) {
-        D.message({ title: '目录创建失败', text: (err && err.message) || '未知错误', detail: dirPath });
-      }
-    );
+      );
   }
 
   /** 导入计划 → 台账里带 id 的 sections / tags（版块与标签的 id 都现取） */
@@ -198,58 +255,170 @@
     return { sections: sections, tags: tags };
   }
 
-  function save(tree, name, dirPath, plan) {
+  /** 读取 settings 里的预设原文（清洗与展开交给 preset-model） */
+  function rawPreset() {
+    var st = storage();
+    var data = st && typeof st.get === 'function' ? st.get() : null;
+    var p = data && data.settings ? data.settings.newProjectPreset : null;
+    return p && Array.isArray(p.sections) ? p : { sections: [] };
+  }
+
+  /**
+   * 当前目录没有可用可导入索引条目时：有预设版块就按预设建好标签 md 再落库；
+   * 预设为空 / 清洗后没有版块时退回原默认流程（内置三版块、sync）。
+   */
+  function applyPresetOrSave(b, tree, name, dirPath) {
+    var raw = rawPreset();
+    if (!raw.sections.length) {
+      save(tree, name, dirPath, null, null);
+      return;
+    }
+    // 读模板目录 → 清洗展开 → 逐个补 md → 落库整条链统一兜底：
+    // bridge 同步抛错 / 任一环节异常都给「项目保存失败」提示，不留未处理的 rejection
+    Promise.resolve()
+      .then(function () {
+        return typeof b.templateDirs === 'function' ? b.templateDirs() : null;
+      })
+      // 模板目录拿不到只按相对路径基本校验清洗，不让一次读取失败阻断新建
+      .then(null, function () {
+        return null;
+      })
+      .then(function (res) {
+        var dirs = res && res.ok && Array.isArray(res.dirs) ? res.dirs : undefined;
+        var NP = root.WBNewProjectPresetModel;
+        var preset = NP ? NP.normalizePreset(raw, dirs) : { sections: [] };
+        if (!preset.sections.length) {
+          return save(tree, name, dirPath, null, null);
+        }
+        var st = storage();
+        if (!st) {
+          D.message({ title: '项目保存失败', text: '数据层未就绪，请重启应用后再试。' });
+          return;
+        }
+        var expanded = NP.expandPreset(preset, {
+          projectRoot: dirPath,
+          uid: function (prefix) {
+            return st.uid(prefix);
+          },
+          now: Date.now(),
+          dirs: dirs,
+        });
+
+        // 逐个补齐 <path>\<index>.md：失败（含同步抛错 / Promise 拒绝）跳过并记录名字，项目台账只收成功的标签
+        var kept = [];
+        var skipped = [];
+        var chain = Promise.resolve();
+        expanded.tags.forEach(function (tag) {
+          chain = chain.then(function () {
+            return Promise.resolve()
+              .then(function () {
+                return b.ensureIndex(tag.path, tag.index, tag.name);
+              })
+              .then(
+                function (res) {
+                  if (res && res.ok) kept.push(tag);
+                  else skipped.push(tag.name);
+                },
+                function () {
+                  skipped.push(tag.name);
+                }
+              );
+          });
+        });
+        return chain.then(function () {
+          return save(tree, name, dirPath, null, {
+            sections: expanded.sections,
+            tags: kept,
+            skippedNames: skipped,
+          });
+        });
+      })
+      .then(null, function (err) {
+        D.message({
+          title: '项目保存失败',
+          text: '按新建项目预设生成版块标签时出错，项目未保存（标准目录树已建好，未做改动）。',
+          detail: ((err && err.message) || '未知错误') + '\n' + dirPath,
+        });
+      });
+  }
+
+  /**
+   * 落库并提示结果。同步抛错 / Promise 拒绝 / 返回 !ok 一律归为「项目保存失败」提示并 resolve(false)，
+   * 返回的 Promise 永不拒绝，调用方不必再套 catch。
+   */
+  function save(tree, name, dirPath, plan, preset) {
     var st = storage();
     if (!st) {
       D.message({ title: '项目保存失败', text: '数据层未就绪，请重启应用后再试。' });
-      return;
+      return Promise.resolve(false);
     }
-    var id = st.uid('p');
-    var now = Date.now();
 
-    st.update(
-      function (draft) {
-        var proj = {
-          id: id,
-          name: name,
-          createdAt: now,
-          fields: [],
-          stages: [],
-          links: [],
-          rootPath: dirPath,
-          tags: [],
-          orphanIndexes: [],
-        };
-        if (plan) {
-          var imported = buildImport(st, plan, now);
-          proj.sections = imported.sections;
-          proj.tags = imported.tags;
-        }
-        draft.projects.push(proj);
-        draft.activeProjectId = id;
-      },
-      { source: 'project:create' }
-    ).then(function (r) {
-      if (!r || !r.ok) {
-        D.message({ title: '项目保存失败', text: (r && r.error) || '未知错误' });
-        return;
-      }
-      if (typeof deps.onCreated === 'function') deps.onCreated(id);
-      // 有导入就不回写索引（见文件头注释）；没有导入才补出内置三版块那三个节点
-      if (!plan && root.WBProjectIndexSync) root.WBProjectIndexSync.sync();
+    function failed(text) {
+      D.message({ title: '项目保存失败', text: text || '未知错误', detail: dirPath });
+      return false;
+    }
 
-      var existed = Array.isArray(tree.existed) ? tree.existed.length : 0;
-      var created = Array.isArray(tree.created) ? tree.created.length : 0;
-      var text =
-        '目录树就绪：新建 ' + created + ' 个' + (existed ? '，复用已存在的 ' + existed + ' 个' : '') + '。';
-      if (plan) {
-        text +=
-          '\n已按项目索引导入 ' + plan.sectionCount + ' 个版块、' + plan.tagCount + ' 个标签' +
-          (plan.skippedTags ? '（跳过 ' + plan.skippedTags + ' 个不合格标签）' : '') +
-          '。';
-      }
-      D.message({ title: '项目已创建', text: text, detail: dirPath });
-    });
+    return Promise.resolve()
+      .then(function () {
+        var id = st.uid('p');
+        var now = Date.now();
+
+        return Promise.resolve(
+          st.update(
+            function (draft) {
+              var proj = {
+                id: id,
+                name: name,
+                createdAt: now,
+                fields: [],
+                stages: [],
+                links: [],
+                rootPath: dirPath,
+                tags: [],
+                orphanIndexes: [],
+              };
+              if (plan) {
+                var imported = buildImport(st, plan, now);
+                proj.sections = imported.sections;
+                proj.tags = imported.tags;
+              } else if (preset) {
+                proj.sections = preset.sections;
+                proj.tags = preset.tags;
+              }
+              draft.projects.push(proj);
+              draft.activeProjectId = id;
+            },
+            { source: 'project:create' }
+          )
+        ).then(function (r) {
+          if (!r || !r.ok) return failed(r && r.error);
+          if (typeof deps.onCreated === 'function') deps.onCreated(id);
+          // 索引导入不回写索引（见文件头注释）；默认流程与预设分支都显式回写
+          if (!plan && root.WBProjectIndexSync) root.WBProjectIndexSync.sync();
+
+          var existed = Array.isArray(tree.existed) ? tree.existed.length : 0;
+          var created = Array.isArray(tree.created) ? tree.created.length : 0;
+          var text =
+            '目录树就绪：新建 ' + created + ' 个' + (existed ? '，复用已存在的 ' + existed + ' 个' : '') + '。';
+          if (plan) {
+            text +=
+              '\n已按项目索引导入 ' + plan.sectionCount + ' 个版块、' + plan.tagCount + ' 个标签' +
+              (plan.skippedTags ? '（跳过 ' + plan.skippedTags + ' 个不合格标签）' : '') +
+              '。';
+          } else if (preset) {
+            text +=
+              '\n已按新建项目预设创建 ' + preset.sections.length + ' 个版块、' + preset.tags.length + ' 个标签。';
+            if (preset.skippedNames.length) {
+              text += '\n以下 ' + preset.skippedNames.length + ' 个标签索引创建失败，已跳过：' + preset.skippedNames.join('、');
+            }
+          }
+          D.message({ title: '项目已创建', text: text, detail: dirPath });
+          return true;
+        });
+      })
+      .then(null, function (err) {
+        return failed((err && err.message) || '未知错误');
+      });
   }
 
   root.WBProjectCreateFlow = { init: init, start: start, treeErrorText: treeErrorText };

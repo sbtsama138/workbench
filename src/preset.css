@@ -1,0 +1,39 @@
+/* ============================================================
+   新建项目预设（设置页区块 + 标签树选择弹窗）
+   独立文件：appearance.css 已接近行数上限，新增样式集中放这里。
+   ============================================================ */
+.np-sec { gap: 10px; }
+.np-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.np-empty { padding: 10px 12px; font-size: 12px; color: var(--text-3); background: #f8fafc; border: 1px dashed var(--line); border-radius: 8px; }
+.np-list { display: flex; flex-direction: column; gap: 10px; }
+.np-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: #fff; border: 1px solid var(--line-soft); border-radius: 10px; }
+.np-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.np-sec-name { font-size: 13px; font-weight: 600; color: var(--text); }
+.np-badge { padding: 1px 7px; font-size: 11px; color: var(--brand-dark); background: var(--brand-soft); border-radius: 999px; }
+.np-check { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-2); cursor: pointer; }
+.np-card-actions { display: flex; gap: 4px; margin-left: auto; }
+.np-mini { padding: 2px 8px; font-size: 11.5px; color: var(--text-3); background: #fff; border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }
+.np-mini:hover:not(:disabled) { color: var(--brand-dark); border-color: var(--brand); }
+.np-mini.is-danger:hover:not(:disabled) { color: var(--red); border-color: var(--red); }
+.np-mini:disabled { opacity: 0.45; cursor: not-allowed; }
+.np-tags { display: flex; flex-direction: column; gap: 6px; }
+.np-tag-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: #fbfcfe; border: 1px solid var(--line-soft); border-radius: 8px; }
+.np-tag-info { display: flex; align-items: baseline; flex-wrap: wrap; flex: 1 1 auto; gap: 6px; min-width: 0; }
+.np-tag-name { font-size: 12.5px; font-weight: 500; color: var(--text); }
+.np-tag-index { padding: 1px 6px; font-size: 11px; color: var(--brand-dark); background: var(--brand-soft); border-radius: 5px; }
+.np-tag-path { font-size: 11.5px; color: var(--text-3); word-break: break-all; }
+.np-tag-actions { display: flex; flex: 0 0 auto; gap: 4px; }
+.np-tag-empty { font-size: 11.5px; color: var(--text-3); }
+.np-count { margin: 0; }
+.np-tags .np-add-tag { align-self: flex-start; }
+
+/* 标签弹窗：路径只能从标准目录树点选 */
+.np-path-box { display: flex; flex-direction: column; gap: 6px; }
+.np-picked { min-height: 30px; padding: 6px 10px; font-size: 12.5px; line-height: 1.5; color: var(--text); word-break: break-all; background: #f8fafc; border: 1px solid var(--line); border-radius: 8px; }
+.np-picked.is-empty { color: var(--text-3); border-style: dashed; }
+.np-tree { display: flex; flex-direction: column; gap: 2px; max-height: 230px; padding: 6px; overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.np-tree-item { display: block; width: 100%; padding: 5px 8px; font-size: 12.5px; color: var(--text); text-align: left; white-space: nowrap; background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
+.np-tree-item:hover { background: var(--brand-soft); }
+.np-tree-item.is-active { font-weight: 600; color: var(--brand-dark); background: var(--brand-soft); }
+.np-tree-empty { padding: 8px; font-size: 12px; color: var(--text-3); }
+.np-preview { margin: 0; word-break: break-all; }

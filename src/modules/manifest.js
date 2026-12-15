@@ -38,7 +38,9 @@ window.WorkbenchManifest = {
     'project/create-flow.js',
     'project/module.js',
     'settings/model.js',
+    'settings/preset-model.js',
     'settings/theme.js',
+    'settings/preset-ui.js',
     'settings/module.js',
   ],
 };

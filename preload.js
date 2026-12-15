@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('wbHost', {
 contextBridge.exposeInMainWorld('wbProject', {
   pickDirectory: () => ipcRenderer.invoke('wb-project:pick-directory'),
   createTree: (rootPath) => ipcRenderer.invoke('wb-project:create-tree', rootPath),
+  templateDirs: () => ipcRenderer.invoke('wb-project:template-dirs'),
   ensureIndex: (dirPath, indexName, title, prevTitle) =>
     ipcRenderer.invoke('wb-project:ensure-index', dirPath, indexName, title, prevTitle),
   appendEntry: (dirPath, indexName, fileName, stamp, title) =>
