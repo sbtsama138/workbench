@@ -276,21 +276,26 @@ check('默认 16949 检查表 5 类 31 项；显式空检查表保留为空、�
   assert.strictEqual(LM.ensureTemplate16949(st), false);
   assert.deepStrictEqual(st.template16949, { groups: [], items: [] });
 });
-check('检查表展开为项目副本（6 阶段带起止日期）/ 三态循环 / 汇总 / 补齐幂等', () => {
-  const lc = LM.buildLifecycle(LM.defaultTemplate16949());
-  assert.deepStrictEqual([lc.stages.length, lc.items.length, 'currentStageId' in lc, lc.stages.every((s) => LM.isValidDate(s.start) && LM.isValidDate(s.end))], [6, 31, false, true]);
-  assert.strictEqual(LM.nextReq('must'), 'optional');
-  assert.strictEqual(LM.nextReq('optional'), 'none');
-  assert.strictEqual(LM.nextReq('none'), 'must');
+check('检查表展开为项目副本（6 阶段带起止日期与色板色）/ 条目独立起止与整体状态 / 汇总 / 补齐幂等', () => {
+  const t = LM.defaultTemplate16949();
+  assert.strictEqual(t.items.some((it) => 'req' in it), false);
+  const lc = LM.buildLifecycle(t);
+  assert.deepStrictEqual([lc.stages.length, lc.items.length, 'currentStageId' in lc, lc.stages.every((s) => LM.isValidDate(s.start) && LM.isValidDate(s.end) && LM.isHexColor(s.color))], [6, 31, false, true]);
+  assert.deepStrictEqual([lc.items[0].start, lc.items[0].end, lc.items[0].status, 'req' in lc.items[0]], [lc.stages[0].start, lc.stages[0].end, 'todo', false]);
   assert.strictEqual(LM.nextProg('todo'), 'doing');
   assert.strictEqual(LM.nextProg('done'), 'todo');
+  assert.strictEqual(LM.itemRangeError('2000-01-01', LM.addDays('2000-01-01', 3660)), '交付物跨度不能超过 3660 天');
+  assert.strictEqual(LM.itemRangeError('2026-1-1', '2026-01-05'), '交付物起止日期须为 1970–2100 年间的 YYYY-MM-DD');
+  assert.deepStrictEqual(LM.dragRange({ start: '2026-01-10', end: '2026-01-15' }, 'move', 3), { start: '2026-01-13', end: '2026-01-18', moved: true });
+  const old = LM.normalizeLifecycle({ stages: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], groups: [{ id: 'g', code: 'A', name: 'G' }], items: [{ id: 'i', groupId: 'g', name: 'I', req: { a: 'must' }, progress: { a: 'doing' } }] }, t, '2026-03-01');
+  assert.deepStrictEqual([old.items[0].start, old.items[0].status, 'req' in old.items[0]], ['2026-03-01', 'doing', false]);
   const project = { lifecycle: lc };
   assert.strictEqual(LM.ensureLifecycle(project, LM.defaultTemplate16949()), false);
   const p2 = {};
   assert.strictEqual(LM.ensureLifecycle(p2, LM.defaultTemplate16949()), true);
   assert.strictEqual(p2.lifecycle.items.length, 31);
   const sum = LM.summary(lc);
-  assert.deepStrictEqual([sum.currentIndex, sum.stageCount, sum.mustTotal], [0, 6, 0]);
+  assert.deepStrictEqual([sum.currentIndex, sum.stageCount, 'mustTotal' in sum], [0, 6, false]);
 });
 console.log('[4] 画布数据不得污染落盘');
 function projectWithCanvas() {

@@ -1,8 +1,9 @@
 /* ============================================================
-   首页 · 项目阶段甘特图（阶段条带 + 交付物行）
+   首页 · 项目阶段甘特图（时间轴表头阶段色块 + 交付物单条进度条）
    ------------------------------------------------------------
-   视觉层级：阶段条带（甘特条 + 当前高亮）> 交付物横条分段（必须实心 / 可选浅色）
-   > 分段内进度点。图标统一 20px 显示（源图 512px、约 38px 描边）。
+   视觉层级：阶段色块（按日期定位、当前阶段描边/高亮）> 交付物连续条
+   （整体进度 todo 虚线浅底 / doing 琥珀 / done 绿色）> 条上状态点。
+   图标统一 20px 显示（源图 512px、约 38px 描边）。
    ============================================================ */
 
 .lc-page { display: flex; flex-direction: column; gap: 14px; }
@@ -35,35 +36,34 @@
 .lc-today-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--brand); z-index: 3; pointer-events: none; box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.12); }
 .lc-today-tag { position: absolute; top: 2px; left: 4px; padding: 0 4px; font-size: 10px; line-height: 16px; color: #fff; background: var(--brand); border-radius: 4px; white-space: nowrap; }
 
-/* ---------- 时间轴表头 ---------- */
+/* ---------- 时间轴表头：阶段色块 + 月份 + 日期 ---------- */
 .lc-header-row { border-bottom: 1px solid var(--line-soft); }
 .lc-corner { display: flex; align-items: flex-end; padding: 0 10px 6px; font-size: 11px; letter-spacing: 0.4px; color: var(--text-3); }
-.lc-head-tl { display: flex; flex-direction: column; min-height: 46px; }
+.lc-head-tl { display: flex; flex-direction: column; }
+.lc-stage-track { position: relative; height: 36px; width: 100%; background: #fafbfd; border-bottom: 1px solid var(--line-soft); }
+.lc-stage-block { position: absolute; top: 5px; height: 26px; display: flex; align-items: center; box-sizing: border-box; overflow: hidden; border-radius: 6px; cursor: grab; user-select: none; touch-action: none; box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.08); }
+.lc-stage-block:hover { filter: brightness(1.04); }
+.lc-stage-block:active { cursor: grabbing; }
+.lc-stage-block.is-cur { z-index: 3; font-weight: 700; box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1d4ed8; }
+.lc-stage-block.is-dragging { z-index: 5; cursor: grabbing; opacity: 0.88; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.28); }
+.lc-stage-title { flex: 1 1 auto; min-width: 0; padding: 0 8px; font-size: 11.5px; font-weight: 600; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.lc-stage-now { flex: 0 0 auto; margin-right: 10px; padding: 0 4px; font-size: 9.5px; font-weight: 700; line-height: 15px; color: #1d4ed8; background: rgba(255, 255, 255, 0.92); border-radius: 4px; pointer-events: none; }
 .lc-months, .lc-days { display: flex; }
-.lc-month { flex: 0 0 auto; height: 23px; line-height: 23px; padding-left: 6px; font-size: 11px; font-weight: 600; color: var(--text-2); border-left: 1px solid var(--line); overflow: hidden; white-space: nowrap; box-sizing: border-box; }
+.lc-month { flex: 0 0 auto; height: 22px; line-height: 22px; padding-left: 6px; font-size: 11px; font-weight: 600; color: var(--text-2); border-left: 1px solid var(--line); overflow: hidden; white-space: nowrap; box-sizing: border-box; }
 .lc-month:first-child { border-left: 0; }
+.lc-month.is-compact { padding-left: 3px; font-size: 10px; }
+.lc-month.is-blank { padding-left: 0; }
 .lc-days { border-top: 1px solid var(--line-soft); }
-.lc-day { flex: 0 0 auto; height: 22px; line-height: 22px; font-size: 10px; text-align: center; color: var(--text-3); border-left: 1px solid #f1f4f9; box-sizing: border-box; }
+.lc-day { flex: 0 0 auto; height: 22px; line-height: 22px; font-size: 10px; text-align: center; color: var(--text-3); border-left: 1px solid #f1f4f9; box-sizing: border-box; overflow: hidden; white-space: nowrap; }
+.lc-day.is-step { font-size: 9px; }
 .lc-day.is-weekend { background: #f8fafc; color: #a0aab8; }
 .lc-day.is-today { color: var(--brand-dark); font-weight: 700; background: rgba(37, 99, 235, 0.1); }
 
-/* ---------- 阶段条带行 ---------- */
-.lc-stage-row { border-bottom: 1px solid var(--line-soft); }
-.lc-stage-row.is-dragover { background: #eff6ff; box-shadow: inset 0 2px 0 var(--brand); }
-.lc-stage-row.is-dragging { opacity: 0.55; }
-.lc-stage-label { display: flex; align-items: center; gap: 6px; padding: 4px 8px; cursor: grab; user-select: none; }
-.lc-stage-label:active { cursor: grabbing; }
-.lc-grip { width: 10px; height: 18px; flex: 0 0 auto; opacity: 0.4; background-image: radial-gradient(circle, #64748b 1.2px, transparent 1.3px); background-size: 5px 5px; background-position: 1px 2px; background-repeat: repeat-y; }
-.lc-stage-edit { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; flex: 1 1 auto; min-width: 0; padding: 3px 5px; background: transparent; border: 0; border-radius: 6px; text-align: left; cursor: pointer; }
-.lc-stage-edit:hover { background: var(--brand-soft); }
-.lc-stage-name { max-width: 100%; font-size: 12.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lc-stage-dates { font-size: 10.5px; color: var(--text-3); white-space: nowrap; }
-.lc-stage-row.is-cur .lc-stage-name { color: var(--brand-dark); }
-.lc-stage-tag { flex: 0 0 auto; padding: 1px 6px; font-size: 10px; color: var(--brand-dark); background: var(--brand-soft); border: 1px solid rgba(37, 99, 235, 0.28); border-radius: 5px; }
-.lc-stage-track { min-height: 46px; }
-.lc-gantt-bar { position: absolute; top: 12px; height: 22px; display: flex; align-items: center; justify-content: center; overflow: hidden; color: #fff; background: #9aa6b8; border-radius: 6px; box-sizing: border-box; }
-.lc-gantt-bar.is-cur { background: var(--brand); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14); }
-.lc-bar-label { padding: 0 6px; font-size: 11px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 拖拽边缘把手（阶段色块与交付物条共用）：两端 10px 热区 */
+.lc-drag-edge { position: absolute; top: 0; bottom: 0; width: 10px; z-index: 2; cursor: ew-resize; }
+.lc-drag-edge.is-left { left: 0; border-radius: 6px 0 0 6px; }
+.lc-drag-edge.is-right { right: 0; border-radius: 0 6px 6px 0; }
+.lc-stage-block .lc-drag-edge:hover { background: rgba(255, 255, 255, 0.42); }
 
 /* ---------- 类别分组行 ---------- */
 .lc-group-row { margin-top: 6px; border-top: 1px solid var(--line-soft); background: #fafbfd; }
@@ -81,7 +81,7 @@
 .lc-mini:hover { background: var(--brand-soft); }
 .lc-group-track { min-height: 34px; }
 
-/* ---------- 交付物行与分段 ---------- */
+/* ---------- 交付物行与连续进度条 ---------- */
 .lc-item-row { border-bottom: 1px solid #f4f6fa; }
 .lc-item-row:hover .lc-label { background: #f8fafc; }
 .lc-item-label { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 8px 3px 26px; }
@@ -89,22 +89,27 @@
 .lc-item-name:hover { color: var(--brand-dark); background: var(--brand-soft); }
 .lc-item-range { margin-left: auto; flex: 0 0 auto; font-size: 10.5px; color: var(--text-3); white-space: nowrap; }
 .lc-item-track { min-height: 34px; }
-.lc-band { position: absolute; top: 4px; height: 26px; box-sizing: border-box; border-radius: 5px; cursor: pointer; }
-.lc-band.is-cur { background: rgba(37, 99, 235, 0.06); }
-.lc-band.is-cur::before { content: ''; position: absolute; inset: 0; background: rgba(37, 99, 235, 0.07); border-radius: 5px; pointer-events: none; }
-.lc-seg { position: absolute; left: 1px; right: 1px; top: 5px; height: 16px; border-radius: 4px; z-index: 1; pointer-events: none; box-sizing: border-box; }
-.lc-band.is-must .lc-seg { background: var(--brand); }
-.lc-band.is-optional .lc-seg { background: var(--brand-soft); border: 1.5px solid var(--brand); }
-.lc-band.is-none .lc-seg { display: none; }
-.lc-band.is-none:hover .lc-seg { display: block; background: transparent; border: 1px dashed var(--brand); }
-.lc-prog { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); z-index: 2; display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; padding: 0; background: var(--panel); border: 1px solid rgba(255, 255, 255, 0.65); border-radius: 50%; cursor: pointer; box-sizing: border-box; }
-.lc-prog i { position: relative; display: block; width: 11px; height: 11px; border-radius: 50%; box-sizing: border-box; }
-.lc-prog.is-todo i { border: 1.5px dashed #aab3c0; }
-.lc-prog.is-doing i { border: 1.5px solid var(--amber); }
-.lc-prog.is-doing i::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 50%; background: var(--amber); border-radius: 4px 0 0 4px; }
+.lc-item-bar { position: absolute; top: 5px; height: 24px; box-sizing: border-box; border-radius: 7px; cursor: grab; user-select: none; touch-action: none; }
+.lc-item-bar:active { cursor: grabbing; }
+.lc-item-bar.is-dragging { z-index: 5; cursor: grabbing; opacity: 0.88; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.24); }
+.lc-bar-fill { position: absolute; left: 1px; right: 1px; top: 1px; bottom: 1px; border-radius: 6px; pointer-events: none; box-sizing: border-box; }
+.lc-item-bar.is-todo { background: #f1f5fb; }
+.lc-item-bar.is-todo .lc-bar-fill { background: #f8fafc; border: 1.5px dashed #94a3b8; }
+.lc-item-bar.is-doing { background: #fef3c7; }
+.lc-item-bar.is-doing .lc-bar-fill { background: linear-gradient(90deg, #f59e0b 0%, #fbbf24 55%, #fcd34d 100%); }
+.lc-item-bar.is-done { background: #dcfce7; }
+.lc-item-bar.is-done .lc-bar-fill { background: linear-gradient(90deg, #16a34a 0%, #22c55e 100%); }
+.lc-item-bar .lc-drag-edge { width: 10px; border-radius: 6px; }
+.lc-item-bar .lc-drag-edge:hover { background: rgba(15, 23, 42, 0.22); }
+/* 状态点右移 12px，避开右端 10px 把手热区（两者留 2px 间隙不重叠） */
+.lc-prog { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); z-index: 3; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; background: #fff; border: 1px solid rgba(15, 23, 42, 0.28); border-radius: 50%; cursor: pointer; box-sizing: border-box; }
+.lc-prog i { position: relative; display: block; width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; }
+.lc-prog.is-todo i { border: 1.5px dashed #94a3b8; }
+.lc-prog.is-doing i { border: 1.5px solid #d97706; }
+.lc-prog.is-doing i::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 50%; background: #d97706; border-radius: 4px 0 0 4px; }
 .lc-prog.is-done i { background: var(--green); }
-.lc-prog.is-done i::after { content: ''; position: absolute; left: 3px; top: 2px; width: 3px; height: 5px; border-right: 1.5px solid #fff; border-bottom: 1.5px solid #fff; transform: rotate(42deg); }
-.lc-prog:hover { box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18); }
+.lc-prog.is-done i::after { content: ''; position: absolute; left: 2px; top: 1px; width: 3px; height: 4px; border-right: 1.5px solid #fff; border-bottom: 1.5px solid #fff; transform: rotate(42deg); }
+.lc-prog:hover { box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2); }
 .lc-empty-item { display: flex; align-items: center; min-height: 30px; padding-left: 26px; font-size: 11.5px; color: var(--text-3); background: #fff; }
 .lc-empty-track { min-height: 30px; }
 .lc-groups-empty { padding: 18px 14px; font-size: 12.5px; color: var(--text-3); text-align: center; }
@@ -116,11 +121,11 @@
 .lc-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; padding: 10px 4px 4px; font-size: 11.5px; color: var(--text-3); border-top: 1px solid var(--line-soft); }
 .lc-legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .lc-legend-sep { width: 1px; height: 12px; background: var(--line); }
-.lc-seg-swatch { display: inline-block; width: 20px; height: 10px; border-radius: 3px; box-sizing: border-box; }
-.lc-seg-swatch.is-must { background: var(--brand); }
-.lc-seg-swatch.is-optional { background: var(--brand-soft); border: 1.5px solid var(--brand); }
-.lc-seg-swatch.is-none { border: 1px dashed #b8c2d0; }
-.lc-legend-current { width: 18px; height: 14px; border-radius: 4px; background: rgba(37, 99, 235, 0.12); }
+.lc-legend-bar { display: inline-block; width: 22px; height: 11px; border-radius: 4px; box-sizing: border-box; }
+.lc-legend-bar.is-todo { background: #f8fafc; border: 1.5px dashed #94a3b8; }
+.lc-legend-bar.is-doing { background: linear-gradient(90deg, #f59e0b, #fcd34d); }
+.lc-legend-bar.is-done { background: linear-gradient(90deg, #16a34a, #22c55e); }
+.lc-legend-current { width: 18px; height: 14px; border-radius: 4px; background: rgba(37, 99, 235, 0.12); box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #1d4ed8; }
 .lc-legend-today { width: 2px; height: 14px; background: var(--brand); }
 .lc-legend .lc-prog { position: static; transform: none; background: transparent; border: 0; box-shadow: none; }
 .lc-empty { display: flex; justify-content: center; padding-top: 40px; }
@@ -138,3 +143,6 @@
 .lc-date { min-height: 34px; }
 .lc-form-err { padding: 6px 10px; font-size: 12px; color: var(--red); background: var(--red-soft); border-radius: 7px; }
 .lc-form-hint { margin: 0; font-size: 12px; line-height: 1.6; color: var(--text-3); }
+.lc-color-field { display: flex; align-items: center; gap: 8px; }
+.lc-color-pick { flex: 0 0 auto; width: 40px; height: 34px; padding: 2px; background: #fff; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; box-sizing: border-box; }
+.lc-color-text { flex: 1 1 auto; font-family: ui-monospace, Consolas, monospace; }

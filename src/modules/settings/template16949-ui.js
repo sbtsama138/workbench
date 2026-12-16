@@ -95,7 +95,7 @@
     rootEl.appendChild(bodyEl);
     var tip = document.createElement('p');
     tip.className = 'set-hint ex-tip';
-    tip.textContent = '提示：各阶段「必须 / 可选 / 不需要」的默认要求在项目首页里逐格调整。';
+    tip.textContent = '提示：检查项只维护名称、所属类别与描述；新建项目时复制到项目首页，条目起止日期与整体进度在项目里各自调整。';
     rootEl.appendChild(tip);
 
     function notify() {
@@ -206,7 +206,6 @@
               groupId: data.groupId,
               name: data.name,
               desc: data.desc,
-              req: LM.defaultReqArray16949(),
             });
             selected = { kind: 'item', id: nid };
             collapsed[data.groupId] = false;

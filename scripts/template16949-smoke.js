@@ -265,7 +265,7 @@ app.whenReady().then(async () => {
   const s1 = diskSettings();
   check(
     '保存落盘 template16949（6 类 32 项，含新增检查项），且不写旧键',
-    !!saved1 && !('deliverableTemplate' in s1) && s1.template16949.groups.some((g) => g.name === '新类别改') && s1.template16949.items.some((it) => it.name === '改名检查项' && it.desc === '改后描述') && s1.template16949.items.every((it) => Array.isArray(it.req) && it.req.length === 6),
+    !!saved1 && !('deliverableTemplate' in s1) && s1.template16949.groups.some((g) => g.name === '新类别改') && s1.template16949.items.some((it) => it.name === '改名检查项' && it.desc === '改后描述') && s1.template16949.items.every((it) => !('req' in it)),
     JSON.stringify(s1.template16949 && [s1.template16949.groups.length, s1.template16949.items.length])
   );
   check('保存保留其它设置（appName / mindmap / dockOrder / layout / standardTrees）', s1.appName === '初始名称' && JSON.stringify(s1.mindmap) === JSON.stringify({ currentColor: '#123456', normalColor: '#abcdef' }) && JSON.stringify(s1.project) === JSON.stringify({ dockOrder: ['settings', 'project'] }) && diskData().layout.home.panels.mindmap.height === 640 && s1.standardTrees.trees.length === 1, JSON.stringify({ name: s1.appName }));

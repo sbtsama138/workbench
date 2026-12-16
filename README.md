@@ -1,16 +1,15 @@
-# 中文个人工作台 v0.0.7
+# 中文个人工作台 v0.0.8
 
 Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需命令行。
 
 ## 功能
 
-- **首页 · 项目阶段甘特图**（替代原工作流画布）：横向可滚动的月份 + 日期刻度时间轴（今天蓝色竖线贯穿全图）；左侧固定列放阶段条带与交付物行，右侧按日期定位
-  - 阶段条带：名称 + 起止日期（`YYYY-MM-DD`，含端点、`end >= start`）；默认 6 个阶段 `M0 → M1EM → M1 → M2EM → M2 → Freeze` 各 14 天从项目创建当天起顺排；点阶段可改名 / 改起止日期 / 删除（至少保留 1 个，并清理该阶段的要求与进度键）/ 新增（默认从最后阶段结束次日开始 14 天）
-  - 当前阶段按今天自动判定（落在区间内取最近开始者；空档取最近已开始阶段；早于全部取第一个，晚于全部取最后一个），当前阶段条带高亮，顶栏汇总本阶段必须项已交付数
-  - 阶段条带可按住拖动重排：保留各阶段原时长，从最早开始日按新顺序依次顺延（拖放后抑制误点击）
-  - 交付物行按类别分组、按日期分段：必须（实心圆/实心条）/ 可选（浅色描边）/ 不需要（留空），点击分段循环三态；必须 / 可选项带进度点（未开始 / 进行中 / 已交付），可逐阶段补录，当前阶段高亮
-  - 完整管理：类别折叠、增删改；交付物增删改（名称 / 描述 / 所属类别）；项目下拉切换
-  - 首页是当前项目的生命周期视图；首次打开旧项目会自动补齐默认 16949 检查表内容与阶段日期
+- **首页 · 项目阶段甘特图**（替代原工作流画布）：横向可滚动的时间轴（今天蓝色竖线贯穿全图）；左侧固定列只放交付物类别与条目（名称 + 起止日期范围），右侧按日期定位；时间轴表头从上到下是「阶段色块 + 月份 + 日期刻度」，长跨度自动加宽日宽/刻度步长避免 DOM 爆炸
+  - 阶段色块：位于月份/日期刻度上方，按各阶段 `start/end` 在时间轴上定位（left=起始日偏移、width=时长），按时间自然排序；默认 6 个阶段 `M0 → M1EM → M1 → M2EM → M2 → Freeze` 各 14 天从项目创建当天起顺排，配色默认按阶段顺序取色板（红 / 蓝 / 黄 / 绿 / 深色 + 备用色），阶段 `color` 支持自定义 `#rrggbb`；当前阶段按今天自动判定并高亮描边（顶栏显示当前阶段、阶段 x/N、今天）
+  - 阶段交互：点击色块（非拖动）打开编辑弹窗（名称 / 起止日期 / 颜色 / 删除，至少保留 1 个）；拖色块中段整体平移（保留时长）、拖左右边缘改 start/end，按天吸附、最短 1 天、1970–2100、单阶段跨度 ≤3660 天；拖动中只预览，松手才落盘且抑制误点击；新增阶段默认从最后阶段结束次日开始 14 天、颜色取色板下一色
+  - 交付物单条：每条交付物在右侧只渲染一条连续圆角横条（按独立 `start/end` 定位），整体进度 `status` 三态可辨（todo 虚线浅底 / doing 琥珀 / done 绿色），条上状态点点击循环 `todo → doing → done → todo`；拖条左端改 start、右端改 end、中段整体平移（按天吸附、最短 1 天、跨度 ≤3660 天）；交付物起止日期独立于阶段，阶段改期不再联动条目
+  - 完整管理：类别折叠、增删改；交付物增删改（名称 / 所属类别 / 起止日期 / 描述，含独立校验文案）；图例（整体进度三态 + 当前阶段 + 今天）；项目下拉切换
+  - 首页是当前项目的生命周期视图；首次打开旧项目会自动补齐默认 16949 检查表内容、阶段日期与颜色，并把旧条目的按阶段要求/进度迁移为独立起止日期与整体状态
 - **项目管理**（第 2 个模块，左侧栏切换；与本页共用同一份项目列表，切换项目两边同步）：
   - 顶部固定项目标签，点击下拉切换项目或「＋ 新建项目…」；新建时选父目录，按设置页「标准目录树」当前生效树的目录建标准资料树（默认 `Default` 树来自 `assets/project-template.json`：`1_INCOMING_DATA` / `2_WIP` 七个分类 / `3_DELIVERY` / `4_DOCS` 33 个编号目录 / `5_MISCELLANEOUS`）
   - 新建项目默认 **0 版块**（未配置「新建项目预设」时不创建版块、不写项目索引）；在项目里可新增自定义版块、改名、移除（允许删到 0 个）；版块顺序与显隐按项目各自独立；每个版块下建「标签」＝名称 + 索引名 + 目标目录，建标签时同步生成同名 `.md` 索引
@@ -41,11 +40,13 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 - `src/core/storage.js`：渲染进程唯一数据写入口
 - `src/core/overlay.js`：弹窗与下拉菜单（`openDialog` / `dropdown` / `closeTransient` / `pressClick`）
 - `src/modules/manifest.js`：模块与模块内部脚本清单
-- `src/modules/home/`：首页模块（阶段甘特图 + 交付物泳道）
-  - `lifecycle-model.js`：生命周期纯逻辑（默认 16949 检查表 / 旧键迁移 / 日期工具 / 自动当前阶段 / 阶段重排 / 三态循环 / 汇总，Node 可 require，`lib/store.js` 迁移共用）
-  - `lifecycle-ui.js`：首页渲染（顶栏、时间轴表头、阶段条带、交付物分段与进度点、图例、空态）
-  - `lifecycle-dialogs.js`：交付物 / 类别 / 阶段（名称与起止日期）编辑弹窗
-  - `module.js`：模块入口、事件委托、阶段拖拽重排与点击抑制、storage 写入与项目切换
+- `src/modules/home/`：首页模块（阶段甘特图 + 交付物单条进度条）
+  - `lifecycle-dates.js`：纯日期帮助（`dateParts / formatDate / todayStr / addDays / daysBetween` 等，UMD，Node 可 require；`manifest.js` 登记在 `lifecycle-model.js` 之前）
+  - `lifecycle-model.js`：生命周期纯逻辑（默认 16949 检查表 / 旧键迁移 / 阶段颜色与自然排序 / 缺日期补齐 / 自动当前阶段 / 旧 `req/progress` → 条目 `start/end/status` 迁移 / 拖期纯计算 `dragRange` / 汇总，Node 可 require，`lib/store.js` 迁移共用）
+  - `lifecycle-ui.js`：首页渲染（顶栏、表头上方阶段色块与自适应月/日刻度、交付物单条连续条与状态点、图例、空态）
+  - `lifecycle-dialogs.js`：交付物（含起止日期）/ 类别 / 阶段（名称、起止日期与颜色）编辑弹窗
+  - `lifecycle-drag.js`：阶段色块与交付物条的 pointer 拖拽预览（按天吸附、最短 1 天、越界收敛；松手回调一次落盘，不读写 storage）
+  - `module.js`：模块入口、事件委托、拖后点击抑制、storage 写入与项目切换
   - `src/lifecycle.css`：首页甘特图样式（含共享 `lc-form` 表单类，16949 弹窗复用）
 - `src/modules/project/`：项目管理模块
   - `module.js`：骨架、项目切换、标签增删改、设置与清理入口（拖放已拆到 `drop.js`）
@@ -70,7 +71,7 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 - `assets/project-template.json`：默认目录树 `Default` 的种子目录清单（随产物发布，恢复默认时由主进程读取）
 - `assets/icons/*.png`：11 个统一线性图标（512×512 透明底、描边约 38px、界面统一按 20px 显示；与本地图标库 `workbench-icons-linear` 同步的随包副本）：`chevron-down / dashboard / folder / minus / plus / settings`（本次统一重做）+ `check / edit / file / trash / upload`（本次新增）
 - `docs/dev-guide.md`：开发细则（目录职责、模块机制、数据层细节、测试隔离、打包、规范、技术债）；`docs/` 不进产物
-- `scripts/lifecycle-model-check.js`：生命周期纯逻辑与 16949 旧键迁移用例（旧的 `deliverableTemplate → template16949` 迁移 / 默认阶段日期 / 自动当前阶段 / 阶段增删与拖拽重排顺延 / store.migrate 集成与幂等，67 项）
+- `scripts/lifecycle-model-check.js`：生命周期纯逻辑与 16949 旧键迁移用例（旧的 `deliverableTemplate → template16949` 迁移与剥离 req / 默认阶段日期与色板颜色 / 旧 `req/progress` → 条目 `start/end/status` 迁移与回退 / 自动当前阶段与自然排序 / 阶段与交付物起止校验与独立文案 / `dragRange` 吸附与边界 / store.migrate 集成与幂等，120 项）
 - `scripts/selfcheck.js`：数据迁移 v4 与纯逻辑自检
 - `scripts/project-fs-check.js`：文件层建树 / 移动 / 回收站 / 路径判定检查
 - `scripts/standard-tree-check.js`：目录树 pure 逻辑 + 渲染层 tree-model 与主进程口径一致性检查（116 项）
@@ -78,7 +79,7 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 - `scripts/settings-io-check.js`：设置文件导出/导入与合并纯逻辑检查（128 项；注入 fs/dialog）
 - `scripts/size-check.js`：文件行数棘轮（配置 `scripts/size-baseline.json`；历史基线按 ref 回退链取，防止提交后抬高基线绕过）
 - `scripts/size-check-cases.js`：棘轮判定用例（10 项，纯函数，不碰磁盘与 git）
-- `scripts/lifecycle-smoke.js`：真实 Electron 首页阶段甘特图冒烟（旧项目迁移补齐 16949 检查表与 6 阶段 × 14 天日期 / 时间轴与今天线 / 阶段条带与交付物分段及进度点 / 三态与进度 / 折叠类别 / 编辑阶段起止日期与校验 / 添加阶段 / 拖拽重排顺延与点击抑制 / 删除阶段，36 项）
+- `scripts/lifecycle-smoke.js`：真实 Electron 首页阶段甘特图冒烟（旧项目迁移补齐 16949 检查表与 6 阶段 × 14 天日期/颜色及条目新结构 / 表头上方阶段色块定位与自适应时间轴 / 今天线与当前阶段高亮 / 交付物单条与状态点循环 / 阶段弹窗颜色自定义与日期校验 / 添加阶段 / 阶段色块拖动改期、取消还原与点击抑制 / 交付物条中段与端点拖动、按天吸附、预览不落盘与点击抑制 / 交付物弹窗校验、添加删除 / 折叠类别 / 添加删除类别 / 删除阶段至少保留 1 个且不联动条目 / 空态，52 项）
 - `scripts/new-project-preset-smoke.js`：新建项目预设冒烟（预设配置/应用/已有索引优先/0 版块/卸载，37 项）
 - `scripts/standard-tree-smoke.js`：标准目录树资源管理器与设置文件冒烟（左树右详情选择与编辑/上传/3 棵上限/切树缺路径阻止保存/导入改名前增、3 选、导出、恢复默认/保留非设置数据，74 项；全 IPC 桩不弹原生框）
 - `scripts/template16949-smoke.js`：设置页 16949 检查表资源管理器与旧键迁移冒烟（旧键迁移删旧键 / 左树右详情 / 顶部 4 个纯图标按钮 / 类别与检查项增删改及弹窗校验 / 保存一次写 5 键 / 导出不含 16949 且导入保留 / 合法空检查表原样保存，27 项）
@@ -151,8 +152,11 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm run pack
 旧数据启动时自动迁移，结果立即落盘，原文件先备份为 `.bak`：
 
 - **v1/v2/v3 → v4**：旧版内置三版块与旧项目结构整体退场。只保留用户设置（`appName / appearance / newProjectPreset / mindmap / settings.project.dockOrder / layout` 等）并补 v4 默认值（空预设、`standardTrees` 默认种子），`projects` 清空为 `[]`、`activeProjectId` 置 `''`；旧全局版块排序/显隐字段清除
-- **v4 数据**：只做防御性清洗（设置默认值、画布坐标/尺寸/连线静默修正、`settings.template16949` 旧键迁移与补齐、每个项目的 `lifecycle` 阶段日期与结构补齐），不丢项目；`standardTrees` / 预设结构损坏时由 `migrate` 兜底补齐
-- **项目 `lifecycle`**：`{ stages:[{ id, name, start, end }], groups:[{id,code,name}], items:[{ id, groupId, name, desc, req:{stageId: must|optional|none}, progress:{stageId: todo|doing|done} }] }`；`start/end` 为 `YYYY-MM-DD` 本地日期（含端点、`end >= start`），旧项目缺日期时按今天为锚补齐默认 6 段 × 14 天并落盘（幂等）；当前阶段不持久化，由今天自动判定；新项目由 `project/create-flow.js` 从 `settings.template16949` 复制；`validateShape` 不校验该结构（缺失/坏结构由 migrate 与首页规范化兜底）
+- **v4 数据**：只做防御性清洗（设置默认值、画布坐标/尺寸/连线静默修正、`settings.template16949` 旧键迁移与补齐并剥离 `req`、每个项目的 `lifecycle` 阶段日期/颜色与条目 `start/end/status` 迁移补齐），不丢项目；`standardTrees` / 预设结构损坏时由 `migrate` 兜底补齐
+- **项目 `lifecycle`**：`{ stages:[{ id, name, start, end, color }], groups:[{id,code,name}], items:[{ id, groupId, name, desc, start, end, status }] }`
+  - `stages[].start/end` 为 `YYYY-MM-DD` 本地日期（含端点、`end >= start`、跨度 ≤3660 天），`color` 为 `#rrggbb`（缺失/非法按阶段自然顺序补色板默认色）；阶段按起止日期自然排序，旧项目缺日期时按今天为锚补齐默认 6 段 × 14 天并落盘（幂等）；当前阶段不持久化，由今天自动判定
+  - `items[].start/end` 为独立于阶段的起止日期（1970–2100、`end >= start`、跨度 ≤3660 天），`status` ∈ `todo|doing|done` 为整体进度；旧 `req` / `progress` 字段在迁移时剥离：缺 `start/end` 的旧条目按旧 `req` 非 none 阶段的最早 start / 最晚 end 推导（无 req / 全 none / 推导非法则回退首阶段区间），`status` 由旧 `progress` 推导（有 doing→doing；所有所要求阶段 done 且至少一个 required→done；否则 todo；无旧 progress→todo），已有合法新字段原样保留；之后阶段改期不再联动条目
+  - 设置 `settings.template16949.items` 为 `{ id, groupId, name, desc }`（旧模板项 `req` 数组规范化时剥离）；新项目由 `project/create-flow.js` 从 `settings.template16949` 复制，条目默认首阶段区间、`status=todo`；`validateShape` 不校验该结构（缺失/坏结构由 migrate 与首页规范化兜底）
 
 ### 项目索引（`.work/项目索引.md`）
 
@@ -178,11 +182,11 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm run pack
 
 ## 扩展首页
 
-- 数据与规则：`src/modules/home/lifecycle-model.js`（默认 16949 检查表 / 旧键迁移 / 日期工具 / 默认阶段与顺排 / 规范化 / 自动当前阶段 / 阶段拖拽重排顺延 / 三态循环 / 汇总，Node 可直接 require）
-- 渲染：`src/modules/home/lifecycle-ui.js`（顶栏、时间轴表头与今天线、阶段条带、交付物泳道分段与进度点、图例、空态）
-- 交互与落盘：`src/modules/home/module.js`（事件委托、阶段拖拽重排与 `suppressNextClick` 点击抑制、storage 更新、项目切换）
-- 弹窗：`src/modules/home/lifecycle-dialogs.js`；样式：`src/lifecycle.css`（含共享 `lc-form` 表单类，16949 弹窗复用）
-- 新增阶段字段 / 状态时同步改渲染、模型、`scripts/lifecycle-smoke.js` 与 `scripts/lifecycle-model-check.js`
+- 数据与规则：`src/modules/home/lifecycle-dates.js` + `src/modules/home/lifecycle-model.js`（默认 16949 检查表 / 旧键迁移 / 日期工具 / 默认阶段与色板颜色 / 规范化与条目迁移 / 自动当前阶段 / 拖期计算 / 状态循环 / 汇总，Node 可直接 require）
+- 渲染：`src/modules/home/lifecycle-ui.js`（顶栏、表头上方阶段色块与自适应时间轴、今天线、交付物单条与状态点、图例、空态）
+- 交互与落盘：`src/modules/home/lifecycle-drag.js`（阶段色块与交付物条 pointer 拖动预览）+ `src/modules/home/module.js`（事件委托、松手落盘、`suppressNextClick` 点击抑制、storage 更新、项目切换）
+- 弹窗：`src/modules/home/lifecycle-dialogs.js`；样式：`src/lifecycle.css`（含共享 `lc-form` 表单类与 `lc-color-*` 颜色控件，16949 弹窗复用 `lc-form` 等共享类）
+- 新增阶段字段 / 条目状态时同步改渲染、模型、`scripts/lifecycle-smoke.js` 与 `scripts/lifecycle-model-check.js`
 
 ## 数据容错约定
 

@@ -1,29 +1,34 @@
 /**
  * 首页 · 项目生命线纯逻辑（Node 可 require，渲染层挂 window.WBLifecycleModel）
  * ---------------------------------------------------------------
- * settings.template16949 = { groups[], items[{ id, groupId, name, desc, req[6] }] }（全局 16949 检查表）
- * project.lifecycle = { stages[{id,name,start,end}], groups[], items[] }
- *   start/end 本地日期 YYYY-MM-DD 含端点（end >= start）；当前阶段不持久化，由今天自动判定。
- *   item.req[stageId] = must|optional|none；item.progress[stageId] = todo|doing|done。
+ * 日期工具在 lifecycle-dates.js（window.WBLifecycleDates / require('./lifecycle-dates.js')）。
+ * settings.template16949 = { groups[], items[{ id, groupId, name, desc }] }（全局 16949 检查表，不含阶段要求）
+ * project.lifecycle = { stages[{id,name,start,end,color}], groups[], items[] }
+ *   start/end 本地日期 YYYY-MM-DD 含端点（end >= start、跨度 ≤3660 天）；当前阶段不持久化，由今天自动判定。
+ *   stage.color 为 #rrggbb，缺失/非法按阶段自然顺序补色板默认色。
+ *   item = { id, groupId, name, desc, start, end, status }；status ∈ todo|doing|done（整体进度）。
  * 旧兼容：settings.deliverableTemplate 一次性迁到 template16949 并删旧键；
- *   lifecycle.currentStageId 规范化时清理；旧项目阶段缺日期按今天锚点顺序补齐。
+ *   lifecycle.currentStageId 规范化时清理；旧项目阶段缺日期按今天锚点顺序补齐；
+ *   旧 item 的 req/progress 迁移为独立 start/end/status 后剥离，之后阶段改期不再联动条目。
  */
 (function (root, factory) {
   'use strict';
-  var api = factory();
+  var dates = root && root.WBLifecycleDates ? root.WBLifecycleDates : null;
+  if (!dates && typeof module !== 'undefined' && module.exports) dates = require('./lifecycle-dates.js');
+  var api = factory(dates);
   if (root) root.WBLifecycleModel = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-})(typeof window !== 'undefined' ? window : null, function () {
+})(typeof window !== 'undefined' ? window : null, function (D) {
   'use strict';
-  var REQS = ['must', 'optional', 'none'];
   var PROGS = ['todo', 'doing', 'done'];
   var MAX_NAME = 40;
   var MAX_DESC = 400;
   var STAGE_DAYS = 14;
-  var DAY_MS = 86400000;
-  var MIN_YEAR = 1970;
-  var MAX_YEAR = 2100;
-  var MAX_SPAN_DAYS = 3660; // 单阶段跨度上限（约 10 年），防止按天展开时节点爆炸
+  var MAX_SPAN_DAYS = D.MAX_SPAN_DAYS;
+  var MIN_DATE = '1970-01-01';
+  var MAX_DATE = '2100-12-31';
+  // 阶段色板：红 / 蓝 / 黄 / 绿 / 深色 + 备用色；按阶段自然顺序分配默认色
+  var STAGE_PALETTE = ['#e5484d', '#3b82f6', '#eab308', '#1f9d63', '#334155', '#7c3aed', '#db2777', '#0d9488', '#ea580c', '#64748b'];
   var DEFAULT_STAGES = [
     { id: 'st0', name: 'M0' },
     { id: 'st1', name: 'M1EM' },
@@ -39,40 +44,46 @@
     { id: 'tg_d', code: 'D', name: '设计制造可行性' },
     { id: 'tg_e', code: 'E', name: '其他' },
   ];
-  // [组, 名称, 描述, 六阶段默认要求（M/O/- 对应 must/optional/none）]
+  // [组, 名称, 描述]
   var ITEM_SPECS = [
-    ['A', '人机', '设计阶段反馈人机相关建议，主要以客户提需求为主', 'OOOMM-'],
-    ['A', '法规', '设计满足法规要求，输出法规校核清单，最终判定由客户确认', '-OOMM-'],
-    ['A', '造型', '输出A面符合性检查，包括圆角、皮纹角度要求、分型线外漏、老鼠洞等', 'OMMMM-'],
-    ['A', 'DTS', '数据满足DTS要求，与制造评审并输出DTS校核反馈', '-OOMM-'],
-    ['A', '重量', '满足客户零部件重量要求', '--OOM-'],
-    ['A', '储物', '满足客户储物空间要求', '--OOM-'],
-    ['A', '维修', '满足客户售后维修要求，拆卸维修次数及便利性等', '--OOM-'],
-    ['A', '通用', '满足客户的平台化或通用化要求，满足制造工厂的通用化或沿用件要求', '-OOOM-'],
-    ['A', '专利排查', '根据客户要求，针对所有供货级产品进行专利排查', '-O-OO-'],
-    ['B', 'DFMEA', '输出DFMEA报告', '--OMMO'],
-    ['B', 'KPC', '输出特殊特性及关键特性表，需要工程对接并共同完成', '--OMM-'],
-    ['B', 'CAE', '满足客户的仿真要求，输出合格的仿真分析报告', '-OOMMO'],
-    ['B', '历史问题', '结合客户、工程提供的历史问题，校核是否已全部规避，并提供相关输出物', '--OMM-'],
-    ['B', '异响', '校核产品异响风险区域，并输出优化结果', '--OMM-'],
-    ['C', '安装流程', '输出总成、分总成的装配顺序及安装方式', 'OMMMM-'],
-    ['C', '定位策略', '输出总成、分总成及单件的定位策略', 'OMMMM-'],
-    ['C', '动态DMU', '校核产品在装配过程是否存在干涉或安全间隙不足并输出校核报告，包括功能件的运动过程', 'OMMMM-'],
-    ['C', '静态DMU', '校核所有单件之间的静态间隙是否满足安全间隙并输出校核报告', '-MMMM-'],
-    ['C', 'ICD', '校核与周边环境件包括匹配点、紧固要求、装配空间等并输出报告', '--OMM-'],
-    ['C', '工具空间', '校核装配过程的所有工具及设备空间，输出报告', '--OMM-'],
-    ['C', '防错', '装配防错，左右舵防错，设备防错', '--OMM-'],
-    ['C', 'CNC', '软硬件问题清单及优化跟踪并输出记录', '--OMM-'],
-    ['C', '尺寸链', '尺寸链计算', '--OMMO'],
-    ['D', 'DFM', '模具厂提供DFM报告，数据按要求反馈调整进度及结论', '--OMMO'],
-    ['D', '模流', '模具厂提供', '--OMMO'],
-    ['D', '工艺', '供应商提供工艺可行性报告，数据按要求反馈调整进度及结论', '-OOMMO'],
-    ['D', '紧固件', '按设计要求，结合工厂需求，输出紧固件清单', '--OMM-'],
-    ['D', '设备', '工厂提供数据是否满足设备要求，包括其工艺产能、工序、胎膜尺寸影响等', '--OOM-'],
-    ['E', '数据规范', '按客户输入的数据目录树格式、数据文件格式输出3D、2D数据', '-OOMMM'],
-    ['E', '供应商责任件', '供应商输入分析报告', '--OMM-'],
-    ['E', '内/外部评审', '汇总内/外部问题报告及优化结果', '-OOMMO'],
+    ['A', '人机', '设计阶段反馈人机相关建议，主要以客户提需求为主'],
+    ['A', '法规', '设计满足法规要求，输出法规校核清单，最终判定由客户确认'],
+    ['A', '造型', '输出A面符合性检查，包括圆角、皮纹角度要求、分型线外漏、老鼠洞等'],
+    ['A', 'DTS', '数据满足DTS要求，与制造评审并输出DTS校核反馈'],
+    ['A', '重量', '满足客户零部件重量要求'],
+    ['A', '储物', '满足客户储物空间要求'],
+    ['A', '维修', '满足客户售后维修要求，拆卸维修次数及便利性等'],
+    ['A', '通用', '满足客户的平台化或通用化要求，满足制造工厂的通用化或沿用件要求'],
+    ['A', '专利排查', '根据客户要求，针对所有供货级产品进行专利排查'],
+    ['B', 'DFMEA', '输出DFMEA报告'],
+    ['B', 'KPC', '输出特殊特性及关键特性表，需要工程对接并共同完成'],
+    ['B', 'CAE', '满足客户的仿真要求，输出合格的仿真分析报告'],
+    ['B', '历史问题', '结合客户、工程提供的历史问题，校核是否已全部规避，并提供相关输出物'],
+    ['B', '异响', '校核产品异响风险区域，并输出优化结果'],
+    ['C', '安装流程', '输出总成、分总成的装配顺序及安装方式'],
+    ['C', '定位策略', '输出总成、分总成及单件的定位策略'],
+    ['C', '动态DMU', '校核产品在装配过程是否存在干涉或安全间隙不足并输出校核报告，包括功能件的运动过程'],
+    ['C', '静态DMU', '校核所有单件之间的静态间隙是否满足安全间隙并输出校核报告'],
+    ['C', 'ICD', '校核与周边环境件包括匹配点、紧固要求、装配空间等并输出报告'],
+    ['C', '工具空间', '校核装配过程的所有工具及设备空间，输出报告'],
+    ['C', '防错', '装配防错，左右舵防错，设备防错'],
+    ['C', 'CNC', '软硬件问题清单及优化跟踪并输出记录'],
+    ['C', '尺寸链', '尺寸链计算'],
+    ['D', 'DFM', '模具厂提供DFM报告，数据按要求反馈调整进度及结论'],
+    ['D', '模流', '模具厂提供'],
+    ['D', '工艺', '供应商提供工艺可行性报告，数据按要求反馈调整进度及结论'],
+    ['D', '紧固件', '按设计要求，结合工厂需求，输出紧固件清单'],
+    ['D', '设备', '工厂提供数据是否满足设备要求，包括其工艺产能、工序、胎膜尺寸影响等'],
+    ['E', '数据规范', '按客户输入的数据目录树格式、数据文件格式输出3D、2D数据'],
+    ['E', '供应商责任件', '供应商输入分析报告'],
+    ['E', '内/外部评审', '汇总内/外部问题报告及优化结果'],
   ];
+
+  var isValidDate = D.isValidDate;
+  var todayStr = D.todayStr;
+  var anchorDate = D.anchorDate;
+  var addDays = D.addDays;
+  var daysBetween = D.daysBetween;
 
   function str(v, max) {
     var s = v === undefined || v === null ? '' : String(v).trim();
@@ -93,58 +104,33 @@
     }).join(',') + '}';
   }
 
-  // ---------------- 日期工具（纯本地日期字符串，不做 UTC 解析） ----------------
-  function pad2(n) {
-    return (n < 10 ? '0' : '') + n;
+  // ---------------- 颜色与范围校验 ----------------
+  function isHexColor(v) {
+    return typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v);
   }
-  /** 年份始终补足 4 位，避免小年份产出 '100-01-01' 这类坏字符串 */
-  function pad4(n) {
-    return ('000' + n).slice(-4);
+  function normalizeColor(v, fallback) {
+    if (isHexColor(v)) return v.toLowerCase();
+    return isHexColor(fallback) ? fallback.toLowerCase() : STAGE_PALETTE[0];
   }
-  /** 严格解析 YYYY-MM-DD；年份限 1970–2100，非法日历日期（如 2026-02-30）返回 null */
-  function dateParts(s) {
-    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof s === 'string' ? s : '');
-    if (!m) return null;
-    var y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
-    if (y < MIN_YEAR || y > MAX_YEAR || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
-    var dt = new Date(y, mo - 1, d);
-    if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
-    return { y: y, m: mo, d: d };
+  function defaultStageColor(index) {
+    var n = Number(index) || 0;
+    return STAGE_PALETTE[((n % STAGE_PALETTE.length) + STAGE_PALETTE.length) % STAGE_PALETTE.length];
   }
-  function isValidDate(s) {
-    return !!dateParts(s);
+  function stageColor(stage, index) {
+    return normalizeColor(stage && stage.color, defaultStageColor(index));
   }
-  function formatDate(dt) {
-    return pad4(dt.getFullYear()) + '-' + pad2(dt.getMonth() + 1) + '-' + pad2(dt.getDate());
+  /** 新阶段默认色：按当前阶段数取色板下一色 */
+  function nextStageColor(lifecycle) {
+    var stages = lifecycle && Array.isArray(lifecycle.stages) ? lifecycle.stages : [];
+    return defaultStageColor(stages.length);
   }
-  /** 本地今天（或传入 Date）的 YYYY-MM-DD */
-  function todayStr(now) {
-    var d = now instanceof Date ? now : now !== undefined ? new Date(now) : new Date();
-    if (isNaN(d.getTime())) d = new Date();
-    return formatDate(d);
+  /** 阶段色块上的文字颜色：浅色（黄等）用深字，其余用白字 */
+  function stageInk(color) {
+    var c = normalizeColor(color, STAGE_PALETTE[0]);
+    var r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
+    var lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    return lum > 0.6 ? '#1f2937' : '#ffffff';
   }
-  /** 把 YYYY-MM-DD 或 Date 规整成合法日期字符串，无效回落本地今天 */
-  function anchorDate(today) {
-    if (typeof today === 'string' && isValidDate(today)) return today;
-    if (today instanceof Date && !isNaN(today.getTime())) return formatDate(today);
-    return todayStr();
-  }
-  function addDays(ymd, n) {
-    var p = dateParts(ymd);
-    if (!p) return '';
-    var dt = new Date(p.y, p.m - 1, p.d);
-    dt.setDate(dt.getDate() + (Number(n) || 0));
-    if (dt.getFullYear() < MIN_YEAR) return MIN_YEAR + '-01-01';
-    if (dt.getFullYear() > MAX_YEAR) return MAX_YEAR + '-12-31';
-    return formatDate(dt);
-  }
-  /** 相差天数（b - a），按日历日算，不受时区/夏令时影响 */
-  function daysBetween(a, b) {
-    var pa = dateParts(a), pb = dateParts(b);
-    if (!pa || !pb) return NaN;
-    return Math.round((Date.UTC(pb.y, pb.m - 1, pb.d) - Date.UTC(pa.y, pa.m - 1, pa.d)) / DAY_MS);
-  }
-  /** 阶段时长（含起止端点），缺日期/非法回落 14 天 */
   function durationDays(stage) {
     if (!stage || !isValidDate(stage.start) || !isValidDate(stage.end)) return STAGE_DAYS;
     var d = daysBetween(stage.start, stage.end) + 1;
@@ -157,26 +143,42 @@
     if (daysBetween(start, end) + 1 > MAX_SPAN_DAYS) return '阶段跨度不能超过 3660 天（约 10 年）';
     return '';
   }
+  /** 交付物起止校验：独立错误文案 */
+  function itemRangeError(start, end) {
+    if (!isValidDate(start) || !isValidDate(end)) return '交付物起止日期须为 1970–2100 年间的 YYYY-MM-DD';
+    if (end < start) return '交付物结束日期不能早于开始日期';
+    if (daysBetween(start, end) + 1 > MAX_SPAN_DAYS) return '交付物跨度不能超过 3660 天';
+    return '';
+  }
+  /** 按起止日期自然排序（start 升序 → end 升序 → 原顺序稳定）；不改传入数组 */
+  function sortStages(list) {
+    var arr = Array.isArray(list) ? list : [];
+    return arr
+      .map(function (s, i) {
+        return { s: s, i: i };
+      })
+      .sort(function (a, b) {
+        var sa = a.s && isValidDate(a.s.start) ? a.s.start : '9999';
+        var sb = b.s && isValidDate(b.s.start) ? b.s.start : '9999';
+        if (sa !== sb) return sa < sb ? -1 : 1;
+        var ea = a.s && isValidDate(a.s.end) ? a.s.end : '9999';
+        var eb = b.s && isValidDate(b.s.end) ? b.s.end : '9999';
+        if (ea !== eb) return ea < eb ? -1 : 1;
+        return a.i - b.i;
+      })
+      .map(function (x) { return x.s; });
+  }
 
   // ---------------- 16949 检查表 ----------------
-  function reqArrayFromCode(code) {
-    return DEFAULT_STAGES.map(function (_, i) {
-      var c = String(code || '')[i];
-      return c === 'M' ? 'must' : c === 'O' ? 'optional' : 'none';
-    });
-  }
   function defaultTemplate16949() {
     var gid = {};
     GROUPS.forEach(function (g) { gid[g.code] = g.id; });
     return {
       groups: GROUPS.map(function (g) { return { id: g.id, code: g.code, name: g.name }; }),
       items: ITEM_SPECS.map(function (spec, i) {
-        return { id: 'ti_' + (i + 1), groupId: gid[spec[0]], name: spec[1], desc: spec[2], req: reqArrayFromCode(spec[3]) };
+        return { id: 'ti_' + (i + 1), groupId: gid[spec[0]], name: spec[1], desc: spec[2] };
       }),
     };
-  }
-  function defaultReqArray16949() {
-    return ['none', 'optional', 'must', 'optional', 'must', 'optional'];
   }
   /** 类别表规范化：检查表与项目副本共用同一套规则 */
   function normGroups(list) {
@@ -204,10 +206,8 @@
       var id = str(it.id) || 'ti_' + (i + 1);
       if (seenI[id]) id = id + '_' + (i + 1);
       seenI[id] = true;
-      var req = Array.isArray(it.req) && it.req.length === DEFAULT_STAGES.length
-        ? it.req.map(function (r) { return has(REQS, r) ? r : 'none'; })
-        : defaultReqArray16949();
-      items.push({ id: id, groupId: it.groupId, name: str(it.name, MAX_NAME) || '未命名检查项', desc: str(it.desc, MAX_DESC), req: req });
+      // 旧模板项的 req 数组直接剥离（不再按阶段设要求）
+      items.push({ id: id, groupId: it.groupId, name: str(it.name, MAX_NAME) || '未命名检查项', desc: str(it.desc, MAX_DESC) });
     });
     return { groups: groups, items: items };
   }
@@ -233,29 +233,22 @@
   }
 
   // ---------------- 项目生命周期 ----------------
-  /** 模板首次展开到项目：阶段默认 6 个各 14 天从 today 起顺排；req 转按阶段 id 映射，progress 全 todo */
   function buildLifecycle(template, today) {
     var tpl = normalizeTemplate16949(template);
     var anchor = anchorDate(today);
     var stages = DEFAULT_STAGES.map(function (s, i) {
       var start = addDays(anchor, i * STAGE_DAYS);
-      return { id: s.id, name: s.name, start: start, end: addDays(start, STAGE_DAYS - 1) };
+      return { id: s.id, name: s.name, start: start, end: addDays(start, STAGE_DAYS - 1), color: defaultStageColor(i) };
     });
     var groups = tpl.groups.map(function (g) { return { id: g.id, code: g.code, name: g.name }; });
     var groupIds = {};
     groups.forEach(function (g) { groupIds[g.id] = g.id; });
     var items = tpl.items.filter(function (it) { return groupIds[it.groupId]; }).map(function (it) {
-      var req = {};
-      var progress = {};
-      stages.forEach(function (s, i) {
-        req[s.id] = has(REQS, it.req[i]) ? it.req[i] : 'none';
-        progress[s.id] = 'todo';
-      });
-      return { id: it.id, groupId: it.groupId, name: it.name, desc: it.desc, req: req, progress: progress };
+      return { id: it.id, groupId: it.groupId, name: it.name, desc: it.desc, start: stages[0].start, end: stages[0].end, status: 'todo' };
     });
     return { stages: stages, groups: groups, items: items };
   }
-  /** 阶段日期补齐：缺/非法从今天锚点顺序每段 14 天；已有合法日期保留 */
+  /** 阶段日期补齐：缺/非法从今天锚点顺序每段 14 天；已有合法日期保留并收敛跨度；color 缺失/非法留空待排序后补默认色 */
   function normStages(list, today) {
     var cursor = anchorDate(today);
     var seen = {};
@@ -274,10 +267,40 @@
         start = cursor;
         end = addDays(start, STAGE_DAYS - 1);
       }
+      if (daysBetween(start, end) + 1 > MAX_SPAN_DAYS) end = addDays(start, MAX_SPAN_DAYS - 1);
       cursor = addDays(end, 1);
-      stages.push({ id: id, name: str(s.name, 16) || '阶段' + (i + 1), start: start, end: end });
+      stages.push({ id: id, name: str(s.name, 16) || '阶段' + (i + 1), start: start, end: end, color: isHexColor(s.color) ? s.color.toLowerCase() : '' });
     });
-    return stages;
+    return sortStages(stages).map(function (s, i) {
+      s.color = stageColor(s, i);
+      return { id: s.id, name: s.name, start: s.start, end: s.end, color: s.color };
+    });
+  }
+  /** 旧 item：合法 start/end 原样保留；否则按旧 req 非 none 阶段最早 start / 最晚 end 推导；无 req/全 none/非法回退首阶段区间 */
+  function itemDates(it, stages) {
+    if (isValidDate(it.start) && isValidDate(it.end) && !itemRangeError(it.start, it.end)) return { start: it.start, end: it.end };
+    var reqSrc = it.req && typeof it.req === 'object' ? it.req : {};
+    var start = '';
+    var end = '';
+    stages.forEach(function (s) {
+      var r = reqSrc[s.id];
+      if (r !== 'must' && r !== 'optional') return;
+      if (!start || s.start < start) start = s.start;
+      if (!end || s.end > end) end = s.end;
+    });
+    if (start && end && !itemRangeError(start, end)) return { start: start, end: end };
+    return { start: stages[0].start, end: stages[0].end };
+  }
+  /** 旧 item 状态：有 doing → doing；所有所需阶段 progress=done 且至少一个 required → done；否则 todo */
+  function itemStatus(it, stages) {
+    if (has(PROGS, it.status)) return it.status;
+    var progSrc = it.progress && typeof it.progress === 'object' ? it.progress : {};
+    var anyDoing = stages.some(function (s) { return progSrc[s.id] === 'doing'; });
+    if (anyDoing) return 'doing';
+    var reqSrc = it.req && typeof it.req === 'object' ? it.req : {};
+    var required = stages.filter(function (s) { return reqSrc[s.id] === 'must' || reqSrc[s.id] === 'optional'; });
+    if (required.length && required.every(function (s) { return progSrc[s.id] === 'done'; })) return 'done';
+    return 'todo';
   }
   function normalizeLifecycle(raw, template, today) {
     if (!raw || typeof raw !== 'object') return buildLifecycle(template, today);
@@ -295,17 +318,13 @@
       seenI[id] = true;
       var groupId = gset[it.groupId] ? it.groupId : groups.length ? groups[0].id : '';
       if (!groupId) return;
-      var reqSrc = it.req && typeof it.req === 'object' ? it.req : {};
-      var progSrc = it.progress && typeof it.progress === 'object' ? it.progress : {};
-      var req = {};
-      var progress = {};
-      stages.forEach(function (s) {
-        req[s.id] = has(REQS, reqSrc[s.id]) ? reqSrc[s.id] : 'none';
-        progress[s.id] = has(PROGS, progSrc[s.id]) ? progSrc[s.id] : 'todo';
+      var range = itemDates(it, stages);
+      items.push({
+        id: id, groupId: groupId, name: str(it.name, MAX_NAME) || '未命名交付物',
+        desc: str(it.desc, MAX_DESC), start: range.start, end: range.end, status: itemStatus(it, stages),
       });
-      items.push({ id: id, groupId: groupId, name: str(it.name, MAX_NAME) || '未命名交付物', desc: str(it.desc, MAX_DESC), req: req, progress: progress });
     });
-    // 不输出 currentStageId：旧字段清理后 stable 比较会置一次 changed，之后幂等
+    // 不输出 currentStageId / req / progress：旧字段清理后 stable 比较会置一次 changed，之后幂等
     return { stages: stages, groups: groups, items: items };
   }
   /** project.lifecycle 缺失/不合法时补齐（原地写回 project）；返回是否改动 */
@@ -318,11 +337,11 @@
   }
 
   /**
-   * 当前阶段自动判定（日期字符串比较）：
-   * 今天落在阶段区间内取最近开始者（同开始取靠后）；空档取最近已开始阶段；早于全部取最早开始者；晚于全部取最晚开始者。
+   * 当前阶段自动判定（按自然日期排序后比较）：
+   * 今天落在阶段区间内取最近开始者（同开始取靠后）；空档取最近已开始阶段；早于全部取最早开始者；晚于全部取最晚结束者。
    */
   function currentOf(lifecycle, today) {
-    var stages = lifecycle && Array.isArray(lifecycle.stages) ? lifecycle.stages : [];
+    var stages = sortStages(lifecycle && Array.isArray(lifecycle.stages) ? lifecycle.stages : []);
     if (!stages.length) return { stage: null, index: -1 };
     var d = anchorDate(today);
     var i, s;
@@ -373,38 +392,6 @@
   function currentStage(lifecycle, today) {
     return currentOf(lifecycle, today).stage;
   }
-  /**
-   * 阶段拖拽重排（纯函数）：按 orderedIds 新顺序保留各阶段原时长（end-start+1 天），
-   * 从所有阶段最早 start 起依次无间隙顺延；未知/重复 id 忽略，漏掉的阶段按原顺序补末尾。
-   */
-  function reorderStages(stages, orderedIds) {
-    var list = Array.isArray(stages) ? stages : [];
-    if (!list.length) return [];
-    var byId = {};
-    list.forEach(function (s) {
-      if (s && typeof s === 'object') byId[s.id] = s;
-    });
-    var ids = [];
-    (Array.isArray(orderedIds) ? orderedIds : []).forEach(function (id) {
-      if (own(byId, id) && ids.indexOf(id) === -1) ids.push(id);
-    });
-    list.forEach(function (s) {
-      if (s && typeof s === 'object' && ids.indexOf(s.id) === -1) ids.push(s.id);
-    });
-    var cursor = '';
-    list.forEach(function (s) {
-      if (!s || !isValidDate(s.start)) return;
-      if (!cursor || s.start < cursor) cursor = s.start;
-    });
-    if (!cursor) cursor = anchorDate();
-    return ids.map(function (id) {
-      var s = byId[id];
-      var start = cursor;
-      var end = addDays(start, durationDays(s) - 1);
-      cursor = addDays(end, 1);
-      return { id: s.id, name: s.name, start: start, end: end };
-    });
-  }
   /** 新增阶段默认区间：从现有最后一天 end+1 起 14 天（空阶段从今天起） */
   function nextStageRange(lifecycle, today) {
     var stages = lifecycle && Array.isArray(lifecycle.stages) ? lifecycle.stages : [];
@@ -415,52 +402,59 @@
     var start = maxEnd ? addDays(maxEnd, 1) : anchorDate(today);
     return { start: start, end: addDays(start, STAGE_DAYS - 1) };
   }
-  function nextReq(v) {
-    return REQS[(REQS.indexOf(v) + 1) % REQS.length];
-  }
   function nextProg(v) {
     return PROGS[(PROGS.indexOf(v) + 1) % PROGS.length];
   }
-  /** 顶栏汇总：按今天自动判定的当前阶段；统计该阶段必须项完成数与可选项总数 */
+  /** 顶栏汇总：按今天自动判定的当前阶段（阶段序号按自然日期排序） */
   function summary(lifecycle, today) {
     var cur = currentOf(lifecycle, today);
     var stages = lifecycle && Array.isArray(lifecycle.stages) ? lifecycle.stages : [];
     var stage = cur.stage;
-    var mustTotal = 0, mustDone = 0, optTotal = 0;
-    (lifecycle && Array.isArray(lifecycle.items) ? lifecycle.items : []).forEach(function (it) {
-      var r = stage ? it.req[stage.id] : 'none';
-      if (r === 'must') {
-        mustTotal++;
-        if (it.progress && it.progress[stage.id] === 'done') mustDone++;
-      } else if (r === 'optional') optTotal++;
-    });
     return {
-      currentIndex: cur.index < 0 ? 0 : cur.index,
-      stageCount: stages.length,
-      currentId: stage ? stage.id : '',
-      currentName: stage ? stage.name : '',
-      today: anchorDate(today),
-      mustTotal: mustTotal,
-      mustDone: mustDone,
-      optTotal: optTotal,
+      currentIndex: cur.index < 0 ? 0 : cur.index, stageCount: stages.length,
+      currentId: stage ? stage.id : '', currentName: stage ? stage.name : '', today: anchorDate(today),
     };
   }
-  /** 新增交付物的默认要求：默认全不需要，仅当前阶段设为必须 */
-  function blankReq(lifecycle, stageId) {
-    var req = {};
-    var stages = lifecycle && Array.isArray(lifecycle.stages) ? lifecycle.stages : [];
-    stages.forEach(function (s) {
-      req[s.id] = s.id === stageId ? 'must' : 'none';
-    });
-    return req;
+  /** 新增交付物默认区间：首个阶段（按自然日期排序）的 start..end，状态未开始 */
+  function itemDefaults(lifecycle, today) {
+    var stages = sortStages(lifecycle && Array.isArray(lifecycle.stages) ? lifecycle.stages : []);
+    var t = anchorDate(today);
+    if (stages.length && isValidDate(stages[0].start) && isValidDate(stages[0].end)) return { start: stages[0].start, end: stages[0].end, status: 'todo' };
+    return { start: t, end: addDays(t, STAGE_DAYS - 1), status: 'todo' };
   }
-  function blankProgress(lifecycle) {
-    var p = {};
-    var stages = lifecycle && Array.isArray(lifecycle.stages) ? lifecycle.stages : [];
-    stages.forEach(function (s) {
-      p[s.id] = 'todo';
-    });
-    return p;
+  /**
+   * 拖拽改期纯计算：mode = 'move' 整体平移（保留跨度）| 'start' 改开始 | 'end' 改结束；
+   * 按天吸附（deltaDays 取整）、最短 1 天、起止限 1970-01-01..2100-12-31、跨度 ≤3660 天；超界收敛到合法边界。
+   */
+  function dragRange(orig, mode, deltaDays) {
+    var start = orig && orig.start;
+    var end = orig && orig.end;
+    if (!isValidDate(start) || !isValidDate(end) || end < start) return { start: start, end: end, moved: false };
+    var d = Math.round(Number(deltaDays) || 0);
+    var ns = start;
+    var ne = end;
+    if (mode === 'move') {
+      var loMove = daysBetween(start, MIN_DATE); // 允许的最小位移（负数）
+      var hiMove = daysBetween(end, MAX_DATE);
+      d = Math.max(loMove, Math.min(hiMove, d));
+      ns = addDays(start, d);
+      ne = addDays(end, d);
+    } else if (mode === 'start') {
+      var loStart = Math.max(daysBetween(start, MIN_DATE), daysBetween(start, addDays(end, -(MAX_SPAN_DAYS - 1))));
+      var hiStart = daysBetween(start, end); // 最短 1 天：start 不能晚于 end
+      d = Math.max(loStart, Math.min(hiStart, d));
+      ns = addDays(start, d);
+      ne = end;
+    } else if (mode === 'end') {
+      var hiEnd = Math.min(daysBetween(end, MAX_DATE), daysBetween(end, addDays(start, MAX_SPAN_DAYS - 1)));
+      var loEnd = daysBetween(end, start); // 最短 1 天：end 不能早于 start
+      d = Math.max(loEnd, Math.min(hiEnd, d));
+      ns = start;
+      ne = addDays(end, d);
+    } else {
+      return { start: start, end: end, moved: false };
+    }
+    return { start: ns, end: ne, moved: d !== 0 };
   }
 
   return {
@@ -468,8 +462,11 @@
     MAX_DESC: MAX_DESC,
     STAGE_DAYS: STAGE_DAYS,
     MAX_SPAN_DAYS: MAX_SPAN_DAYS,
+    MIN_DATE: MIN_DATE,
+    MAX_DATE: MAX_DATE,
+    STAGE_PALETTE: STAGE_PALETTE,
+    PROGS: PROGS,
     defaultTemplate16949: defaultTemplate16949,
-    defaultReqArray16949: defaultReqArray16949,
     normalizeTemplate16949: normalizeTemplate16949,
     ensureTemplate16949: ensureTemplate16949,
     buildLifecycle: buildLifecycle,
@@ -481,13 +478,19 @@
     daysBetween: daysBetween,
     durationDays: durationDays,
     stageRangeError: stageRangeError,
-    reorderStages: reorderStages,
+    itemRangeError: itemRangeError,
+    isHexColor: isHexColor,
+    normalizeColor: normalizeColor,
+    defaultStageColor: defaultStageColor,
+    stageColor: stageColor,
+    nextStageColor: nextStageColor,
+    stageInk: stageInk,
+    sortStages: sortStages,
     nextStageRange: nextStageRange,
     currentStage: currentStage,
-    nextReq: nextReq,
     nextProg: nextProg,
     summary: summary,
-    blankReq: blankReq,
-    blankProgress: blankProgress,
+    itemDefaults: itemDefaults,
+    dragRange: dragRange,
   };
 });

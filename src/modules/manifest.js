@@ -12,9 +12,11 @@
  */
 window.WorkbenchManifest = {
   modules: [
+    'home/lifecycle-dates.js',
     'home/lifecycle-model.js',
     'home/lifecycle-ui.js',
     'home/lifecycle-dialogs.js',
+    'home/lifecycle-drag.js',
     'home/module.js',
     'project/model.js',
     'project/index-import.js',

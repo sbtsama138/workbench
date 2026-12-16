@@ -1,12 +1,14 @@
 /**
- * 首页模块：项目阶段甘特图（阶段条带 + 交付物行）
+ * 首页模块：项目阶段甘特图（时间轴表头阶段色块 + 交付物单条进度条）
  * ---------------------------------------------------------------
- * 顶栏：项目切换 / 当前阶段（今天自动判定）/ 阶段序号 / 本阶段必须项交付数 / 添加阶段。
- * 甘特卡片：月份 + 日期刻度横向滚动；左侧固定列放阶段条带与交付物行，右侧按日期定位。
- * 交互：点阶段条带编辑名称与起止日期；拖动阶段条带重排（保留时长从最早开始日顺延）；
- *   点交付物分段循环三态（必须/可选/不需要）；点分段进度点循环进度；类别折叠与增删改。
- * 拖拽重排：事件委托沿用 click；拖放后调 WBOverlay.suppressNextClick 并以时间戳忽略 450ms 内误点击。
- * 写盘只走 ctx.storage.update()；弹窗走 WBOverlay，卸载时 closeTransient 收口。
+ * 顶栏：项目切换 / 当前阶段（今天自动判定）/ 阶段 x/N / 今天 / 添加阶段。
+ * 甘特卡片：左侧固定列只放交付物类别与条目；右侧时间轴表头从上到下是阶段色块 + 月份 + 日期刻度，
+ *   阶段色块与交付物连续条按日期定位，今天竖线贯穿全图。
+ * 交互：点击阶段色块打开编辑弹窗（改名 / 起止日期 / 颜色 / 删除）；拖动色块平移或拖边缘改起止；
+ *   点击交付物状态点循环整体进度 todo→doing→done；拖交付物条两端改起止、中段平移；
+ *   类别折叠与增删改、交付物增删改；所有写盘只走 ctx.storage.update()。
+ * 拖拽改期的 pointer 事件与预览在 home/lifecycle-drag.js；拖完用时间戳 + suppressNextClick 抑制误点击。
+ * 弹窗走 WBOverlay，卸载时 closeTransient 收口。
  */
 (function () {
   'use strict';
@@ -20,9 +22,10 @@
   var ctx = null;
   var root = null;
   var handlers = null;
+  var dragCtl = null;
   var collapsed = {}; // projectId:groupId -> true（仅会话内记忆）
-  var dragStageId = '';
   var suppressClickUntil = 0;
+
   function activeProject() {
     return storage.activeProject();
   }
@@ -97,19 +100,12 @@
     });
     O.ui.dropdown(anchor, items);
   }
-  function cycleReq(itemId, stageId) {
+  function cycleStatus(itemId) {
     mutate(function (p) {
       var it = findDraftItem(p, itemId);
-      if (!it || !(stageId in it.req)) return;
-      it.req[stageId] = LM.nextReq(it.req[stageId]);
-    }, 'home:cell');
-  }
-  function cycleProg(itemId, stageId) {
-    mutate(function (p) {
-      var it = findDraftItem(p, itemId);
-      if (!it || !(stageId in it.req) || it.req[stageId] === 'none') return;
-      it.progress[stageId] = LM.nextProg(it.progress[stageId] || 'todo');
-    }, 'home:progress');
+      if (!it) return;
+      it.status = LM.nextProg(it.status || 'todo');
+    }, 'home:status');
   }
   function toggleGroup(groupId) {
     var p = activeProject();
@@ -118,7 +114,28 @@
     collapsed[key] = !collapsed[key];
     render();
   }
+  /** 清掉已删除类别 / 已删除项目的折叠状态残留键（仅会话内记忆） */
+  function pruneCollapsed(projectId, lc) {
+    var data = storage.get();
+    var projIds = {};
+    ((data && data.projects) || []).forEach(function (x) {
+      projIds[x.id] = true;
+    });
+    var keep = {};
+    lc.groups.forEach(function (g) {
+      keep[projectId + ':' + g.id] = true;
+    });
+    Object.keys(collapsed).forEach(function (k) {
+      var pid = k.slice(0, k.indexOf(':'));
+      if (pid === projectId) {
+        if (!keep[k]) delete collapsed[k];
+      } else if (!projIds[pid]) {
+        delete collapsed[k];
+      }
+    });
+  }
   function saveItem(itemId, data) {
+    if (LM.itemRangeError(data.start, data.end)) return;
     mutate(function (p) {
       var lc = p.lifecycle;
       if (itemId) {
@@ -127,21 +144,23 @@
         it.name = data.name;
         it.desc = data.desc;
         if (lc.groups.some(function (g) { return g.id === data.groupId; })) it.groupId = data.groupId;
+        it.start = data.start;
+        it.end = data.end;
         return;
       }
       var gid = lc.groups.some(function (g) { return g.id === data.groupId; })
         ? data.groupId
         : lc.groups[0] && lc.groups[0].id;
       if (!gid) return;
-      var curStage = LM.currentStage(lc, LM.todayStr());
-      var curId = (curStage && curStage.id) || (lc.stages[0] && lc.stages[0].id);
+      var def = LM.itemDefaults(lc);
       lc.items.push({
         id: storage.uid('li'),
         groupId: gid,
         name: data.name,
         desc: data.desc,
-        req: LM.blankReq(lc, curId),
-        progress: LM.blankProgress(lc),
+        start: data.start || def.start,
+        end: data.end || def.end,
+        status: 'todo',
       });
       collapsed[p.id + ':' + gid] = false;
     }, 'home:item-save');
@@ -177,6 +196,7 @@
     }, 'home:group-delete');
   }
   function saveStage(stageId, data) {
+    if (LM.stageRangeError(data.start, data.end)) return;
     mutate(function (p) {
       var lc = p.lifecycle;
       if (stageId) {
@@ -185,13 +205,15 @@
         s.name = data.name;
         s.start = data.start;
         s.end = data.end;
+        s.color = LM.normalizeColor(data.color, s.color);
         return;
       }
-      var id = storage.uid('ls');
-      lc.stages.push({ id: id, name: data.name, start: data.start, end: data.end });
-      lc.items.forEach(function (it) {
-        it.req[id] = 'none';
-        it.progress[id] = 'todo';
+      lc.stages.push({
+        id: storage.uid('ls'),
+        name: data.name,
+        start: data.start,
+        end: data.end,
+        color: LM.normalizeColor(data.color, LM.nextStageColor(lc)),
       });
     }, 'home:stage-save');
   }
@@ -199,49 +221,39 @@
     mutate(function (p) {
       var lc = p.lifecycle;
       if (lc.stages.length <= 1) return;
-      var idx = lc.stages.findIndex(function (s) { return s.id === stageId; });
-      if (idx < 0) return;
-      lc.stages.splice(idx, 1);
-      lc.items.forEach(function (it) {
-        delete it.req[stageId];
-        delete it.progress[stageId];
-      });
+      if (!lc.stages.some(function (s) { return s.id === stageId; })) return;
+      lc.stages = lc.stages.filter(function (s) { return s.id !== stageId; });
     }, 'home:stage-delete');
   }
-  /**
-   * 拖拽重排：把 dragId 移到 targetId 的位置（向下拖落在目标之后，向上拖落在目标之前），
-   * 再由 LM.reorderStages 保留各阶段原时长并从最早开始日依次顺延。
-   */
-  function moveStage(dragId, targetId) {
-    if (!dragId || !targetId || dragId === targetId) return;
-    var lc = currentLc();
-    if (!lc) return;
-    var ids = lc.stages.map(function (s) {
-      return s.id;
-    });
-    var from = ids.indexOf(dragId);
-    var to = ids.indexOf(targetId);
-    if (from < 0 || to < 0 || from === to) return;
-    var order = ids.slice();
-    order.splice(from, 1);
-    var at = order.indexOf(targetId);
-    order.splice(from < to ? at + 1 : at, 0, dragId);
+  /** 拖拽改期落盘：阶段 / 交付物只改起止日期，不联动对方 */
+  function commitDrag(info) {
+    if (!info || !info.kind || !info.id) return;
     mutate(function (p) {
-      p.lifecycle.stages = LM.reorderStages(p.lifecycle.stages, order);
-    }, 'home:stage-reorder');
+      var lc = p.lifecycle;
+      if (info.kind === 'stage') {
+        var s = lc.stages.find(function (x) { return x.id === info.id; });
+        if (!s || LM.stageRangeError(info.start, info.end)) return;
+        s.start = info.start;
+        s.end = info.end;
+      } else if (info.kind === 'item') {
+        var it = findDraftItem(p, info.id);
+        if (!it || LM.itemRangeError(info.start, info.end)) return;
+        it.start = info.start;
+        it.end = info.end;
+      }
+    }, 'home:drag-schedule');
   }
   // ---------------- 弹窗入口 ----------------
   function openItemDialog(itemId, defaultGroupId) {
     var lc = currentLc();
     if (!lc) return;
-    var item = itemId
-      ? lc.items.find(function (it) { return it.id === itemId; }) || null
-      : null;
+    var item = itemId ? lc.items.find(function (it) { return it.id === itemId; }) || null : null;
     if (itemId && !item) return;
     DLG.openItem({
       item: item,
       groups: lc.groups,
       defaultGroupId: defaultGroupId,
+      defaultRange: item ? null : LM.itemDefaults(lc),
       onSave: function (data) {
         saveItem(item ? item.id : null, data);
       },
@@ -253,9 +265,7 @@
   function openGroupDialog(groupId) {
     var lc = currentLc();
     if (!lc) return;
-    var group = groupId
-      ? lc.groups.find(function (g) { return g.id === groupId; }) || null
-      : null;
+    var group = groupId ? lc.groups.find(function (g) { return g.id === groupId; }) || null : null;
     if (groupId && !group) return;
     var code = String.fromCharCode(65 + (lc.groups.length % 26));
     DLG.openGroup({
@@ -272,14 +282,13 @@
   function openStageDialog(stageId) {
     var lc = currentLc();
     if (!lc) return;
-    var stage = stageId
-      ? lc.stages.find(function (s) { return s.id === stageId; }) || null
-      : null;
+    var stage = stageId ? lc.stages.find(function (s) { return s.id === stageId; }) || null : null;
     if (stageId && !stage) return;
     DLG.openStage({
       stage: stage,
       canDelete: lc.stages.length > 1,
       defaultRange: stage ? null : LM.nextStageRange(lc, LM.todayStr()),
+      defaultColor: stage ? null : LM.nextStageColor(lc),
       onSave: function (data) {
         saveStage(stage ? stage.id : null, data);
       },
@@ -297,6 +306,7 @@
       return;
     }
     var lc = LM.normalizeLifecycle(p.lifecycle, templateOf());
+    pruneCollapsed(p.id, lc);
     var today = LM.todayStr();
     UI.render(root, {
       project: p,
@@ -342,80 +352,22 @@
       case 'item-edit':
         openItemDialog(itemId, '');
         break;
-      case 'cell':
-        cycleReq(itemId, stageId);
-        break;
       case 'prog':
-        cycleProg(itemId, stageId);
+        cycleStatus(itemId);
         break;
       default:
         break;
     }
   }
-  // ---------------- 阶段拖拽排序（HTML5 DnD 委托） ----------------
-  function rowOf(node) {
-    return node && node.closest ? node.closest('[data-stage-row]') : null;
-  }
-  function clearDragMark() {
-    if (!root) return;
-    var marked = root.querySelectorAll('.is-dragover, .is-dragging');
-    [].slice.call(marked).forEach(function (n) {
-      n.classList.remove('is-dragover');
-      n.classList.remove('is-dragging');
+  function bindDrag() {
+    if (!window.WBLifecycleDrag) return;
+    dragCtl = window.WBLifecycleDrag.attach(root, {
+      // WBOverlay.suppressNextClick 由 lifecycle-drag 统一调用，这里只关模块级 click 时间窗
+      onSuppress: function () {
+        suppressClickUntil = Date.now() + 450;
+      },
+      onCommit: commitDrag,
     });
-  }
-  function onDragStart(e) {
-    var handle = e.target && e.target.closest ? e.target.closest('[data-drag-stage]') : null;
-    if (!handle || !root.contains(handle)) return;
-    dragStageId = handle.dataset.dragStage || '';
-    var row = rowOf(handle);
-    if (row) row.classList.add('is-dragging');
-    if (e.dataTransfer) {
-      e.dataTransfer.effectAllowed = 'move';
-      try {
-        e.dataTransfer.setData('text/plain', dragStageId);
-      } catch (_) {
-        /* 合成事件可能没有完整 dataTransfer */
-      }
-    }
-  }
-  function onDragOver(e) {
-    if (!dragStageId) return;
-    var row = rowOf(e.target);
-    if (!row || !root.contains(row)) return;
-    if (typeof e.preventDefault === 'function') e.preventDefault();
-    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-    if (!row.classList.contains('is-dragover')) {
-      var prev = root.querySelectorAll('.is-dragover');
-      [].slice.call(prev).forEach(function (n) {
-        n.classList.remove('is-dragover');
-      });
-      row.classList.add('is-dragover');
-    }
-  }
-  function resetDrag() {
-    dragStageId = '';
-    clearDragMark();
-  }
-  function onDrop(e) {
-    var targetRow = rowOf(e.target);
-    if (!dragStageId || !targetRow || !root.contains(targetRow)) {
-      resetDrag();
-      return;
-    }
-    if (typeof e.preventDefault === 'function') e.preventDefault();
-    var dragId = dragStageId;
-    var targetId = targetRow.dataset.stage || '';
-    dragStageId = '';
-    suppressClickUntil = Date.now() + 450;
-    O.suppressNextClick(targetRow, 500);
-    O.suppressNextClick(root, 500);
-    clearDragMark();
-    if (targetId && targetId !== dragId) moveStage(dragId, targetId);
-  }
-  function onDragEnd() {
-    if (dragStageId) suppressClickUntil = Date.now() + 250;
-    resetDrag();
   }
   WB.register({
     id: 'home',
@@ -426,20 +378,12 @@
       root = ctx.container;
       root.classList.add('mod-home');
       O.ui.closeTransient();
-      dragStageId = '';
       suppressClickUntil = 0;
       handlers = {
         click: ctx.safe(onClick, 'home:click'),
-        dragstart: ctx.safe(onDragStart, 'home:dragstart'),
-        dragover: ctx.safe(onDragOver, 'home:dragover'),
-        drop: ctx.safe(onDrop, 'home:drop'),
-        dragend: ctx.safe(onDragEnd, 'home:dragend'),
       };
       root.addEventListener('click', handlers.click);
-      root.addEventListener('dragstart', handlers.dragstart);
-      root.addEventListener('dragover', handlers.dragover);
-      root.addEventListener('drop', handlers.drop);
-      root.addEventListener('dragend', handlers.dragend);
+      bindDrag();
       bus.on(
         'store:changed',
         ctx.safe(function () {
@@ -458,21 +402,17 @@
       ctx.log('首页已挂载');
     },
     unmount: function () {
+      if (dragCtl) {
+        dragCtl.detach();
+        dragCtl = null;
+      }
       if (O && O.ui) O.ui.closeTransient();
       if (root) {
-        if (handlers) {
-          root.removeEventListener('click', handlers.click);
-          root.removeEventListener('dragstart', handlers.dragstart);
-          root.removeEventListener('dragover', handlers.dragover);
-          root.removeEventListener('drop', handlers.drop);
-          root.removeEventListener('dragend', handlers.dragend);
-        }
-        clearDragMark();
+        if (handlers) root.removeEventListener('click', handlers.click);
         root.classList.remove('mod-home');
         root.innerHTML = '';
       }
       handlers = null;
-      dragStageId = '';
       suppressClickUntil = 0;
       root = null;
     },

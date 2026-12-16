@@ -3,7 +3,8 @@
  * ---------------------------------------------------------------
  * 弹窗一律走 WBOverlay.ui.openDialog（挂 body，模块卸载时 closeTransient 收口）。
  * 只收集表单并回调，不直接读写 storage；写盘由 home/module.js 统一 mutate。
- * 阶段弹窗含名称 + 起止日期（YYYY-MM-DD 本地日期，end >= start），并在弹窗内校验。
+ * 交付物弹窗：名称 / 所属类别 / 起止日期（独立于阶段）/ 描述，校验 itemRangeError。
+ * 阶段弹窗：名称 / 起止日期 / 颜色（颜色选择器 + #rrggbb 文本输入），校验 stageRangeError 与颜色格式。
  * 对外：window.WBLifecycleDialogs = { openItem, openGroup, openStage }
  */
 (function (root) {
@@ -49,6 +50,7 @@
     var o = opts || {};
     var item = o.item || null;
     var groups = Array.isArray(o.groups) ? o.groups : [];
+    var fallback = o.defaultRange || { start: LM.todayStr(), end: LM.addDays(LM.todayStr(), 13) };
     var nameInput = input(item ? item.name : '', MAX_NAME);
     nameInput.placeholder = '例如：DFM';
 
@@ -60,11 +62,14 @@
     });
     select.value = (item && item.groupId) || o.defaultGroupId || (groups[0] && groups[0].id) || '';
 
+    var startInput = dateInput(item ? item.start : fallback.start, 'lc-date-start');
+    var endInput = dateInput(item ? item.end : fallback.end, 'lc-date-end');
+
     var descInput = el('textarea', 'lc-textarea');
     descInput.maxLength = (LM && LM.MAX_DESC) || 400;
     descInput.rows = 3;
     descInput.spellcheck = false;
-    descInput.placeholder = '检查项描述（可选）';
+    descInput.placeholder = '交付物描述（可选）';
     descInput.value = item ? item.desc || '' : '';
     nameInput.style.userSelect = 'text';
     descInput.style.userSelect = 'text';
@@ -75,8 +80,13 @@
     var body = el('div', 'lc-form');
     body.appendChild(field('名称', nameInput));
     body.appendChild(field('所属类别', select));
+    body.appendChild(field('开始日期', startInput));
+    body.appendChild(field('结束日期', endInput));
     body.appendChild(field('描述', descInput));
     body.appendChild(err);
+    body.appendChild(
+      el('p', 'lc-form-hint', '交付物在时间轴上显示为一条连续进度条，起止日期独立于阶段；之后调整阶段日期不会联动交付物。')
+    );
 
     var footer = [];
     if (item) {
@@ -84,7 +94,7 @@
         label: '删除',
         danger: true,
         onClick: function () {
-          if (!window.confirm('确定删除交付物「' + item.name + '」吗？该交付物在各阶段的要求与进度会一并删除。')) return;
+          if (!window.confirm('确定删除交付物「' + item.name + '」吗？')) return;
           dlg.close();
           if (typeof o.onDelete === 'function') o.onDelete();
         },
@@ -102,7 +112,16 @@
           nameInput.focus();
           return;
         }
-        var data = { name: name, groupId: select.value, desc: descInput.value.trim() };
+        var start = startInput.value.trim();
+        var end = endInput.value.trim();
+        var rangeErr = LM.itemRangeError(start, end);
+        if (rangeErr) {
+          err.textContent = rangeErr;
+          err.hidden = false;
+          startInput.focus();
+          return;
+        }
+        var data = { name: name, groupId: select.value, desc: descInput.value.trim(), start: start, end: end };
         dlg.close();
         if (typeof o.onSave === 'function') o.onSave(data);
       },
@@ -168,24 +187,49 @@
     var o = opts || {};
     var stage = o.stage || null;
     var fallback = o.defaultRange || { start: LM.todayStr(), end: LM.addDays(LM.todayStr(), 13) };
+    var initColor = LM.normalizeColor(stage && stage.color, o.defaultColor || LM.defaultStageColor(0));
     var nameInput = input(stage ? stage.name : '新阶段', 16);
     nameInput.placeholder = '阶段名称';
     nameInput.style.userSelect = 'text';
     var startInput = dateInput(stage ? stage.start : fallback.start, 'lc-date-start');
     var endInput = dateInput(stage ? stage.end : fallback.end, 'lc-date-end');
+
+    var pick = el('input', 'lc-color-pick');
+    pick.type = 'color';
+    pick.value = initColor;
+    pick.spellcheck = false;
+    pick.title = '选择阶段颜色';
+    var colorText = input(initColor, 7);
+    colorText.className = 'lc-input lc-color-text';
+    colorText.placeholder = '#3b82f6';
+    colorText.style.userSelect = 'text';
+    pick.addEventListener('input', function () {
+      colorText.value = pick.value;
+    });
+    colorText.addEventListener('input', function () {
+      var v = colorText.value.trim();
+      if (LM.isHexColor(v)) pick.value = v.toLowerCase();
+    });
+    var colorRow = el('div', 'lc-color-field');
+    colorRow.appendChild(pick);
+    colorRow.appendChild(colorText);
+
     var err = el('div', 'lc-form-err');
     err.hidden = true;
     var body = el('div', 'lc-form');
     body.appendChild(field('阶段名称', nameInput));
     body.appendChild(field('开始日期', startInput));
     body.appendChild(field('结束日期', endInput));
+    body.appendChild(field('阶段颜色', colorRow));
     body.appendChild(err);
     if (!stage) {
       body.appendChild(
-        el('p', 'lc-form-hint', '新阶段会加在生命线末尾，默认从最后阶段结束次日开始 14 天，可自行调整起止日期；新阶段上交付物默认「不需要」、进度未开始。')
+        el('p', 'lc-form-hint', '新阶段默认从最后阶段结束次日开始 14 天、颜色取色板下一色，可自行调整；新阶段不会改变交付物的起止日期与状态。')
       );
     } else {
-      body.appendChild(el('p', 'lc-form-hint', '修改起止日期只改当前阶段；拖动阶段条带可整体重排（保留各阶段时长并顺延日期）。'));
+      body.appendChild(
+        el('p', 'lc-form-hint', '修改阶段只影响自身名称、起止日期与颜色；拖动时间轴上的阶段色块可整体平移或拖左右边缘改期（按天吸附、最短 1 天），修改阶段日期不会联动交付物日期。')
+      );
     }
 
     var footer = [];
@@ -199,7 +243,7 @@
             err.hidden = false;
             return;
           }
-          if (!window.confirm('确定删除阶段「' + stage.name + '」吗？该阶段上所有交付物的要求与进度会一并移除。')) return;
+          if (!window.confirm('确定删除阶段「' + stage.name + '」吗？删除阶段不会改变交付物的起止日期与状态。')) return;
           dlg.close();
           if (typeof o.onDelete === 'function') o.onDelete();
         },
@@ -226,8 +270,15 @@
           startInput.focus();
           return;
         }
+        var colorRaw = colorText.value.trim();
+        if (!LM.isHexColor(colorRaw)) {
+          err.textContent = '颜色须为 #rrggbb 格式（如 #3b82f6）';
+          err.hidden = false;
+          colorText.focus();
+          return;
+        }
         dlg.close();
-        if (typeof o.onSave === 'function') o.onSave({ name: name, start: start, end: end });
+        if (typeof o.onSave === 'function') o.onSave({ name: name, start: start, end: end, color: LM.normalizeColor(colorRaw, initColor) });
       },
     });
 
