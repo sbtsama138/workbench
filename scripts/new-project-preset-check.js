@@ -23,6 +23,7 @@ const M = require(path.join(ROOT, 'src', 'modules', 'project', 'model.js'));
 const projectFs = require(path.join(ROOT, 'lib', 'project-fs.js'));
 const store = require(path.join(ROOT, 'lib', 'store.js'));
 const treePreset = require(path.join(ROOT, 'lib', 'tree-preset.js'));
+const LM = require(path.join(ROOT, 'src', 'modules', 'home', 'lifecycle-model.js'));
 
 const dirs = projectFs.readTemplate(TEMPLATE);
 
@@ -299,6 +300,7 @@ async function main() {
           mindmap: { currentColor: '#2563eb', normalColor: '#eef2f7' },
           project: { dockOrder: ['settings'] },
           standardTrees: treePreset.defaultStandardTrees(),
+          deliverableTemplate: LM.defaultTemplate(),
         },
         layout: { home: { panels: { mindmap: { span: 12, height: 600 }, overdue: { span: 12, height: 240 } } } },
         projects: [],

@@ -12,15 +12,9 @@
  */
 window.WorkbenchManifest = {
   modules: [
-    'home/model.js',
-    'home/fields.js',
-    'home/ui.js',
-    'home/canvas-model.js',
-    'home/fixed-stages.js',
-    'home/canvas.js',
-    'home/card-fit.js',
-    'home/panels.js',
-    'home/empty-state.js',
+    'home/lifecycle-model.js',
+    'home/lifecycle-ui.js',
+    'home/lifecycle-dialogs.js',
     'home/module.js',
     'project/model.js',
     'project/index-import.js',
@@ -49,6 +43,7 @@ window.WorkbenchManifest = {
     'settings/tree-ui-dialogs.js',
     'settings/tree-ui.js',
     'settings/settings-file-ui.js',
+    'settings/template-ui.js',
     'settings/module.js',
   ],
 };

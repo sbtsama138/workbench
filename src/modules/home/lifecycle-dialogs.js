@@ -1,0 +1,214 @@
+/**
+ * 首页 · 生命线页面弹窗（编辑交付物 / 类别 / 阶段）
+ * ---------------------------------------------------------------
+ * 弹窗一律走 WBOverlay.ui.openDialog（挂 body，模块卸载时 closeTransient 收口）。
+ * 只收集表单并回调，不直接读写 storage；写盘由 home/module.js 统一 mutate。
+ * 对外：window.WBLifecycleDialogs = { openItem, openGroup, openStage }
+ */
+(function (root) {
+  'use strict';
+
+  var O = root.WBOverlay;
+  var LM = root.WBLifecycleModel;
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function field(labelText, control) {
+    var row = el('div', 'lc-field');
+    row.appendChild(el('span', 'lc-field-label', labelText));
+    row.appendChild(control);
+    return row;
+  }
+
+  function input(value, maxLen) {
+    var node = el('input', 'lc-input');
+    node.type = 'text';
+    node.maxLength = maxLen;
+    node.spellcheck = false;
+    node.value = value || '';
+    return node;
+  }
+
+  var MAX_NAME = (LM && LM.MAX_NAME) || 40;
+
+
+  function openItem(opts) {
+    var o = opts || {};
+    var item = o.item || null;
+    var groups = Array.isArray(o.groups) ? o.groups : [];
+    var nameInput = input(item ? item.name : '', MAX_NAME);
+    nameInput.placeholder = '例如：DFM';
+
+    var select = el('select', 'lc-select');
+    groups.forEach(function (g) {
+      var opt = el('option', null, g.code + '  ' + g.name);
+      opt.value = g.id;
+      select.appendChild(opt);
+    });
+    select.value = (item && item.groupId) || o.defaultGroupId || (groups[0] && groups[0].id) || '';
+
+    var descInput = el('textarea', 'lc-textarea');
+    descInput.maxLength = (LM && LM.MAX_DESC) || 400;
+    descInput.rows = 3;
+    descInput.spellcheck = false;
+    descInput.placeholder = '检查项描述（可选）';
+    descInput.value = item ? item.desc || '' : '';
+    nameInput.style.userSelect = 'text';
+    descInput.style.userSelect = 'text';
+
+    var err = el('div', 'lc-form-err');
+    err.hidden = true;
+
+    var body = el('div', 'lc-form');
+    body.appendChild(field('名称', nameInput));
+    body.appendChild(field('所属类别', select));
+    body.appendChild(field('描述', descInput));
+    body.appendChild(err);
+
+    var footer = [];
+    if (item) {
+      footer.push({
+        label: '删除',
+        danger: true,
+        onClick: function () {
+          if (!window.confirm('确定删除交付物「' + item.name + '」吗？该交付物在各阶段的要求与进度会一并删除。')) return;
+          dlg.close();
+          if (typeof o.onDelete === 'function') o.onDelete();
+        },
+      });
+    }
+    footer.push({ label: '取消', onClick: function () { dlg.close(); } });
+    footer.push({
+      label: item ? '保存' : '添加',
+      primary: true,
+      onClick: function () {
+        var name = nameInput.value.trim();
+        if (!name) {
+          err.textContent = '请填写名称';
+          err.hidden = false;
+          nameInput.focus();
+          return;
+        }
+        var data = { name: name, groupId: select.value, desc: descInput.value.trim() };
+        dlg.close();
+        if (typeof o.onSave === 'function') o.onSave(data);
+      },
+    });
+
+    var dlg = O.ui.openDialog({ title: item ? '编辑交付物' : '添加交付物', body: body, width: 460, footer: footer });
+    nameInput.focus();
+    nameInput.select();
+  }
+
+  function openGroup(opts) {
+    var o = opts || {};
+    var group = o.group || null;
+    var codeInput = input(group ? group.code : o.defaultCode || '', 3);
+    codeInput.placeholder = 'A';
+    var nameInput = input(group ? group.name : '', 20);
+    nameInput.placeholder = '例如：客户技术要求';
+    nameInput.style.userSelect = 'text';
+
+    var err = el('div', 'lc-form-err');
+    err.hidden = true;
+    var body = el('div', 'lc-form');
+    body.appendChild(field('代号', codeInput));
+    body.appendChild(field('类别名称', nameInput));
+    body.appendChild(err);
+
+    var footer = [];
+    if (group) {
+      footer.push({
+        label: '删除',
+        danger: true,
+        onClick: function () {
+          if (!window.confirm('确定删除类别「' + group.name + '」吗？该类别下的交付物会一并删除。')) return;
+          dlg.close();
+          if (typeof o.onDelete === 'function') o.onDelete();
+        },
+      });
+    }
+    footer.push({ label: '取消', onClick: function () { dlg.close(); } });
+    footer.push({
+      label: group ? '保存' : '添加',
+      primary: true,
+      onClick: function () {
+        var name = nameInput.value.trim();
+        if (!name) {
+          err.textContent = '请填写类别名称';
+          err.hidden = false;
+          nameInput.focus();
+          return;
+        }
+        var data = { code: codeInput.value.trim() || '?', name: name };
+        dlg.close();
+        if (typeof o.onSave === 'function') o.onSave(data);
+      },
+    });
+
+    var dlg = O.ui.openDialog({ title: group ? '编辑类别' : '添加类别', body: body, width: 420, footer: footer });
+    nameInput.focus();
+    nameInput.select();
+  }
+
+  function openStage(opts) {
+    var o = opts || {};
+    var stage = o.stage || null;
+    var nameInput = input(stage ? stage.name : '新阶段', 16);
+    nameInput.placeholder = '阶段名称';
+    nameInput.style.userSelect = 'text';
+    var err = el('div', 'lc-form-err');
+    err.hidden = true;
+    var body = el('div', 'lc-form');
+    body.appendChild(field('阶段名称', nameInput));
+    body.appendChild(err);
+    if (!stage) {
+      body.appendChild(el('p', 'lc-form-hint', '新阶段会加在生命线末尾，默认设为当前阶段没有要求、未开始的交付物。'));
+    }
+
+    var footer = [];
+    if (stage) {
+      footer.push({
+        label: '删除阶段',
+        danger: true,
+        onClick: function () {
+          if (o.canDelete === false) {
+            err.textContent = '至少保留一个阶段';
+            err.hidden = false;
+            return;
+          }
+          if (!window.confirm('确定删除阶段「' + stage.name + '」吗？该阶段上所有交付物的要求与进度会一并移除。')) return;
+          dlg.close();
+          if (typeof o.onDelete === 'function') o.onDelete();
+        },
+      });
+    }
+    footer.push({ label: '取消', onClick: function () { dlg.close(); } });
+    footer.push({
+      label: stage ? '保存' : '添加',
+      primary: true,
+      onClick: function () {
+        var name = nameInput.value.trim();
+        if (!name) {
+          err.textContent = '请填写阶段名称';
+          err.hidden = false;
+          nameInput.focus();
+          return;
+        }
+        dlg.close();
+        if (typeof o.onSave === 'function') o.onSave({ name: name });
+      },
+    });
+
+    var dlg = O.ui.openDialog({ title: stage ? '编辑阶段' : '添加阶段', body: body, width: 400, footer: footer });
+    nameInput.focus();
+    nameInput.select();
+  }
+
+  root.WBLifecycleDialogs = { openItem: openItem, openGroup: openGroup, openStage: openStage };
+})(window);

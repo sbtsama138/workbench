@@ -25,6 +25,7 @@
   var M = root.WBProjectModel;
   var D = root.WBProjectDialogs;
   var II = root.WBProjectIndexImport;
+  var LM = root.WBLifecycleModel;
 
   var deps = {};
 
@@ -379,6 +380,8 @@
                 tags: [],
                 sections: [],
                 orphanIndexes: [],
+                // 新项目从全局交付物模板复制独立副本（之后各项目自由增删改）
+                lifecycle: LM ? LM.buildLifecycle((draft.settings || {}).deliverableTemplate) : undefined,
               };
               if (plan) {
                 var imported = buildImport(st, plan, now);

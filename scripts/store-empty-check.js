@@ -21,6 +21,7 @@ process.env.WB_DATA_DIR = path.join(tmpRoot, 'Workbench');
 
 const store = require('../lib/store');
 const treePreset = require('../lib/tree-preset');
+const LM = require('../src/modules/home/lifecycle-model');
 
 let pass = 0;
 let fail = 0;
@@ -61,6 +62,7 @@ function projectData(name) {
       newProjectPreset: { sections: [] },
       project: { dockOrder: ['settings'] },
       standardTrees: treePreset.defaultStandardTrees(),
+      deliverableTemplate: LM.defaultTemplate(),
     },
     layout: { home: { panels: { mindmap: { span: 12, height: 600 }, overdue: { span: 12, height: 240 } } } },
     projects: [
@@ -71,6 +73,7 @@ function projectData(name) {
         fields: [],
         links: [],
         stages: [],
+        lifecycle: LM.buildLifecycle(LM.defaultTemplate()),
       },
     ],
   };

@@ -16,7 +16,7 @@ const electron = require('electron');
 const env = Object.assign({}, process.env);
 delete env.ELECTRON_RUN_AS_NODE;
 
-const child = spawn(electron, [path.join(__dirname, 'canvas-smoke.js')], {
+const child = spawn(electron, [path.join(__dirname, 'lifecycle-smoke.js')], {
   stdio: 'inherit',
   env: env,
 });

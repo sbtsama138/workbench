@@ -1,0 +1,105 @@
+# 开发细则（AGENTS.md 的细节下沉）
+
+> AGENTS.md 只留红线与路由；动手改对应区域前再读本文相关章节。
+
+## 1. 目录与文件职责（全量）
+
+| 路径 | 职责 |
+| --- | --- |
+| `main.js` | 主进程：窗口生命周期、`store:*` / `wb-project:*` / `wb-tree:*` / `wb-settings:*` IPC 注册（`registerIpc`） |
+| `preload.js` | contextBridge 暴露 `wbHost`（load/save）、`wbProject`（文件能力 + `pickTreeFolder` / `defaultTreeSeed` + `getDroppedPath`）与 `wbSettings`（`exportFile` / `importFile`） |
+| `src/app.js` | 引导：校验 `wbHost` → 读清单 → `kernel.boot()` |
+| `src/core/` | `bus.js` 总线、`storage.js` 数据入口、`kernel.js` 模块加载/崩溃隔离、`overlay.js` 弹窗与下拉 |
+| `src/modules/manifest.js` | 模块与模块内部脚本清单（漏登记 = 脚本静默不加载） |
+| `src/modules/home/` | 首页「项目生命线」：`lifecycle-model.js`（默认模板/规范化/三态/汇总，UMD，Node 可 require）、`lifecycle-ui.js`（渲染）、`lifecycle-dialogs.js`（弹窗）、`module.js`（入口/事件/落盘/项目切换） |
+| `src/modules/project/` | 文件层项目管理：`module.js` 骨架与编排、`drop.js` 拖放归档、`board.js` 版块与标签卡片、`projectbar.js` 顶部项目标签、`dock.js` 悬浮按钮区（按住 1 秒拖拽排序）、`dialogs.js` 表单/消息框、`history.js` 索引历史、`cleanup.js` 清理失效索引、`sections.js` 版块拖动排序、`remove-project.js` 删除当前项目、`create-flow.js` 新建项目（确认目录 / 按索引导入，复制交付物模板）、`index-import.js` 导入与同名旧版块检测纯逻辑、`project-index-sync.js` 同步 `.work/项目索引.md`、`model.js` 纯逻辑 |
+| `src/modules/settings/` | 设置模块（草稿交互，只在保存时写盘）：`model.js` 名称/配色纯逻辑、`preset-model.js` 预设校验/清洗/展开、`tree-model.js` 目录树纯逻辑（与 `lib/tree-preset.js` 同口径）、`settings-tree-merge.js` 导入目录树合并/3 选/预设校验、`settings-file.js` 设置文件格式/严格解析/序列化/只覆写 4 键、`theme.js` 订阅 store 事件写 `--sidebar-*`、`preset-ui.js` / `tree-ui.js` / `tree-ui-dialogs.js` / `settings-file-ui.js` / `template-ui.js` / `color-row.js` / `default-reset.js` 区块与弹窗、`module.js` 编排/保存/回滚/恢复默认/导入后刷新 |
+| `lib/store.js` | 数据层（v4）：原子写、`.bak` 备份、v1/v2/v3→v4（清旧项目只保设置）、结构校验 `validateShape`、旧画布字段清洗 `sanitizeProjectCanvas`、`ensurePreset` / `ensureStandardTrees` / `ensureTemplate` / `ensureLifecycle`、损坏恢复 |
+| `lib/project-fs.js` | 主进程文件能力：建树、索引 md、批量移动、回收站（可注入） |
+| `lib/tree-preset.js` | 标准目录树唯一规则口径：normDirs、树名（`^[A-Za-z][A-Za-z0-9]*$` 1–20、大小写不敏感重名）、结构判重、≤3 棵、默认种子 `Default`（读 `assets/project-template.json`） |
+| `lib/tree-scan.js` | 本地目录扫描成标准目录树（跳过隐藏/依赖/符号链接、上限截断；`pickAndScan` 注入 dialog） |
+| `lib/settings-io.js` | 设置文件主进程文件层：保存/打开对话框、默认文档目录 `workbench-settings-YYYYMMDD-HHmmss.json`、8MB 上限、拒绝 UTF-16、支持 UTF-8 BOM、临时文件替换；fs/dialog 可注入，纯 Node 可测 |
+| `lib/project-preset.js` | `settings.newProjectPreset` 结构兜底（缺省 `{ sections: [] }`） |
+| `assets/` | 内置资源：`project-template.json`（默认目录树 `Default` 的种子目录清单，随产物发布） |
+| `docs/` | 专题文档（本文）；不进产物（`pack.js` 排除） |
+| `.githooks/` | `pre-commit` 跑 `npm run check`，`pre-push` 跑 `npm run verify`；由 `scripts/install-hooks.js` 经 npm `prepare` 自动装（`core.hooksPath` 是本地配置，不随仓库生效） |
+| `.github/workflows/` | CI：`verify.yml` 在 `windows-latest` 跑 `npm run check`（`fetch-depth: 0`，否则基线抬高检查退化） |
+| `.workbuddy/` | 本机 AI 工作记忆，不入仓（`.gitignore` 已排除） |
+| `scripts/` | 自检、冒烟（首页生命线 / 项目 / 预设 / 目录树与设置文件）、打包、行数棘轮及其用例、钩子安装、快捷方式 |
+
+样式归属：`src/styles.css` 基础与通用；`src/appearance.css` 外观覆盖（已接近 500 行，不新增）；`src/preset.css` 设置页（预设/目录树/配置文件/交付物模板）；`src/lifecycle.css` 首页生命线；`src/project-title.css` 项目管理悬浮项目名称。
+
+## 2. 模块机制
+
+- 只注入 `manifest.js` 里 `modules` 列出的脚本（`kernel.boot`）；`src/core/*.js` 不会自动加载，必须写进 `src/index.html` 的 script 标签。
+- 条目写法：`'home'` = `modules/home/module.js`；`'home/model.js'` = 模块内部辅助脚本。拆文件时辅助脚本在前、`module.js` 最后。
+- 辅助脚本不调 `register`，顶层不读 `storage`（数据在 `kernel.boot` 末尾才 `storage.init`，早于此时拿到的是 null）。
+- 模块契约：`{ id, title, order?, mount(ctx), unmount? }`，`ctx` 给 `container / bus / storage / safe / uid`。
+- 同时只有一个模块挂载：切换时先 `unmount` 旧的并 `bus.clearOwner(id)`。
+- 卸载要收口：`WBOverlay.ui.closeTransient()` 关全部弹窗菜单，并销毁模块自己的草稿/监听（settings 的 `treeUI.destroy()` / `fileUI.destroy()`），移除挂到 `document.body` 的浮层。
+- 设置页脚本登记顺序（辅助在前、入口最后）：`model → color-row → preset-model → tree-model → settings-tree-merge → settings-file → theme → preset-ui → tree-ui-dialogs → tree-ui → settings-file-ui → template-ui → module`。树规则改动必须同步 `lib/tree-preset.js` 与 `src/modules/settings/tree-model.js`，`scripts/standard-tree-check.js` 逐项对比两套口径。
+- 首页脚本顺序：`home/lifecycle-model.js → home/lifecycle-ui.js → home/lifecycle-dialogs.js → home/module.js`；`lifecycle-model.js` 必须先于 `project/create-flow.js`（新项目复制模板用）。
+
+## 3. 数据层细节
+
+展示层/扩展字段只由 `migrate()` / `sanitizeProjectCanvas()` 静默修正；`newProjectPreset`、`standardTrees`、`settings.deliverableTemplate` 与项目 `lifecycle` 由 `ensurePreset()` / `ensureStandardTrees()` / `ensureTemplate()` / `ensureLifecycle()` 补结构，**不进入 `validateShape`**。
+
+- 旧画布遗留字段（`fields / stages / links / layout.home.panels`）保留不丢数据，不再展示。`sanitizeProjectCanvas` 清洗规则：`x/y ∈ [-20000, 20000]`、`w ∈ [120, 1600]`、`h ∈ [56, 1200]`；悬空/自环/重复连线丢弃，`links` 上限 500 条，`label` 截断 200 字。
+- `settings.newProjectPreset` 与 `settings.standardTrees` 结构损坏由 `migrate` 兜底补齐；`deliverableTemplate` 缺省/非法补默认模板，**合法空模板 `{ groups: [], items: [] }` 原样保留**（用户可删光类别）；项目 `lifecycle` 缺失时从模板展开一份副本。
+- `ensure*` 幂等：返回值 false 表示未改动，不改 `changed` 就不会多写盘。
+- 新建项目：`project/create-flow.js` 从 `settings.deliverableTemplate` 复制 `project.lifecycle`（独立副本）；项目内改动不回溯模板，模板改动不覆盖已有项目。
+- 设置保存：`settings/module.js` 的 `save` 一次 `storage.update` 写 5 个键（`appName / appearance / standardTrees / newProjectPreset / deliverableTemplate`），不整体替换 `settings`；设置文件导入（`settings-tree-merge.js` 的 `applySettingsToData`）仍只写前 4 个键，模板不随文件导入覆盖。
+- 设置页草稿涉及树路径：切换/编辑目录树导致预设标签路径缺失时，渲染层保留标签、标红提示、保存阻止，**禁止按目录树重新清洗预设**。
+- 加载时原文件无法归档（`copyFileSync` 失败）进入只读保护：不覆盖原文件，保存直接被拒。
+
+## 4. 测试隔离红线
+
+- 必须 `WB_DATA_DIR` 指向临时目录（`lib/store.js` 读该环境变量）；禁止读写真实 `%APPDATA%\Workbench` 数据，参考 `scripts/selfcheck.js`。
+- 不弹系统对话框：`pickDirectory` / `pickAndScan` / 设置文件导出导入都会开原生 dialog。用例走 `createProjectFs({ ... })` / `createSettingsIo({ dialog, fs })` 注入替身，或只测下层函数；Electron 冒烟用 IPC 桩（`wb-tree:pick-folder`、`wb-tree:default-seed`、`wb-settings:export/import`）绝不调用原生框。
+- 设置文件导出导入测试：`settings-io-check.js` 注入 fs/dialog 覆盖原子写失败清理、8MB、UTF-16/BOM；`standard-tree-smoke.js` 用注入 dialog 的 `createSettingsIo` 走真实文本读写，临时文件全部在 `os.tmpdir()`。
+- 不进系统回收站：`trash` 可注入（`lib/project-fs.js`），测试传 stub 记录调用，可模拟失败。
+- 不调真实外部服务；DOM 层用 `executeJavaScript` 驱动（`scripts/lifecycle-smoke.js` 等）。
+- `size-check.js` 只读文件行数；判定逻辑是纯函数 `evaluate()`，失败分支用合成数据覆盖（`scripts/size-check-cases.js`，10 项，不碰 git）。
+- 产物清理用 `os.tmpdir()` 造 fixture（`scripts/pack-prune-check.js`），**不得**对仓库里的 `release/` 跑测试删除。
+- 钩子安装脚本（`scripts/install-hooks.js`）刻意「失败不阻塞」：非 git 目录、无写权限、打包产物内都直接跳过。
+
+## 5. 打包细节
+
+- 产物 `release/<YYYYMMDD-HHmmss>/Workbench-win32-x64/Workbench.exe`；`overwrite:false`；版本读 `package.json`；`assets/` 必须随包；排除规则见 `pack.js`（`docs/`、`scripts/`、`AGENTS.md` 等不进产物）。
+- 两道互不干扰的防线：`release/.packing` 是运行锁（`acquireLock`，wx 排他创建、死 pid 先 rename 搬走再校验搬走的仍是那张死锁、然后重建），`release/.last-pack` 是完成标记（`markDone`）；`skipReason` 在开打前判「60 秒内且源码 mtime 未变」就直接中止（`npm run pack -- --force` 绕过）——挡「同一条命令被执行两次」的串行接力，锁只挡并发。**完成标记不能塞进锁**：会让下一次打包走非原子覆盖，并发下打出两份。
+- 旧产物不自动删除，结束只用 `listReleases()` 打印现存清单，需手动清理。
+
+## 6. 风险目录与高风险操作
+
+| 等级 | 文件 / 操作 |
+| --- | --- |
+| 高 | `lib/store.js`、`lib/project-fs.js`、`lib/settings-io.js`（覆盖写用户选择的导出目标、读外部文件）、`lib/tree-preset.js`（标准目录树口径）、`main.js` 与 `preload.js` 的 IPC 通道、`scripts/pack.js` 打包配置、`assets/project-template.json`、任何删除/移动文件（`moveFiles` / `trashIndex`） |
+| 中 | `src/core/*`（影响所有模块）、`src/modules/manifest.js`（漏登记 = 模块静默消失）、`scripts/size-baseline.json`（改高基线等于放闸）、`.githooks/*`（影响每一次提交/推送）、`.github/workflows/*`（影响远端门禁） |
+
+改高风险项先补测试；改完至少跑 `npm run check`，动 IPC 或交互再加 `npm run verify`。
+
+## 7. 代码规范细则
+
+- 单文件超过 500 行且还要加独立逻辑 → 先拆，拆法先例见 `project/drop.js`、`settings/tree-ui-dialogs.js`、`settings/settings-tree-merge.js`、`settings/template-ui.js`。存量超限文件登记在 `scripts/size-baseline.json`，**只许降不许升**，由 `npm run check:size` 拦截；新建文件硬上限 500（`scripts/` 800）。
+- 用户输入必须校验：索引名 `/^[A-Za-z0-9_-]+$/`（渲染层 `src/modules/project/model.js` 与 `lib/project-fs.js` 同口径，两处同改）；项目名去 `[\\/:*?"<>|]`、首尾点空格，限 40 字；版块名限 10 字（`model.js` 的 `SECTION_NAME_MAX`，索引里更长的旧名导入时截断并计数）。
+- 标准目录树：`lib/tree-preset.js` 与 `src/modules/settings/tree-model.js` 同口径（normDirs、树名正则、结构判重、≤3 棵、默认种子），改动必须两边同步并由 `scripts/standard-tree-check.js` 对比；渲染层拿不到 `assets/`，默认树种子只通过主进程 `wb-tree:default-seed` 取。
+- 设置文件：严格校验不用 `normalize` 兜底；导入只覆写 `appName / appearance / standardTrees / newProjectPreset` 四个键，保留 `mindmap / project.dockOrder / layout / projects` 与 `deliverableTemplate`；`MAX_FILE_BYTES` 主进程与渲染层统一 8MB。
+- 弹窗/下拉统一用 `src/core/overlay.js`（`openDialog` / `dropdown` / `closeTransient`），不要各写一份。
+- 点击统一用 `WBOverlay.pressClick`（mouseup 且按下 <500ms），拖放落点用 `suppressNextClick`；悬浮按钮按住满 1 秒进拖拽排序（`project/dock.js`）。已知偏差：首页事件委托用原生 `click`（页面无拖拽/长按交互）。
+- 路径比较在 Windows 下大小写不敏感：先 `path.resolve` 再 `toLowerCase()`，与 `lib/project-fs.js` 判定同口径。
+- 模块内沿用 IIFE + `var` + `'use strict'`；`lib/` 与 `scripts/` 用 `const`。注释写「为什么」，关键分支都已有先例，跟着写。
+
+## 8. 测试与门禁细节
+
+- `npm run check` = `selfcheck` + `project-fs-check` + `standard-tree-check` + `tree-scan-check` + `project-index-check` + `project-index-import-check` + `project-model-check` + `new-project-preset-check` + `settings-io-check` + `appearance-check` + `store-empty-check` + `size-check` + `size-check-cases` + `pack-prune-check`（纯 Node，约 4 秒）。
+- `npm run verify` = `check` + `run-smoke`（首页生命线）+ `project-flow-smoke` + `new-project-preset-smoke` + `standard-tree-smoke`（约 16 秒，`show:false`）。
+- `size-check` 基线抬高：按 `WB_BASELINE_REF` → `origin/<GITHUB_BASE_REF>` → `origin/main` → `HEAD` 取历史基线；本地 `origin/main` 是上次 fetch 的快照，久不 fetch 时判定只会更严不会更松。
+- 四组 Electron 冒烟只在本地 `pre-push` 跑，CI 只跑 `check`：`windows-latest` 无交互桌面，Electron 能否起窗口未验证；改跑 `ubuntu-latest` 需 `xvfb`，且冒烟脚本里的 Windows 路径假设未测过。
+- `scripts/selfcheck.js`、`scripts/project-flow-smoke.js` 接近 800 行上限，继续加用例前先拆。
+
+## 9. 已知技术债
+
+- `src/styles.css` 仍登记在行数基线；`project/module.js`、`lib/store.js` 同；旧画布脚本与样式已删除。
+- 清理弹窗与目录树/配置文件弹窗的勾选交互仍靠 DOM + `executeJavaScript` 冒烟覆盖；纯逻辑部分都有 Node 用例。
+- `release/` 每个产物较大且不再自动清理，目录会持续累积，需定期手动清。
+- 基线抬高检查比的是本地 `origin/main`（上次 fetch 的快照）；推送后自动具备「已提交也能抓」的能力。

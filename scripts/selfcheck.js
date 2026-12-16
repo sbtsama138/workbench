@@ -3,9 +3,8 @@
  * 自检脚本（无需 Electron）
  * ---------------------------------------------------------------
  * 覆盖：v1~v3 → v4 升级（旧项目清空、设置保留、标准目录树种子）、结构校验、默认空工作台、
- *       画布字段静默修正、损坏归档与 .bak 恢复（同样走升级）、数据目录搬迁完整性、
- *       超期判断、配色换算、画布模型、以及项目管理模块的纯逻辑（模板/种子、
- *       标签校验、时间戳、md 解析、日期聚合、失效索引台账）。
+ *       旧画布字段静默修正、损坏归档与 .bak 恢复（同样走升级）、数据目录搬迁完整性、
+ *       以及项目管理模块的纯逻辑（模板/种子、标签校验、时间戳、md 解析、日期聚合、失效索引台账）。
  * 全程使用临时目录，不会读写真实的 %APPDATA%\Workbench 数据。
  *
  * 运行：node scripts/selfcheck.js
@@ -18,13 +17,9 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-selfcheck-'));
 process.env.WB_DATA_DIR = path.join(tmpRoot, 'Workbench');
 const store = require('../lib/store');
 const treePreset = require('../lib/tree-preset');
-const model = require('../src/modules/home/model');
+const LM = require('../src/modules/home/lifecycle-model');
 let passed = 0;
-function check(name, fn) {
-  fn();
-  passed++;
-  console.log('  ok  ' + name);
-}
+function check(name, fn) { fn(); passed++; console.log('  ok  ' + name); }
 /** 旧版本数据样本（v1~v3 共用；项目内容只用于证明升级时被清空） */
 function legacyData(version) {
   return {
@@ -77,6 +72,7 @@ function sampleProject(name, id) {
 function v4Data(opts) {
   const o = opts || {};
   const projects = o.projects === undefined ? [sampleProject(o.name || '项目一')] : o.projects;
+  projects.forEach((p) => { if (p && !p.lifecycle && Array.isArray(p.fields)) p.lifecycle = LM.buildLifecycle(LM.defaultTemplate()); });
   return {
     version: 4,
     activeProjectId: o.activeProjectId === undefined ? (projects.length ? projects[0].id : '') : o.activeProjectId,
@@ -86,6 +82,7 @@ function v4Data(opts) {
       newProjectPreset: { sections: [] },
       project: { dockOrder: ['settings'] },
       standardTrees: treePreset.defaultStandardTrees(),
+      deliverableTemplate: LM.defaultTemplate(),
     },
     layout: { home: { panels: { mindmap: { span: 12, height: 600 }, overdue: { span: 12, height: 240 } } } },
     projects,
@@ -267,40 +264,35 @@ check('v4 项目改完能保存并通过校验', () => {
   assert.strictEqual(loaded.activeProjectId, 'p1');
   });
 });
-console.log('[4] 超期与日期');
-check('未完成且过期 → 超期', () => {
-  assert.strictEqual(model.isOverdue({ deadline: '2026-12-08', status: 'pending' }, '2026-12-09'), true);
-  assert.strictEqual(model.isOverdue({ deadline: '2026-12-09', status: 'pending' }, '2026-12-09'), false);
-  assert.strictEqual(model.isOverdue({ deadline: '2026-12-01', status: 'done' }, '2026-12-09'), false);
-  assert.strictEqual(model.isOverdue({ deadline: '', status: 'pending' }, '2026-12-09'), false);
+console.log('[3.5] 首页生命周期模型');
+check('默认模板 5 类 31 项；显式空模板保留为空、缺省才补默认', () => {
+  const t = LM.defaultTemplate();
+  assert.strictEqual(t.groups.length, 5);
+  assert.strictEqual(t.items.length, 31);
+  const empty = LM.normalizeTemplate({ groups: [], items: [] });
+  assert.deepStrictEqual([empty.groups.length, empty.items.length], [0, 0]);
+  assert.strictEqual(LM.normalizeTemplate(undefined).items.length, 31);
+  const st = { deliverableTemplate: empty };
+  assert.strictEqual(LM.ensureTemplate(st), false);
+  assert.deepStrictEqual(st.deliverableTemplate, { groups: [], items: [] });
 });
-check('逾期天数', () => {
-  assert.strictEqual(model.daysOverdue({ deadline: '2026-12-01' }, '2026-12-09'), 8);
-  assert.strictEqual(model.daysOverdue({ deadline: '2026-12-20' }, '2026-12-09'), 0);
+check('模板展开为项目副本 / 三态循环 / 汇总 / 补齐幂等', () => {
+  const lc = LM.buildLifecycle(LM.defaultTemplate());
+  assert.deepStrictEqual([lc.stages.length, lc.items.length, lc.currentStageId], [6, 31, 'st0']);
+  assert.strictEqual(LM.nextReq('must'), 'optional');
+  assert.strictEqual(LM.nextReq('optional'), 'none');
+  assert.strictEqual(LM.nextReq('none'), 'must');
+  assert.strictEqual(LM.nextProg('todo'), 'doing');
+  assert.strictEqual(LM.nextProg('done'), 'todo');
+  const project = { lifecycle: lc };
+  assert.strictEqual(LM.ensureLifecycle(project, LM.defaultTemplate()), false);
+  const p2 = {};
+  assert.strictEqual(LM.ensureLifecycle(p2, LM.defaultTemplate()), true);
+  assert.strictEqual(p2.lifecycle.items.length, 31);
+  const sum = LM.summary(lc);
+  assert.deepStrictEqual([sum.currentIndex, sum.stageCount, sum.mustTotal], [0, 6, 0]);
 });
-check('使用本地日期，不受 UTC 影响', () => {
-  assert.strictEqual(model.toISODate(new Date(2026, 11, 9, 1, 30)), '2026-12-09');
-});
-console.log('[5] 布局与配色');
-check('堆叠坐标', () => {
-  const out = model.stackTops([100, 80, 60], 10);
-  assert.deepStrictEqual(out.tops, [0, 110, 200]);
-  assert.strictEqual(out.total, 260);
-});
-check('0 阶段不产生负高度', () => {
-  const out = model.stackTops([], 14);
-  assert.deepStrictEqual(out.tops, []);
-  assert.strictEqual(out.total, 0);
-});
-check('RGB 越界自动收敛', () => {
-  assert.strictEqual(model.rgbToHex(-5, 300, 128), '#00ff80');
-  assert.strictEqual(model.rgbToHex(37, 99, 235), '#2563eb');
-});
-check('深色底用白字，浅色底用深字', () => {
-  assert.strictEqual(model.contrastOn('#2563eb'), '#ffffff');
-  assert.strictEqual(model.contrastOn('#eef2f7'), '#1b2433');
-});
-console.log('[6] 画布数据不得污染落盘');
+console.log('[4] 画布数据不得污染落盘');
 function projectWithCanvas() {
   const p = v4Data().projects[0];
   p.stages[0].x = NaN;
@@ -377,7 +369,7 @@ check('连线数量与标签长度有上限', () => {
   assert.strictEqual(p.links.length, 500);
   assert.strictEqual(p.links[0].label.length, 200);
 });
-console.log('[7] 异常数据不覆盖原件');
+console.log('[5] 异常数据不覆盖原件');
 check('结构损坏时先归档原件，可从 .corrupt-* 找回', () => {
   withDataDir('corrupt', (dir) => {
   const inst = store.init({ getPath: () => dir });
@@ -410,75 +402,7 @@ check('主文件损坏、.bak 是旧版本数据：恢复时同样走升级', ()
   assert.strictEqual(res.data.settings.standardTrees.trees[0].name, 'Default');
   });
 });
-check('面板 id 与持久化主键一致（改名会让旧布局变孤儿）', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'modules', 'home', 'panels.js'), 'utf8');
-  const ids = [...src.matchAll(/\{\s*id:\s*'([^']+)'/g)].map((m) => m[1]).sort();
-  const keys = Object.keys(store.DEFAULT_PANELS).sort();
-  assert.deepStrictEqual(ids, keys);
-});
-console.log('[8] 画布模型');
-const canvas = require('../src/modules/home/canvas-model');
-check('画布默认值与数据层一致', () => {
-  assert.deepStrictEqual(store.CANVAS_DEFAULTS, {
-    width: canvas.DEFAULT_W,
-    height: canvas.DEFAULT_H,
-    gap: canvas.GAP,
-    originX: canvas.ORIGIN_X,
-    originY: canvas.ORIGIN_Y,
-  });
-});
-check('连线从右侧出、左侧入；垂直时走上/下', () => {
-  const a = { x: 0, y: 0, w: 100, h: 60 };
-  const b = { x: 300, y: 0, w: 100, h: 60 };
-  const p = canvas.pickSides(a, b);
-  assert.strictEqual(p.x1, 100);
-  assert.strictEqual(p.x2, 300);
-  assert.strictEqual(p.y1, 30);
-  assert.ok(canvas.linkPath(a, b).indexOf('M 100 30') === 0);
-  const c = { x: 0, y: 300, w: 100, h: 60 };
-  const q = canvas.pickSides(a, c);
-  assert.strictEqual(q.y1, 60);
-  assert.strictEqual(q.y2, 300);
-});
-check('网格吸附：默认落点 48 本身就是网格点', () => {
-  assert.strictEqual(canvas.GRID, 22);
-  assert.strictEqual(canvas.snapToGrid(48), 48);
-  assert.strictEqual(canvas.snapToGrid(48 + 22), 70);
-  assert.strictEqual(canvas.snapToGrid(47), 48);
-  assert.strictEqual(canvas.snapToGrid(40), 48);
-  assert.strictEqual(canvas.snapToGrid(26), 26);
-  assert.strictEqual(canvas.snapToGrid(25), 26);
-  assert.strictEqual(canvas.snapToGrid(249), 246);
-});
-check('网格吸附：负数与非法值', () => {
-  assert.strictEqual(canvas.snapToGrid(-100), -106);
-  assert.strictEqual(canvas.snapToGrid(-48), -40);
-  assert.strictEqual(canvas.snapToGrid(-40), -40);
-  assert.strictEqual(canvas.snapToGrid(-59), -62);
-  assert.strictEqual(canvas.snapToGrid(NaN), canvas.ORIGIN_X);
-  assert.strictEqual(canvas.snapToGrid('abc'), canvas.ORIGIN_X);
-});
-check('snapGeom：先吸附再 clamp（越界与尺寸边界）', () => {
-  const g = canvas.snapGeom({ x: 19999.5, y: -19999.5, w: 99999, h: 1 });
-  assert.strictEqual(g.x, 20000);
-  assert.strictEqual(g.y, -19994);
-  assert.strictEqual(g.w, canvas.MAX_W);
-  assert.strictEqual(g.h, canvas.MIN_H);
-  const phase = canvas.snapGeom({ x: 300, y: 200, w: 240, h: 96 });
-  assert.strictEqual((phase.x - canvas.ORIGIN_X) % canvas.GRID, 0);
-  assert.strictEqual((phase.y - canvas.ORIGIN_Y) % canvas.GRID, 0);
-  assert.strictEqual(phase.w, 240);
-  assert.strictEqual(phase.h, 96);
-  const empty = canvas.snapGeom({});
-  assert.strictEqual(empty.x, canvas.ORIGIN_X);
-  assert.strictEqual(empty.y, canvas.ORIGIN_Y);
-});
-check('新节点落点接在最右侧', () => {
-  const slot = canvas.nextSlot([{ x: 0, y: 0, w: 100, h: 50 }]);
-  assert.strictEqual(slot.x, 100 + canvas.GAP);
-  assert.strictEqual(slot.y, canvas.ORIGIN_Y);
-});
-console.log('[9] 数据目录与 userData 分离（%APPDATA%\\Workbench\\data）');
+console.log('[6] 数据目录与 userData 分离（%APPDATA%\\Workbench\\data）');
 function withoutDataDir(fn) {
   const saved = process.env.WB_DATA_DIR;
   delete process.env.WB_DATA_DIR;
@@ -529,7 +453,7 @@ check('新旧位置都有文件时以新目录为准，且不删旧文件', () =
     fs.rmSync(appData, { recursive: true, force: true });
   });
 });
-console.log('[10] 搬迁的完整性：半成品不采信、备份不落下');
+console.log('[7] 搬迁的完整性：半成品不采信、备份不落下');
 check('半成品数据文件识别：0 字节 / 坏 JSON / null / 数组 一律不可用', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-valid-'));
   const f = path.join(dir, 'x.json');
@@ -592,7 +516,7 @@ check('新目录主文件损坏且本地 .bak 不可用时，退到旧目录的 
     fs.rmSync(appData, { recursive: true, force: true });
   });
 });
-console.log('[11] 项目管理 · 模板清单与默认树种子');
+console.log('[8] 项目管理 · 模板清单与默认树种子');
 const projectModel = require('../src/modules/project/model');
 const projectTemplate = require('../assets/project-template.json');
 const TEMPLATE_TOP_DIRS = ['1_INCOMING_DATA', '2_WIP', '3_DELIVERY', '4_DOCS', '5_MISCELLANEOUS'];
@@ -627,7 +551,7 @@ check('默认树种子与模板同源同序（45 条，normDirs 清洗后不丢�
   assert.strictEqual(seed.name, 'Default');
   assert.deepStrictEqual(seed.dirs, projectTemplate.dirs);
 });
-console.log('[12] 项目管理 · 标签表单校验');
+console.log('[9] 项目管理 · 标签表单校验');
 check('名称 / 索引名 / 路径任一为空白都不通过，并指明字段', () => {
   const blank = projectModel.validateTagInput({ name: '  ', index: '\t', path: ' ' });
   assert.strictEqual(blank.ok, false);
@@ -656,7 +580,7 @@ check('索引名只放行英文数字下划线短横线', () => {
     assert.ok(r.errors.index, '应给出 index 错误: ' + JSON.stringify(bad));
   });
 });
-console.log('[13] 项目管理 · 时间戳');
+console.log('[10] 项目管理 · 时间戳');
 check('formatStamp 严格 YYYY-MM-DD HH:mm 且补零', () => {
   assert.strictEqual(projectModel.formatStamp(new Date(2026, 0, 5, 8, 7)), '2026-01-05 08:07');
   assert.strictEqual(projectModel.formatStamp(new Date(2026, 11, 9, 18, 30, 59)), '2026-12-09 18:30');
@@ -664,7 +588,7 @@ check('formatStamp 严格 YYYY-MM-DD HH:mm 且补零', () => {
   assert.strictEqual(projectModel.formatDateTime(0), '');
   assert.strictEqual(projectModel.formatDateTime(NaN), '');
 });
-console.log('[14] 项目管理 · md 记录解析');
+console.log('[11] 项目管理 · md 记录解析');
 check('带时间戳的记录行解析出 title / date / time', () => {
   const e = projectModel.parseEntryLine('# 前保险杠总成.stp 2026-12-09 18:30');
   assert.ok(e);
@@ -682,7 +606,7 @@ check('一级标题（标签名）/ 无时间戳 / 空行 / 表格行 / 正文�
   assert.strictEqual(projectModel.parseEntryLine('| 时间 | 文件 |'), null);
   assert.strictEqual(projectModel.parseEntryLine('普通正文 2026-12-09 18:30'), null);
 });
-console.log('[15] 项目管理 · 按日期聚合');
+console.log('[12] 项目管理 · 按日期聚合');
 check('同日期聚合成条数，不同日期分开，组内保持出现顺序', () => {
   const groups = projectModel.groupByDate([
     { date: '2026-12-09', time: '18:30', title: 'A' },
@@ -707,7 +631,7 @@ check('未标注日期的分组排最后，空输入不报错', () => {
   assert.deepStrictEqual(projectModel.groupByDate([]), []);
   assert.deepStrictEqual(projectModel.groupByDate(null), []);
 });
-console.log('[16] 项目管理 · 失效索引台账');
+console.log('[13] 项目管理 · 失效索引台账');
 check('可清理集合只含台账登记项，未登记的 md 不在其中', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-orphan-'));
   const project = projectModel.normalizeProject({
@@ -749,7 +673,7 @@ check('normalizeProject 兜底：缺字段取默认值，非法台账项被过�
   assert.strictEqual(messy.tags.length, 1);
   assert.strictEqual(messy.orphanIndexes.length, 1);
 });
-console.log('[17] 项目管理 · 清理失效索引的结算（model.summarize / pathKey）');
+console.log('[14] 项目管理 · 清理失效索引的结算（model.summarize / pathKey）');
 const orphanOf = (p, index, removedAt) => ({ path: p, index: index, removedAt: removedAt });
 const outcomeOf = (key, extra) => Object.assign({ key: key, ok: false, missing: false, error: '' }, extra);
 const CLEAN_DIR = 'D:\\proj\\2_WIP';

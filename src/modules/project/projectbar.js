@@ -24,8 +24,20 @@
 
     var btn = el('button', 'proj-bar-btn');
     btn.type = 'button';
+    var iconBox = el('span', 'proj-bar-icon');
+    var iconImg = el('img', 'proj-bar-icon-img');
+    iconImg.src = '../assets/icons/dashboard.png';
+    iconImg.alt = '';
+    iconImg.draggable = false;
+    iconBox.appendChild(iconImg);
     var nameEl = el('span', 'proj-bar-name', '未选择项目');
-    var caret = el('span', 'proj-bar-caret', '▾');
+    var caret = el('span', 'proj-bar-caret');
+    var caretImg = el('img', 'proj-bar-caret-img');
+    caretImg.src = '../assets/icons/chevron-down.png';
+    caretImg.alt = '';
+    caretImg.draggable = false;
+    caret.appendChild(caretImg);
+    btn.appendChild(iconBox);
     btn.appendChild(nameEl);
     btn.appendChild(caret);
 

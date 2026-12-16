@@ -1,9 +1,5 @@
 {
-  "src/styles.css": 2148,
-  "src/modules/home/canvas.js": 1015,
-  "src/modules/home/module.js": 949,
+  "src/styles.css": 1443,
   "src/modules/project/module.js": 800,
-  "scripts/selfcheck.js": 835,
-  "scripts/canvas-smoke.js": 855,
   "lib/store.js": 574
 }

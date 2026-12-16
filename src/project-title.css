@@ -1,0 +1,123 @@
+/* ============================================================
+   项目管理 · 悬浮项目名称（挂 body）
+   ------------------------------------------------------------
+   名称条独立浮在版块层之上：固定定位 + 多层投影，版块滚过它下方。
+   尺寸：最小宽 520px（≥ 红框 517px）、高 75px、字号 40px、圆角 16px。
+   图标统一来自 assets/icons/（原件在本地 workbench-icons-linear 图标库）。
+   ============================================================ */
+
+.proj-bar {
+  top: 72px;
+  z-index: 950;
+}
+
+.proj-bar-btn {
+  min-width: 520px;
+  max-width: 780px;
+  height: 75px;
+  justify-content: center;
+  gap: 14px;
+  padding: 0 22px 0 18px;
+  border: 1px solid #d7e0ec;
+  border-radius: 16px;
+  background: #fff;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 0 0 1px rgba(16, 24, 40, 0.03),
+    0 3px 6px rgba(16, 24, 40, 0.07),
+    0 14px 28px -6px rgba(16, 24, 40, 0.2),
+    0 34px 64px -18px rgba(16, 24, 40, 0.28);
+  transition: box-shadow 0.16s ease, transform 0.16s ease, border-color 0.16s ease;
+}
+
+.proj-bar-btn:hover {
+  border-color: #c6d2e2;
+  background: #fff;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 0 0 1px rgba(16, 24, 40, 0.04),
+    0 4px 8px rgba(16, 24, 40, 0.08),
+    0 18px 34px -6px rgba(16, 24, 40, 0.22),
+    0 40px 72px -18px rgba(16, 24, 40, 0.3);
+  transform: translateY(-1px);
+}
+
+.proj-bar-btn:focus-visible {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow:
+    0 0 0 4px rgba(37, 99, 235, 0.16),
+    0 14px 28px -6px rgba(16, 24, 40, 0.2),
+    0 34px 64px -18px rgba(16, 24, 40, 0.28);
+}
+
+.proj-bar-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border: 1px solid #d5e3ff;
+  border-radius: 10px;
+  background: var(--brand-soft);
+}
+
+.proj-bar-icon-img {
+  display: block;
+  width: 22px;
+  height: 22px;
+  pointer-events: none;
+}
+
+.proj-bar-name {
+  font-size: 40px;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--text);
+}
+
+.proj-bar-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f1f4f8;
+}
+
+.proj-bar-caret-img {
+  display: block;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+
+.proj-bar-warn {
+  border-radius: 8px;
+}
+
+/* 名称条高 75px 且浮在版块之上：页面内容起点让到 72+75 下方 */
+.mod-project {
+  padding-top: 94px;
+}
+
+/* 右下角悬浮按钮：图标统一换成本地图标库 PNG */
+.proj-dock-ico {
+  display: block;
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+  opacity: 0.72;
+}
+
+.proj-dock-btn:hover .proj-dock-ico,
+.proj-dock-btn.is-dragging .proj-dock-ico {
+  opacity: 0.95;
+}

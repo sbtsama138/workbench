@@ -6,88 +6,6 @@
    这里只写覆盖规则，不改结构的任何定义。
    ============================================================ */
 
-/* ---------- 工作流卡片：阶段名称区 ---------- */
-/* 名称区占卡片内容高度 40%（下限），字号由 home/card-fit.js 按名字长度
-   算好写进内联 style，保证「最多 2 行、撑满左右、不超出内边距」。 */
-.mm-title {
-  min-height: 40%;
-  max-height: 2.56em;
-  display: flex;
-  align-items: center;
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1.28;
-  letter-spacing: 0.2px;
-  margin: 2px 0 8px;
-  padding-bottom: 7px;
-  border-bottom: 1px solid rgba(127, 127, 127, 0.22);
-  word-break: normal;
-  overflow-wrap: break-word;
-  overflow: hidden;
-}
-
-/* 顶部那行只留状态胶囊：「当前阶段」和「未完成」语义重复，当前身份已经由
-   卡片配色与描边表达（纯 CSS 隐藏，不动已顶行数基线的 canvas.js） */
-.mm-flag {
-  display: none;
-}
-
-.mm-idx {
-  font-size: 11.5px;
-  opacity: 0.72;
-  letter-spacing: 0.5px;
-}
-
-.mm-head {
-  margin-bottom: 2px;
-}
-
-.cv-inner {
-  padding: 12px 14px 12px;
-}
-
-/* ---------- 字段区 ---------- */
-.mm-line {
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.mm-k {
-  font-size: 12px;
-  opacity: 0.72;
-}
-
-.mm-v {
-  font-size: 12px;
-}
-
-.mm-hint {
-  font-size: 11.5px;
-  opacity: 0.6;
-}
-
-/* ---------- 状态胶囊与标记 ---------- */
-.mm-status {
-  font-size: 11px;
-  padding: 2px 9px;
-  background: rgba(127, 127, 127, 0.2);
-}
-
-.mm-status.is-done {
-  background: rgba(22, 163, 74, 0.24);
-}
-
-.mm-late-tag {
-  font-size: 10.5px;
-  padding: 2px 7px;
-}
-
-/* ---------- 卡片描边：白底上灰底卡片需要一条能看清的边界 ---------- */
-.cv-node {
-  border-color: rgba(16, 24, 40, 0.14);
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.65) inset;
-}
-
 /* ---------- 项目管理：版块拖动排序的状态提示 ---------- */
 .proj-sec-head {
   cursor: grab;
@@ -268,37 +186,6 @@ body.is-sorting {
   object-fit: cover;
 }
 
-/* ---------- 固定标签（M0 / M1EM / M1 / M2EM / M2） ---------- */
-/* 角标挂在序号后面，不额外占位：改动只在文本层，卡片高度与排版不跟着跳 */
-.cv-node.is-fixed .mm-idx::after {
-  content: " · 固定";
-  opacity: 0.8;
-  letter-spacing: 0;
-}
-
-.cv-node.is-fixed {
-  border-style: solid;
-}
-
-/* 锁定后的编辑对话框：名称框给个「只读」观感，删除按钮明确禁用 */
-.fd-input.is-locked {
-  background: rgba(127, 127, 127, 0.1);
-  cursor: not-allowed;
-}
-
-.wb-dialog-foot .btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.sf-hint.is-locked-hint {
-  margin: 0 0 10px;
-  padding: 8px 10px;
-  background: rgba(217, 119, 6, 0.09);
-  border: 1px solid rgba(217, 119, 6, 0.3);
-  border-radius: 8px;
-}
-
 /* ---------- 项目管理：顶部项目名（放大突出） ---------- */
 /* 名称要一眼找得到：13px 的胶囊在版块标题旁边完全没有分量 */
 .proj-bar-btn {
@@ -389,15 +276,6 @@ body.is-sorting {
   outline: none;
   border-color: var(--red);
   box-shadow: 0 0 0 3px rgba(214, 61, 61, 0.12);
-}
-
-/* ---------- 首页空态（项目全删光） ---------- */
-.mod-home.is-empty-project .home-page {
-  display: none;
-}
-
-.mod-home-empty {
-  padding-top: 28px;
 }
 
 /* 确认框里的删除键：现有 .btn.is-danger 是描边红，禁用与可用几乎分不出来 */

@@ -32,6 +32,8 @@
   var FUI = window.WBSettingsFileUI;
   var CR = window.WBSettingsColorRow;
   var DR = window.WBDefaultReset;
+  var TP = window.WBSettingsTemplateUI;
+  var LM = window.WBLifecycleModel;
 
   var ctx = null;
   var root = null;
@@ -57,7 +59,12 @@
   function saved() {
     var cur = T.readFrom(ctx.storage.get());
     cur.trees = savedTrees();
+    cur.template = LM.normalizeTemplate((ctx.storage.get().settings || {}).deliverableTemplate);
     return cur;
+  }
+
+  function draftTemplate() {
+    return dom.templateUI ? dom.templateUI.get() : LM.normalizeTemplate((ctx.storage.get().settings || {}).deliverableTemplate);
   }
 
   function draftAppearance() {
@@ -84,24 +91,20 @@
     var t = activeDraftTree();
     return t ? t.dirs.slice() : [];
   }
-
   function draftTreeName() {
     var t = activeDraftTree();
     return t ? t.name : '';
   }
-
   function syncPresetDirs() {
     if (!dom.presetUI) return;
     dom.presetUI.setDirs(draftDirs(), draftTreeName());
   }
-
   function hideSaveError() {
     if (dom.saveErr) {
       dom.saveErr.textContent = '';
       dom.saveErr.hidden = true;
     }
   }
-
   function failSave(message) {
     setStatus('保存失败');
     if (dom.saveErr) {
@@ -109,7 +112,6 @@
       dom.saveErr.hidden = false;
     }
   }
-
   function missingText(missing) {
     if (SF) return SF.formatMissingTags(missing);
     return missing
@@ -118,7 +120,6 @@
       })
       .join('；');
   }
-
   /**
    * 保存名称 / 配色 / 新建项目预设 / 标准目录树：一次 storage.update 写四个键，
    * 保留 settings 其它字段（mindmap / project.dockOrder 等）与 layout、项目数据。
@@ -163,7 +164,8 @@
       }
       preset = NP.normalizePreset(preset, dirs);
     }
-    var payload = { appearance: appearance, name: name, preset: preset, trees: trees };
+    var template = LM.normalizeTemplate(n.template || draftTemplate());
+    var payload = { appearance: appearance, name: name, preset: preset, trees: trees, template: template };
     return Promise.resolve()
       .then(function () {
         return ctx.storage.update(
@@ -173,6 +175,7 @@
             draft.settings.appName = payload.name;
             draft.settings.newProjectPreset = payload.preset;
             draft.settings.standardTrees = payload.trees;
+            draft.settings.deliverableTemplate = payload.template;
           },
           { source: 'settings:appearance' }
         );
@@ -206,7 +209,8 @@
     if (JSON.stringify(p1) !== JSON.stringify(p2)) return true;
     var t1 = TM ? TM.cleanState(draftTrees()) : draftTrees();
     var t2 = TM ? TM.cleanState(cur.trees) : cur.trees;
-    return JSON.stringify(t1) !== JSON.stringify(t2);
+    if (JSON.stringify(t1) !== JSON.stringify(t2)) return true;
+    return JSON.stringify(draftTemplate()) !== JSON.stringify(cur.template);
   }
 
   /** 导出用：只取已落盘的四个设置键（已规范化） */
@@ -237,9 +241,7 @@
   function setStatus(text) {
     if (dom.status) dom.status.textContent = text;
   }
-
   // ---------------- 颜色行 ----------------
-
   function colorRow(key, label, value) {
     var row = CR.create({
       label: label,
@@ -251,9 +253,7 @@
     rows[key] = row;
     return row.el;
   }
-
   // ---------------- 预览与提示 ----------------
-
   /** 输入即预览：只改 CSS 变量，名称跟着输入框走 */
   function preview() {
     var appearance = draftAppearance();
@@ -261,7 +261,6 @@
     T.apply(appearance, name);
     renderPreview(appearance);
   }
-
   function renderPreview(appearance) {
     if (!dom.warn) return;
     var problems = [];
@@ -276,9 +275,7 @@
       dom.nameHint.classList.toggle('is-warn', S.nameTooLong(dom.name.value));
     }
   }
-
   // ---------------- 骨架 ----------------
-
   function build() {
     root.innerHTML = '';
     root.classList.add('mod-settings');
@@ -318,6 +315,17 @@
       });
       page.appendChild(dom.presetUI.el);
     }
+    // 全局交付物模板（首页生命周期清单的新项目来源）
+    if (TP) {
+      dom.templateUI = TP.create({
+        uid: ctx.uid,
+        onChange: function () {
+          setStatus('');
+          hideSaveError();
+        },
+      });
+      page.appendChild(dom.templateUI.el);
+    }
     // 标准目录树（在预设设置下；改动只进草稿，切树/改树同步刷新预设区）
     if (TU) {
       dom.treeUI = TU.create({
@@ -334,7 +342,7 @@
       dom.reset = DR.create({
         onDefaults: function (st) {
           if (!dom || !dom.treeUI) return;
-          applyToForm({ appearance: S.DEFAULT_APPEARANCE, name: S.DEFAULT_NAME, preset: { sections: [] }, trees: st });
+          applyToForm({ appearance: S.DEFAULT_APPEARANCE, name: S.DEFAULT_NAME, preset: { sections: [] }, trees: st, template: LM.defaultTemplate() });
           preview();
           setStatus('已恢复默认设置，点「保存」生效');
         },
@@ -422,7 +430,6 @@
       }, 'settings:save')
     );
   }
-
   function applyToForm(next) {
     var a = S.normalizeAppearance(next.appearance);
     Object.keys(rows).forEach(function (key) {
@@ -431,9 +438,9 @@
     if (dom.name) dom.name.value = next.name === undefined ? S.DEFAULT_NAME : next.name;
     if (dom.treeUI) dom.treeUI.set(next.trees !== undefined ? next.trees : savedTrees());
     if (dom.presetUI && NP) dom.presetUI.set(NP.normalizePreset(next.preset));
+    if (dom.templateUI) dom.templateUI.set(next.template !== undefined ? next.template : draftTemplate());
     syncPresetDirs();
   }
-
   function refreshFromStore() {
     var cur = saved();
     applyToForm(cur);
@@ -441,7 +448,6 @@
     renderPreview(cur.appearance);
     hideSaveError();
   }
-
   function ensureTreesDraft() {
     if (!dom.treeUI || draftTrees().trees.length) return;
     var bridge = window.wbProject;
@@ -459,7 +465,6 @@
       function () {}
     );
   }
-
   WB.register({
     id: 'settings',
     title: '设置',
