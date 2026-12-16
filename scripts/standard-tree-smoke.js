@@ -108,21 +108,11 @@ function check(section, name, ok, detail) {
 function sec(no, title) {
   console.log('\n--- ' + no + '. ' + title + ' ---');
 }
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(fn, timeoutMs) {
-  const deadline = Date.now() + (timeoutMs || 8000);
-  while (Date.now() < deadline) {
-    try {
-      const v = await fn();
-      if (v) return v;
-    } catch (_) {}
-    await sleep(60);
-  }
-  return null;
-}
 function run(js) {
   return win.webContents.executeJavaScript(js, true);
 }
+const H = require('./smoke-dom').create(run);
+const { sleep, waitFor, dialogTitle, dialogText, dialogError, click, press, pressTreeTool, pressDirAction, treeNames, activeTreeName, dirPaths, selectedDirPath, setInput, clickDialogPrimary, clickDialogCancel, dialogClosed } = H;
 function diskData() {
   return JSON.parse(fs.readFileSync(inst.file, 'utf8'));
 }
@@ -166,95 +156,15 @@ async function bootWindow() {
     15000
   ));
 }
-function dialogTitle() {
-  return run("(function(){ var t = document.querySelector('.wb-dialog-title'); return t ? t.textContent : ''; })()");
-}
-function dialogText() {
-  return run("(function(){ var d = document.querySelector('.wb-dialog'); return d ? d.textContent : ''; })()");
-}
-function dialogError() {
-  return run("(function(){ var n = document.querySelector('.wb-dialog .proj-field-err:not([hidden])'); return n ? n.textContent : ''; })()");
-}
-function click(selector) {
-  return run(`(function(){
-    var n = document.querySelector(${JSON.stringify(selector)});
-    if (!n || n.disabled) return false;
-    n.click();
-    return true;
-  })()`);
-}
-function press(selector) {
-  return run(`(function(){
-    var n = document.querySelector(${JSON.stringify(selector)});
-    if (!n || n.disabled) return false;
-    var o = { bubbles: true, cancelable: true, button: 0 };
-    n.dispatchEvent(new MouseEvent('mousedown', o));
-    n.dispatchEvent(new MouseEvent('mouseup', o));
-    return true;
-  })()`);
-}
-function pressTreeAction(name, selector) {
-  return run(`(function(){
-    var card = [].slice.call(document.querySelectorAll('.st-tree')).filter(function(c){
-      var n = c.querySelector('.st-tree-name'); return n && n.textContent === ${JSON.stringify(name)};
-    })[0];
-    if (!card) return false;
-    var n = card.querySelector(${JSON.stringify(selector)});
-    if (!n || n.disabled) return false;
-    var o = { bubbles: true, cancelable: true, button: 0 };
-    n.dispatchEvent(new MouseEvent('mousedown', o));
-    n.dispatchEvent(new MouseEvent('mouseup', o));
-    return true;
-  })()`);
-}
-function pressDirAction(rel, selector) {
-  return run(`(function(){
-    var row = [].slice.call(document.querySelectorAll('.st-dir-row')).filter(function(r){ return r.dataset.path === ${JSON.stringify(rel)}; })[0];
-    if (!row) return false;
-    var n = row.querySelector(${JSON.stringify(selector)});
-    if (!n || n.disabled) return false;
-    var o = { bubbles: true, cancelable: true, button: 0 };
-    n.dispatchEvent(new MouseEvent('mousedown', o));
-    n.dispatchEvent(new MouseEvent('mouseup', o));
-    return true;
-  })()`);
-}
-function treeNames() {
-  return run("[].slice.call(document.querySelectorAll('.st-tree .st-tree-name')).map(function(n){ return n.textContent; })");
-}
-function activeTreeName() {
-  return run("(function(){ var n = document.querySelector('.st-tree.is-active .st-tree-name'); return n ? n.textContent : ''; })()");
-}
-function dirPaths() {
-  return run("[].slice.call(document.querySelectorAll('.st-dir-row')).map(function(r){ return r.dataset.path; })");
-}
 function missingTagRows() {
   return run("[].slice.call(document.querySelectorAll('.np-tag-row.is-missing')).map(function(r){ return r.dataset.tag; })");
 }
 function cfgMsg() {
   return run("(function(){ var n = document.querySelector('.cfg-msg'); return n ? n.textContent : ''; })()");
 }
-function setInput(selector, value) {
-  return run(`(function(){
-    var i = document.querySelector(${JSON.stringify(selector)});
-    if (!i) return false;
-    i.value = ${JSON.stringify(value)};
-    i.dispatchEvent(new Event('input', { bubbles: true }));
-    return true;
-  })()`);
-}
-function clickDialogPrimary() {
-  return run("(function(){ var b = document.querySelectorAll('.wb-dialog-foot button'); if (!b.length) return false; b[b.length - 1].click(); return true; })()");
-}
-function clickDialogCancel() {
-  return run("(function(){ var b = document.querySelectorAll('.wb-dialog-foot button'); if (!b.length) return false; b[0].click(); return true; })()");
-}
-function dialogClosed() {
-  return waitFor(async () => run("document.querySelectorAll('.wb-dialog').length === 0"), 4000);
-}
 async function openSettings() {
   await run("window.Workbench.kernel.open('settings')");
-  const ready = await waitFor(async () => run("!!document.querySelector('.st-sec') && !!document.querySelector('.np-sec') && !!document.querySelector('.cfg-sec')"), 8000);
+  const ready = await waitFor(async () => run("!!document.querySelector('.st-sec') && !!document.querySelector('.st-explorer .ex-list') && !!document.querySelector('.st-explorer .ex-detail') && !!document.querySelector('.t16949-sec') && !!document.querySelector('.np-sec') && !!document.querySelector('.cfg-sec')"), 8000);
   await waitFor(async () => run("(function(){ var n = document.querySelector('.np-count'); return !!n && n.textContent.indexOf('正在读取') === -1; })()"), 4000);
   return ready;
 }
@@ -269,9 +179,9 @@ function preservedOk() {
 }
 // ---------------- 目录树弹窗流程 ----------------
 async function addDir(parentRel, name) {
-  const clicked = parentRel ? await pressDirAction(parentRel, '.st-add-sub') : await press('.st-add-root');
+  const clicked = parentRel ? await pressDirAction(parentRel, '.st-add-sub') : await press('.st-tool-add-root');
   if (!clicked) return false;
-  if (!(await waitFor(async () => (await dialogTitle()) === '添加子目录', 4000))) return false;
+  if (!(await waitFor(async () => (await dialogTitle()) === (parentRel ? '添加子目录' : '添加根目录'), 4000))) return false;
   await setInput('.wb-dialog .st-dir-input', name);
   await clickDialogPrimary();
   return !!(await dialogClosed());
@@ -291,21 +201,21 @@ async function deleteDir(rel) {
 }
 async function renameTreeViaUi(oldName, newName) {
   if (!(await waitFor(async () => (await treeNames()).indexOf(oldName) !== -1, 4000))) return false;
-  if (!(await pressTreeAction(oldName, '.st-rename'))) return false;
+  if (!(await pressTreeTool(oldName, '.st-tool-rename'))) return false;
   if (!(await waitFor(async () => (await dialogTitle()) === '重命名目录树', 4000))) return false;
   await setInput('.wb-dialog .st-name-input', newName);
   await clickDialogPrimary();
   return !!(await dialogClosed());
 }
 async function deleteTreeViaUi(name) {
-  if (!(await pressTreeAction(name, '.st-delete'))) return false;
+  if (!(await pressTreeTool(name, '.st-tool-delete'))) return false;
   if (!(await waitFor(async () => (await dialogTitle()) === '删除目录树', 4000))) return false;
   await clickDialogPrimary();
   return !!(await dialogClosed());
 }
 async function uploadDialog(res) {
   pickFolderRes = res;
-  if (!(await click('.st-upload'))) return null;
+  if (!(await press('.st-upload'))) return null;
   if (!(await waitFor(async () => (await dialogTitle()) === '上传本地文件夹', 4000))) return null;
   return run("document.querySelector('.wb-dialog .st-name-input').value");
 }
@@ -389,6 +299,51 @@ async function mainFlow() {
   if (!mounted) return finish();
   check(S0, '默认单棵 Default 目录树 45 个目录且当前生效', JSON.stringify(await treeNames()) === JSON.stringify(['Default']) && (await activeTreeName()) === 'Default' && (await dirPaths()).length === 45, JSON.stringify(await treeNames()));
   check(S0, '初始预设两个标签不标红（默认树包含路径）', (await missingTagRows()).length === 0 && (await run("document.querySelector('.np-path-warn').hidden")) === true);
+  // ---- 资源管理器结构：顶部图标工具条 + 左树右详情双栏 ----
+  const exShape = await run(`(function(){
+    var sec = document.querySelector('.st-explorer');
+    var tools = [].slice.call(document.querySelectorAll('.st-toolbar .ex-tool'));
+    var imgs = tools.map(function(b){ return b.querySelector('img.ex-ico'); });
+    var ico = imgs[0] ? getComputedStyle(imgs[0]) : null;
+    var body = getComputedStyle(document.querySelector('.st-explorer .ex-body'));
+    return {
+      hasList: !!document.querySelector('.st-explorer .ex-list .ex-tree'),
+      hasDetail: !!document.querySelector('.st-explorer .ex-detail'),
+      toolCount: tools.length,
+      toolActs: tools.map(function(b){ return b.dataset.act; }),
+      toolIconsOk: imgs.every(function(im){ return !!im && im.getAttribute('src').indexOf('../assets/icons/') === 0 && im.naturalWidth > 0; }),
+      toolTextEmpty: tools.every(function(b){ return b.textContent.trim() === ''; }),
+      inlineSvg: sec.querySelectorAll('svg').length,
+      icoW: ico ? ico.width : '',
+      icoH: ico ? ico.height : '',
+      display: body.display,
+      cols: body.gridTemplateColumns.split(' ').length,
+      detailTitle: (document.querySelector('.st-detail .st-detail-title') || {}).textContent || '',
+      detailActiveBadge: !!document.querySelector('.st-detail .np-badge'),
+    };
+  })()`);
+  check(S0, '顶部图标工具条 5 个纯图标按钮（添加根/上传/生效/重命名/删除），无内联 SVG', exShape.toolCount === 5 && exShape.toolActs.join(',') === 'st-add-root,st-upload,st-activate,st-rename,st-delete' && exShape.toolIconsOk && exShape.toolTextEmpty && exShape.inlineSvg === 0, JSON.stringify(exShape));
+  check(S0, '左树右详情双栏布局且右侧默认显示 Default 详情', exShape.hasList && exShape.hasDetail && exShape.display === 'grid' && exShape.cols === 2 && exShape.detailTitle === 'Default' && exShape.detailActiveBadge, JSON.stringify({ display: exShape.display, cols: exShape.cols, detailTitle: exShape.detailTitle }));
+  check(S0, '资源管理器图标统一 20px 显示（源图 512 / 描边 38px）', exShape.icoW === '20px' && exShape.icoH === '20px', exShape.icoW + '×' + exShape.icoH);
+  // 展开树：点击目录节点选中，右侧变目录详情与子项列表；再切回树根
+  await press('.st-dir-node[data-path="2_WIP"] .ex-node-main');
+  const dirSel = await run(`(function(){
+    var n = document.querySelector('.st-dir-node.is-selected');
+    var title = (document.querySelector('.st-detail .st-detail-title') || {}).textContent || '';
+    var meta = (document.querySelector('.st-detail .ex-meta') || {}).textContent || '';
+    return { path: n ? n.dataset.path : '', title: title, meta: meta, children: document.querySelectorAll('.st-detail .ex-child').length, hasAddSub: !!document.querySelector('.st-detail .st-add-sub') };
+  })()`);
+  check(S0, '点左侧目录节点：选中高亮，右侧显示目录详情 / 路径 / 子目录列表 / 添加子目录入口', dirSel.path === '2_WIP' && dirSel.title === '2_WIP' && dirSel.meta.indexOf('2_WIP') !== -1 && dirSel.children > 0 && dirSel.hasAddSub, JSON.stringify(dirSel));
+  await press('.st-tree .st-tree-node .ex-node-main');
+  await waitFor(async () => (await selectedDirPath()) === '', 3000);
+  // 折叠 / 展开树根
+  await press('.st-tree .st-tree-node .st-toggle');
+  await sleep(120);
+  const collapsedCount = await run("document.querySelectorAll('.st-dir-node').length");
+  await press('.st-tree .st-tree-node .st-toggle');
+  await sleep(120);
+  const expandedCount = await run("document.querySelectorAll('.st-dir-node').length");
+  check(S0, '树根 chevron 可折叠 / 展开目录分支（45 → 0 → 45）', collapsedCount === 0 && expandedCount === 45, collapsedCount + ' → ' + expandedCount);
   // ---- 段 1：目录树编辑（草稿，不落盘）----
   sec('1', '目录树编辑');
   const addedSub = await addDir('2_WIP', 'TestSub');
@@ -418,7 +373,7 @@ async function mainFlow() {
   check(S1, '编辑只改草稿：磁盘 standardTrees 仍是单棵默认树', diskBeforeSave.standardTrees.trees.length === 1 && diskBeforeSave.standardTrees.trees[0].dirs.length === 45, diskBeforeSave.standardTrees.trees.length);
   // ---- 段 2：树名校验 / 上传 / 3 棵上限 / 切换生效树 / 缺路径阻止保存 ----
   sec('2', '上传/校验/缺路径阻止保存');
-  await pressTreeAction('Default', '.st-rename');
+  await pressTreeTool('Default', '.st-tool-rename');
   await waitFor(async () => (await dialogTitle()) === '重命名目录树', 4000);
   await setInput('.wb-dialog .st-name-input', '2Bad');
   await clickDialogPrimary();
@@ -449,7 +404,7 @@ async function mainFlow() {
   await dialogClosed();
   check(S2, '上传结构重复（顺序/大小写不同）被拦截且不新增', dupPrefill === 'MineDup' && !!dupStructMsg && (await treeNames()).length === 2, dupErrText);
   pickFolderRes = { ok: false, error: 'empty-tree' };
-  await click('.st-upload');
+  await press('.st-upload');
   const emptyMsg = await waitFor(async () => (await run("document.querySelector('.st-msg').textContent")).indexOf('没有可用子目录') !== -1, 4000);
   check(S2, '上传空文件夹被拒并给出可读原因（不弹命名框）', !!emptyMsg && (await treeNames()).length === 2 && (await run("document.querySelectorAll('.wb-dialog').length")) === 0, await run("document.querySelector('.st-msg').textContent"));
   const cnThirdPrefill = await uploadDialog({ ok: true, name: '中文树', dirs: ['t1', 't1/t2'] });
@@ -460,7 +415,7 @@ async function mainFlow() {
   const uploadHint = await run("document.querySelector('.st-upload-hint').textContent");
   check(S2, '中文文件夹名输入合法英文名 Third 后新增第三棵树；达 3 棵上限：上传按钮禁用并提示', cnThirdPrefill === '' && threeReady && uploadDisabled === true && uploadHint.indexOf('上限') !== -1, uploadHint);
   // 树名重名（大小写不敏感）与合法改名
-  await pressTreeAction('Mine', '.st-rename');
+  await pressTreeTool('Mine', '.st-tool-rename');
   await waitFor(async () => (await dialogTitle()) === '重命名目录树', 4000);
   await setInput('.wb-dialog .st-name-input', 'DEFAULT');
   await clickDialogPrimary();
@@ -474,7 +429,7 @@ async function mainFlow() {
   const backMine = await renameTreeViaUi('MineA', 'Mine');
   check(S2, '树重命名可改回 Mine', backMine && (await treeNames()).join(',') === 'Default,Mine,Third');
   // 切换生效树 → 预设缺路径标红、保存被阻止
-  await pressTreeAction('Mine', '.st-activate');
+  await pressTreeTool('Mine', '.st-tool-activate');
   const activated = await waitFor(async () => (await activeTreeName()) === 'Mine', 4000);
   const missing = await waitFor(async () => (await missingTagRows()).length === 2, 4000);
   const warnText = await run("document.querySelector('.np-path-warn').textContent");
@@ -488,7 +443,7 @@ async function mainFlow() {
   const statusBlocked = await run("document.querySelector('.set-status').textContent");
   const diskBlocked = diskSettings();
   check(S2, '缺路径时保存被阻止并写明受影响标签，磁盘未改', !!saveErrShown && saveErrShown.indexOf('设计2D') !== -1 && saveErrShown.indexOf('需求资料') !== -1 && statusBlocked === '保存失败' && diskBlocked.standardTrees.trees.length === 1 && diskBlocked.standardTrees.activeId === 'default', String(saveErrShown));
-  await pressTreeAction('Default', '.st-activate');
+  await pressTreeTool('Default', '.st-tool-activate');
   await waitFor(async () => (await activeTreeName()) === 'Default', 4000);
   const clearedMissing = await waitFor(async () => (await missingTagRows()).length === 0 && (await run("document.querySelector('.np-path-warn').hidden")) === true, 4000);
   check(S2, '切回包含路径的 Default 后标红消失、警告清空', !!clearedMissing);
@@ -503,7 +458,7 @@ async function mainFlow() {
   }, 8000);
   check(S2, '保存落盘 3 棵树与生效树（编辑后的目录，含仅改大小写的目录）', !!savedTrees && savedTrees.trees[0].dirs.length === 45 && savedTrees.trees[0].dirs.indexOf('2_WIP/TestSub') === -1 && savedTrees.trees[0].dirs.indexOf('2_wip/01_2D') !== -1 && JSON.stringify(savedTrees.trees[1].dirs) === JSON.stringify(['a', 'a/b', 'x']) && JSON.stringify(savedTrees.trees[2].dirs) === JSON.stringify(['t1', 't1/t2']), JSON.stringify(savedTrees && savedTrees.trees.map((t) => [t.name, t.dirs.length])));
   check(S2, '保存状态为已保存', (await run("document.querySelector('.set-status').textContent")) === '已保存');
-  await pressTreeAction('Default', '.st-delete');
+  await pressTreeTool('Default', '.st-tool-delete');
   const delActiveMsg = await waitFor(async () => (await run("document.querySelector('.st-msg').textContent")).indexOf('当前生效') !== -1, 3000);
   check(S2, '不能删除当前生效树（提示先另选）', !!delActiveMsg && (await treeNames()).length === 3, await run("document.querySelector('.st-msg').textContent"));
   const delThird = await deleteTreeViaUi('Third');
@@ -743,7 +698,7 @@ async function mainFlow() {
   check(S7, '恢复默认/保存仍保留 mindmap/dockOrder/layout/项目', preservedOk());
   // 未保存修改 + 打开弹窗 → 切走释放草稿并关闭弹窗
   await setInput('input.set-input:not(.is-num)', '未保存名称');
-  await pressTreeAction('Default', '.st-rename');
+  await pressTreeTool('Default', '.st-tool-rename');
   const dialogBeforeLeave = await waitFor(async () => (await dialogTitle()) === '重命名目录树', 4000);
   await run("window.Workbench.kernel.open('home')");
   const closedOnLeave = await waitFor(async () => run("document.querySelectorAll('.wb-dialog').length === 0"), 4000);

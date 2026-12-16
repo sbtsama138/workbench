@@ -1,11 +1,13 @@
 /**
- * 设置页 · 「标准目录树」可视化编辑区块
+ * 设置页 · 「标准目录树」资源管理器区块（左树右详情双栏 + 顶部图标工具条）
  * ---------------------------------------------------------------
  * 只操作设置页草稿（draft = { trees, activeId }），不读写 storage；
  * 保存 / 放弃 / 恢复默认由 settings/module.js 统一编排。
+ * 布局：顶部图标工具条（添加根目录 / 上传本地文件夹 / 设为当前生效 / 重命名 / 删除）+
+ *       左侧可展开目录树（folder 图标、chevron 折叠、选中高亮）+ 右侧选中项详情与子项列表。
  * 目录编辑（逐行加子目录、重命名联动子孙、连带删除子树）、树 CRUD（重命名 / 删除 /
- * 设为当前）、上传本地文件夹（wbProject.pickTreeFolder）都在这里；
- * 每棵树的结构/名称/上限规则来自纯逻辑 WBTreeModel。
+ * 设为当前生效）、上传本地文件夹（wbProject.pickTreeFolder）都在这里；
+ * 每棵树的结构 / 名称 / 上限规则来自纯逻辑 WBTreeModel，视图拼装来自 WBTreeView。
  * 对外：window.WBTreeUI = { create(opts) }
  *   opts: { uid: Function, onChange: Function(state) }
  */
@@ -15,6 +17,7 @@
   var O = root.WBOverlay;
   var TM = root.WBTreeModel;
   var D = root.WBTreeUIDialogs;
+  var V = root.WBTreeView;
 
   function el(tag, cls, text) {
     var node = document.createElement(tag);
@@ -23,74 +26,90 @@
     return node;
   }
 
-  function press(node, fn) {
-    if (node.tagName === 'BUTTON') node.type = 'button';
-    O.pressClick(node, fn);
-    return node;
-  }
-
-  function cloneTrees(trees) {
-    return trees.map(function (t) {
-      return { id: t.id, name: t.name, dirs: t.dirs.slice() };
-    });
-  }
-
-  function uploadErrorText(code) {
-    var map = {
-      'empty-tree': '所选文件夹里没有可用子目录，无法创建目录树',
-      'no-permission': '没有权限读取该文件夹',
-      'not-a-directory': '所选路径不是有效文件夹',
-      'invalid-path': '所选路径无效',
-      'dialog-failed': '无法打开文件夹选择窗口',
-      canceled: '已取消上传',
-    };
-    if (typeof code === 'string' && map[code]) return map[code];
-    return typeof code === 'string' && code ? code : '未知错误';
+  function iconEl(name, cls) {
+    var img = el('img', 'ex-ico' + (cls ? ' ' + cls : ''));
+    img.src = '../assets/icons/' + name + '.png';
+    img.alt = '';
+    img.draggable = false;
+    return img;
   }
 
   function create(opts) {
     var options = opts || {};
     var draft = { trees: [], activeId: '' };
-    var editingId = '';
+    var selected = { kind: '', treeId: '', path: '' };
+    var collapsed = {};
     var uploadBusy = false;
     var destroyed = false;
     var message = { text: '', kind: '' };
 
-    var rootEl = el('section', 'set-sec st-sec');
-    var head = el('div', 'np-head');
+    var rootEl = el('section', 'set-sec st-sec st-explorer');
+    var head = el('div', 'ex-head st-head');
     head.appendChild(el('h3', 'set-sec-title', '标准目录树'));
-    var uploadBtn = el('button', 'btn btn-sm st-upload', '上传本地文件夹');
-    head.appendChild(uploadBtn);
+    var countEl = el('span', 'ex-count st-count');
+    head.appendChild(countEl);
+    var toolbar = el('div', 'ex-toolbar st-toolbar');
+    var tools = {};
+    var toolDefs = [
+      { act: 'st-add-root', icon: 'plus', title: '添加根目录', cls: 'st-tool-add-root' },
+      { act: 'st-upload', icon: 'upload', title: '上传本地文件夹', cls: 'st-upload' },
+      { act: 'st-activate', icon: 'check', title: '设为当前生效', cls: 'st-tool-activate' },
+      { act: 'st-rename', icon: 'edit', title: '重命名选中项', cls: 'st-tool-rename' },
+      { act: 'st-delete', icon: 'trash', title: '删除选中项', cls: 'st-tool-delete' },
+    ];
+    toolDefs.forEach(function (d) {
+      var b = el('button', 'ex-tool st-tool ' + d.cls);
+      b.type = 'button';
+      b.title = d.title;
+      b.setAttribute('aria-label', d.title);
+      b.dataset.act = d.act;
+      b.appendChild(iconEl(d.icon));
+      toolbar.appendChild(b);
+      tools[d.act] = b;
+    });
+    head.appendChild(toolbar);
     rootEl.appendChild(head);
-    var lead = el(
-      'p',
-      'set-hint',
-      '新建项目按当前生效的目录树建目录，新建项目预设的标签路径也从当前生效树里选。最多保留 ' +
-        TM.MAX_TREES +
-        ' 棵；结构完全相同（清洗排序后的目录集合）的树不能并存；结构判重不区分大小写。'
+    rootEl.appendChild(
+      el(
+        'p',
+        'set-hint',
+        '新建项目按当前生效的目录树建目录，新建项目预设的标签路径也从当前生效树里选。最多保留 ' +
+          TM.MAX_TREES +
+          ' 棵；结构完全相同（清洗排序后的目录集合）的树不能并存；结构判重不区分大小写。'
+      )
     );
-    rootEl.appendChild(lead);
     var uploadHint = el('p', 'set-hint st-upload-hint', '');
     rootEl.appendChild(uploadHint);
     var msgEl = el('div', 'st-msg');
     msgEl.hidden = true;
     rootEl.appendChild(msgEl);
-    var listEl = el('div', 'st-tree-list');
-    rootEl.appendChild(listEl);
-    var editorEl = el('div', 'st-editor');
-    rootEl.appendChild(editorEl);
+
+    var bodyEl = el('div', 'ex-body');
+    var listPane = el('div', 'ex-list');
+    listPane.appendChild(el('div', 'ex-pane-title', '目录树 / 目录'));
+    var treeEl = el('div', 'ex-tree st-tree-pane');
+    treeEl.setAttribute('role', 'tree');
+    listPane.appendChild(treeEl);
+    var detailEl = el('div', 'ex-detail st-detail');
+    bodyEl.appendChild(listPane);
+    bodyEl.appendChild(detailEl);
+    rootEl.appendChild(bodyEl);
 
     function findTree(id) {
       for (var i = 0; i < draft.trees.length; i++) if (draft.trees[i].id === id) return draft.trees[i];
       return null;
     }
 
-    function editingTree() {
-      return findTree(editingId) || TM.activeTree(draft) || draft.trees[0] || null;
+    function selectedTree() {
+      return selected.treeId ? findTree(selected.treeId) : null;
+    }
+
+    function currentTree() {
+      return selectedTree() || TM.activeTree(draft) || draft.trees[0] || null;
     }
 
     function getState() {
-      return { trees: cloneTrees(draft.trees), activeId: draft.activeId };
+      return { trees: V.cloneTrees(draft.trees), activeId: draft.activeId };
     }
 
     function setMessage(text, kind) {
@@ -102,9 +121,21 @@
       if (typeof options.onChange === 'function') options.onChange(getState());
     }
 
+    function ensureSelection() {
+      if (selected.kind === 'tree' && findTree(selected.treeId)) return;
+      if (selected.kind === 'dir') {
+        var t = findTree(selected.treeId);
+        if (t && t.dirs.indexOf(selected.path) !== -1) return;
+      }
+      var fallback = TM.activeTree(draft) || draft.trees[0] || null;
+      selected = fallback ? { kind: 'tree', treeId: fallback.id, path: '' } : { kind: '', treeId: '', path: '' };
+    }
+
     function replaceTree(id, nextTree) {
       draft.trees = draft.trees.map(function (t) {
-        return t.id === id ? { id: nextTree.id, name: nextTree.name, dirs: nextTree.dirs.slice() } : { id: t.id, name: t.name, dirs: t.dirs.slice() };
+        return t.id === id
+          ? { id: nextTree.id, name: nextTree.name, dirs: nextTree.dirs.slice() }
+          : { id: t.id, name: t.name, dirs: t.dirs.slice() };
       });
     }
 
@@ -116,110 +147,25 @@
       msgEl.dataset.kind = message.kind || '';
     }
 
-    function renderUpload() {
+    function render() {
+      ensureSelection();
+      var active = findTree(draft.activeId);
+      countEl.textContent = draft.trees.length + ' 棵树 · 当前 ' + (active ? active.name : '无');
       var full = draft.trees.length >= TM.MAX_TREES;
-      uploadBtn.disabled = full || uploadBusy || destroyed;
+      var selTree = selectedTree();
+      tools['st-add-root'].disabled = !selTree;
+      tools['st-upload'].disabled = full || uploadBusy || destroyed;
+      tools['st-activate'].disabled = !selTree || selTree.id === draft.activeId;
+      tools['st-rename'].disabled = !selTree;
+      tools['st-delete'].disabled = !selTree || (selected.kind === 'tree' && draft.trees.length <= 1);
       uploadHint.textContent = uploadBusy
         ? '正在读取文件夹…'
         : full
           ? '已达 ' + TM.MAX_TREES + ' 棵上限，删除一棵目录树后才能继续上传'
           : '从本地文件夹扫描子目录生成一棵新目录树（只新增，不改已有树）';
-    }
-
-    function renderList() {
-      listEl.innerHTML = '';
-      if (!draft.trees.length) {
-        listEl.appendChild(el('div', 'np-empty', '还没有目录树。'));
-        return;
-      }
-      draft.trees.forEach(function (t) {
-        var active = t.id === draft.activeId;
-        var card = el('div', 'st-tree' + (active ? ' is-active' : '') + (t.id === editingId ? ' is-editing' : ''));
-        card.dataset.id = t.id;
-        card.dataset.name = t.name;
-        var rowHead = el('div', 'st-tree-head');
-        rowHead.appendChild(el('span', 'st-tree-name', t.name));
-        if (active) rowHead.appendChild(el('span', 'np-badge st-badge-active', '当前生效'));
-        rowHead.appendChild(el('span', 'st-dir-count', t.dirs.length + ' 个目录'));
-        var actions = el('div', 'np-card-actions');
-        var editBtn = press(el('button', 'np-mini st-edit-dirs', '目录'), function () {
-          editingId = t.id;
-          render();
-        });
-        editBtn.disabled = t.id === editingId;
-        var actBtn = press(el('button', 'np-mini st-activate', active ? '已生效' : '设为当前'), function () {
-          activateTree(t.id);
-        });
-        actBtn.disabled = active;
-        var renameBtn = press(el('button', 'np-mini st-rename', '重命名'), function () {
-          openRenameTreeDialog(t.id);
-        });
-        var delBtn = press(el('button', 'np-mini is-danger st-delete', '删除'), function () {
-          askDeleteTree(t.id);
-        });
-        delBtn.disabled = draft.trees.length <= 1;
-        actions.appendChild(editBtn);
-        actions.appendChild(actBtn);
-        actions.appendChild(renameBtn);
-        actions.appendChild(delBtn);
-        rowHead.appendChild(actions);
-        card.appendChild(rowHead);
-        listEl.appendChild(card);
-      });
-    }
-
-    function renderEditor() {
-      editorEl.innerHTML = '';
-      var tree = editingTree();
-      if (!tree) {
-        editorEl.appendChild(el('div', 'st-empty', '暂无目录树，请先恢复默认或上传本地文件夹。'));
-        return;
-      }
-      editingId = tree.id;
-      var headRow = el('div', 'st-editor-head');
-      headRow.appendChild(el('strong', 'st-editor-title', '目录清单：' + tree.name));
-      headRow.appendChild(el('span', 'set-hint', '共 ' + tree.dirs.length + ' 个目录'));
-      var addRootBtn = press(el('button', 'btn btn-sm st-add-root', '添加根目录'), function () {
-        openAddDirDialog('');
-      });
-      headRow.appendChild(addRootBtn);
-      editorEl.appendChild(headRow);
-      var list = el('div', 'st-dir-list');
-      tree.dirs.forEach(function (rel) {
-        var parts = rel.split('/');
-        var row = el('div', 'st-dir-row');
-        row.dataset.path = rel;
-        row.dataset.depth = String(parts.length);
-        row.style.paddingLeft = 8 + (parts.length - 1) * 16 + 'px';
-        row.appendChild(el('span', 'st-dir-name', parts[parts.length - 1]));
-        row.appendChild(el('span', 'st-dir-path', rel));
-        var acts = el('span', 'st-dir-actions');
-        acts.appendChild(
-          press(el('button', 'np-mini st-add-sub', '添加子目录'), function () {
-            openAddDirDialog(rel);
-          })
-        );
-        acts.appendChild(
-          press(el('button', 'np-mini st-rename-dir', '重命名'), function () {
-            openRenameDirDialog(rel);
-          })
-        );
-        acts.appendChild(
-          press(el('button', 'np-mini is-danger st-del-dir', '删除'), function () {
-            askDeleteDir(rel);
-          })
-        );
-        row.appendChild(acts);
-        list.appendChild(row);
-      });
-      editorEl.appendChild(list);
-    }
-
-    function render() {
       renderMessage();
-      renderUpload();
-      renderList();
-      renderEditor();
+      treeEl.innerHTML = V.renderTreeHtml(draft.trees, draft.activeId, selected, collapsed);
+      detailEl.innerHTML = V.renderDetailHtml(draft.trees, draft.activeId, selected);
     }
 
     // ---------------- 树操作 ----------------
@@ -239,7 +185,7 @@
       }
       draft.trees = res.trees;
       draft.activeId = res.activeId;
-      editingId = id;
+      selected = { kind: 'tree', treeId: id, path: '' };
       setMessage('已将「' + (t ? t.name : id) + '」设为当前生效目录树', 'ok');
       emitChange();
     }
@@ -288,14 +234,14 @@
           if (!res.ok) return fail(res.error);
           draft.trees = res.trees;
           draft.activeId = res.activeId;
-          if (editingId === id) editingId = draft.activeId;
+          if (selected.treeId === id) selected = { kind: '', treeId: '', path: '' };
           setMessage('已删除目录树「' + t.name + '」', 'ok');
           emitChange();
         },
       });
     }
 
-    // ---------------- 上传 ----------------
+    // ---------------- 上传本地文件夹 ----------------
 
     function openUploadNameDialog(res) {
       var scanned = Array.isArray(res.dirs) ? res.dirs.length : 0;
@@ -318,7 +264,8 @@
           if (!draft.trees.some(function (t) { return t.id === draft.activeId; })) {
             draft.activeId = draft.trees[0].id;
           }
-          editingId = merged.tree.id;
+          selected = { kind: 'tree', treeId: merged.tree.id, path: '' };
+          delete collapsed['t:' + merged.tree.id];
           setMessage('已添加目录树「' + merged.tree.name + '」（' + merged.tree.dirs.length + ' 个目录）', 'ok');
           emitChange();
         },
@@ -355,7 +302,7 @@
               return;
             }
             if (!res.ok) {
-              setMessage('上传失败：' + uploadErrorText(res.error), 'error');
+              setMessage('上传失败：' + V.uploadErrorText(res.error), 'error');
               render();
               return;
             }
@@ -372,11 +319,11 @@
 
     // ---------------- 目录操作 ----------------
 
-    function openAddDirDialog(parentRel) {
-      var tree = editingTree();
+    function openAddDirDialog(parentRel, treeArg) {
+      var tree = treeArg || currentTree();
       if (!tree) return;
       D.input({
-        title: '添加子目录',
+        title: parentRel ? '添加子目录' : '添加根目录',
         hint: parentRel
           ? '在「' + parentRel + '」下添加子目录。只填单级目录名，不能包含斜杠与非法字符。'
           : '添加根目录。只填单级目录名，不能包含斜杠与非法字符。',
@@ -385,17 +332,19 @@
         width: 460,
         okLabel: '添加',
         onSubmit: function (value, fail) {
-          var res = TM.addSubdir(tree.dirs, parentRel, value);
+          var res = TM.addSubdir(tree.dirs, parentRel || '', value);
           if (!res.ok) return fail(res.error);
           replaceTree(tree.id, { id: tree.id, name: tree.name, dirs: res.dirs });
+          selected = { kind: 'dir', treeId: tree.id, path: res.path };
+          delete collapsed['d:' + tree.id + ':' + res.path];
           setMessage('已添加目录「' + res.path + '」', 'ok');
           emitChange();
         },
       });
     }
 
-    function openRenameDirDialog(rel) {
-      var tree = editingTree();
+    function openRenameDirDialog(rel, treeArg) {
+      var tree = treeArg || selectedTree();
       if (!tree) return;
       var parts = rel.split('/');
       D.input({
@@ -409,14 +358,18 @@
           var res = TM.renameDir(tree.dirs, rel, value);
           if (!res.ok) return fail(res.error);
           replaceTree(tree.id, { id: tree.id, name: tree.name, dirs: res.dirs });
+          if (selected.kind === 'dir' && selected.treeId === tree.id) {
+            if (selected.path === rel) selected.path = res.path;
+            else if (selected.path.indexOf(rel + '/') === 0) selected.path = res.path + selected.path.slice(rel.length);
+          }
           setMessage('已将目录「' + rel + '」重命名为「' + res.path + '」', 'ok');
           emitChange();
         },
       });
     }
 
-    function askDeleteDir(rel) {
-      var tree = editingTree();
+    function askDeleteDir(rel, treeArg) {
+      var tree = treeArg || selectedTree();
       if (!tree) return;
       var key = TM.dirKey(rel);
       var childCount = tree.dirs.filter(function (d) {
@@ -435,20 +388,84 @@
           var res = TM.removeDir(tree.dirs, rel);
           if (!res.ok) return fail(res.error);
           replaceTree(tree.id, { id: tree.id, name: tree.name, dirs: res.dirs });
+          if (
+            selected.kind === 'dir' &&
+            selected.treeId === tree.id &&
+            (selected.path === rel || selected.path.indexOf(rel + '/') === 0)
+          ) {
+            var parent = rel.indexOf('/') === -1 ? '' : rel.slice(0, rel.lastIndexOf('/'));
+            selected = parent ? { kind: 'dir', treeId: tree.id, path: parent } : { kind: 'tree', treeId: tree.id, path: '' };
+          }
           setMessage('已删除目录「' + rel + '」' + (res.removed > 1 ? '及其子目录' : ''), 'ok');
           emitChange();
         },
       });
     }
 
+    // ---------------- 事件（pressClick 委托） ----------------
+
+    function onAction(e) {
+      var btn = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
+      if (!btn || !rootEl.contains(btn) || btn.disabled) return;
+      var act = btn.dataset.act;
+      var kind = btn.dataset.kind || '';
+      if (act === 'st-select') {
+        if (kind === 'tree' && findTree(btn.dataset.id)) {
+          selected = { kind: 'tree', treeId: btn.dataset.id, path: '' };
+        } else if (kind === 'dir' && findTree(btn.dataset.tree)) {
+          selected = { kind: 'dir', treeId: btn.dataset.tree, path: btn.dataset.path };
+        }
+        setMessage('', '');
+        render();
+      } else if (act === 'st-toggle') {
+        if (kind === 'tree') {
+          var kt = 't:' + btn.dataset.id;
+          collapsed[kt] = !collapsed[kt];
+        } else {
+          var kd = 'd:' + btn.dataset.tree + ':' + btn.dataset.path;
+          collapsed[kd] = !collapsed[kd];
+        }
+        render();
+      } else if (act === 'st-add-root') {
+        var tr = findTree(btn.dataset.tree) || selectedTree();
+        if (tr) openAddDirDialog('', tr);
+      } else if (act === 'st-add-sub') {
+        var ta = findTree(btn.dataset.tree) || selectedTree();
+        if (ta) openAddDirDialog(btn.dataset.path || '', ta);
+      } else if (act === 'st-upload') {
+        uploadFolder();
+      } else if (act === 'st-activate') {
+        var id = btn.dataset.id || (selectedTree() ? selectedTree().id : '');
+        if (id) activateTree(id);
+      } else if (act === 'st-rename') {
+        if (selected.kind === 'dir') openRenameDirDialog(selected.path, selectedTree());
+        else if (selected.kind === 'tree') openRenameTreeDialog(selected.treeId);
+        else if (btn.dataset.id) openRenameTreeDialog(btn.dataset.id);
+      } else if (act === 'st-rename-dir') {
+        var t1 = findTree(btn.dataset.tree);
+        if (t1) openRenameDirDialog(btn.dataset.path, t1);
+      } else if (act === 'st-delete') {
+        if (selected.kind === 'dir') askDeleteDir(selected.path, selectedTree());
+        else if (selected.kind === 'tree') askDeleteTree(selected.treeId);
+        else if (btn.dataset.id) askDeleteTree(btn.dataset.id);
+      } else if (act === 'st-del-dir') {
+        var t2 = findTree(btn.dataset.tree);
+        if (t2) askDeleteDir(btn.dataset.path, t2);
+      }
+    }
+
+    O.pressClick(rootEl, onAction);
+
     // ---------------- 对外 ----------------
 
     function setState(next) {
-      var norm = TM.normalizeState(next);
-      draft = norm;
-      if (!draft.trees.some(function (t) { return t.id === editingId; })) {
-        editingId = draft.activeId || (draft.trees[0] ? draft.trees[0].id : '');
+      draft = TM.normalizeState(next);
+      if (selected.kind === 'tree' && !findTree(selected.treeId)) selected = { kind: '', treeId: '', path: '' };
+      if (selected.kind === 'dir') {
+        var t = findTree(selected.treeId);
+        if (!t || t.dirs.indexOf(selected.path) === -1) selected = { kind: '', treeId: '', path: '' };
       }
+      ensureSelection();
       setMessage('', '');
       render();
     }
@@ -467,7 +484,6 @@
       rootEl.innerHTML = '';
     }
 
-    uploadBtn.addEventListener('click', uploadFolder);
     render();
 
     return {

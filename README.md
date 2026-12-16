@@ -1,14 +1,16 @@
-# 中文个人工作台 v0.0.6
+# 中文个人工作台 v0.0.7
 
 Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需命令行。
 
 ## 功能
 
-- **首页 · 项目生命线**（替代原工作流画布）：顶部横向阶段主轴（默认 `M0 → M1EM → M1 → M2EM → M2 → Freeze`，可改名 / 增删），已过阶段打勾、当前阶段放大并向下贯穿一条浅蓝光带、未来阶段空心；下方按类别分组的交付物泳道与阶段列严格对齐
-  - 格子三态循环：必须（实心圆）→ 可选（半圆）→ 不需要（横杠），点击即保存
-  - 当前阶段的必须 / 可选项带进度点：未开始 → 进行中 → 已交付（点进度点循环），顶栏汇总本阶段必须项已交付数
-  - 完整管理：点阶段设当前 / 改名 / 删除 / 新增；类别折叠、增删改；交付物增删改（名称 / 描述 / 所属类别）；项目下拉切换
-  - 首页是当前项目的生命周期视图；首次打开旧项目会自动补齐默认交付物模板与生命周期数据
+- **首页 · 项目阶段甘特图**（替代原工作流画布）：横向可滚动的月份 + 日期刻度时间轴（今天蓝色竖线贯穿全图）；左侧固定列放阶段条带与交付物行，右侧按日期定位
+  - 阶段条带：名称 + 起止日期（`YYYY-MM-DD`，含端点、`end >= start`）；默认 6 个阶段 `M0 → M1EM → M1 → M2EM → M2 → Freeze` 各 14 天从项目创建当天起顺排；点阶段可改名 / 改起止日期 / 删除（至少保留 1 个，并清理该阶段的要求与进度键）/ 新增（默认从最后阶段结束次日开始 14 天）
+  - 当前阶段按今天自动判定（落在区间内取最近开始者；空档取最近已开始阶段；早于全部取第一个，晚于全部取最后一个），当前阶段条带高亮，顶栏汇总本阶段必须项已交付数
+  - 阶段条带可按住拖动重排：保留各阶段原时长，从最早开始日按新顺序依次顺延（拖放后抑制误点击）
+  - 交付物行按类别分组、按日期分段：必须（实心圆/实心条）/ 可选（浅色描边）/ 不需要（留空），点击分段循环三态；必须 / 可选项带进度点（未开始 / 进行中 / 已交付），可逐阶段补录，当前阶段高亮
+  - 完整管理：类别折叠、增删改；交付物增删改（名称 / 描述 / 所属类别）；项目下拉切换
+  - 首页是当前项目的生命周期视图；首次打开旧项目会自动补齐默认 16949 检查表内容与阶段日期
 - **项目管理**（第 2 个模块，左侧栏切换；与本页共用同一份项目列表，切换项目两边同步）：
   - 顶部固定项目标签，点击下拉切换项目或「＋ 新建项目…」；新建时选父目录，按设置页「标准目录树」当前生效树的目录建标准资料树（默认 `Default` 树来自 `assets/project-template.json`：`1_INCOMING_DATA` / `2_WIP` 七个分类 / `3_DELIVERY` / `4_DOCS` 33 个编号目录 / `5_MISCELLANEOUS`）
   - 新建项目默认 **0 版块**（未配置「新建项目预设」时不创建版块、不写项目索引）；在项目里可新增自定义版块、改名、移除（允许删到 0 个）；版块顺序与显隐按项目各自独立；每个版块下建「标签」＝名称 + 索引名 + 目标目录，建标签时同步生成同名 `.md` 索引
@@ -19,10 +21,10 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
   - 右下角 4 个纯图标按钮：添加版块、移除版块、打开根目录、设置，名称悬停显示；按住 1 秒进入拖拽排序（新建项目入口在顶部项目标签下拉里）
 - **设置**（第 3 个模块）：
   - 工作台名称（最多 20 字）与左侧导航栏配色（背景 / 文字两色，输入即预览，保存才落盘；对比度 <4.5 只提示）
-  - **标准目录树**：默认单棵 `Default`（45 个目录）；最多 3 棵、至少 1 棵，名称 `^[A-Za-z][A-Za-z0-9]*$`（1–20 字符，大小写不敏感重名），结构（清洗排序后的目录集合、大小写不敏感）不能重复；可逐行添加子目录、重命名（子孙前缀自动联动）、连带删除子树；可上传本地文件夹扫描成新树；切换当前生效树决定新建项目建哪些目录
-  - **交付物模板**：全局维护 5 类 31 项检查项（类别代号 / 名称 / 检查项名称 / 描述）；新建项目时复制一份独立副本到项目 `lifecycle`，之后各项目自由增删改，互不影响
+  - **标准目录树**（资源管理器：左树右详情双栏 + 顶部图标工具条）：默认单棵 `Default`（45 个目录）；最多 3 棵、至少 1 棵，名称 `^[A-Za-z][A-Za-z0-9]*$`（1–20 字符，大小写不敏感重名），结构（清洗排序后的目录集合、大小写不敏感）不能重复；左侧可展开树（folder 图标、折叠、选中高亮），右侧显示选中项详情与子项列表（添加子目录 / 重命名 / 删除）；可逐行添加子目录、重命名（子孙前缀自动联动）、连带删除子树；可上传本地文件夹扫描成新树（只新增，不改已有树）；顶部工具条：添加根目录 / 上传本地文件夹 / 设为当前生效 / 重命名选中项 / 删除选中项（不能删当前生效树，至少保留 1 棵）；切换当前生效树决定新建项目建哪些目录
+  - **16949 检查表**（资源管理器：左树右详情双栏 + 顶部图标工具条）：全局维护 5 类 31 项检查项（类别代号 / 名称 / 检查项名称 / 描述）；左侧类别 / 检查项树可展开折叠与选中，右侧显示详情、子项列表与编辑 / 删除入口；新建项目时复制一份独立副本到项目 `lifecycle`，之后各项目自由增删改，互不影响；删光类别保存为合法空检查表 `{ groups: [], items: [] }`（不会还原默认）；设置文件导出 / 导入不包含也不覆盖该表
   - **新建项目预设**：版块 / 标签 / 按日期归档；标签路径从草稿当前生效的目录树里点选。切换/编辑目录树导致预设标签路径缺失时**不静默丢标签**：相关标签标红、列出受影响标签、保存被阻止，改标签或切回后在保存
-  - **配置文件导出 / 导入**：导出为 JSON（只含工作台名称、导航栏配色、标准目录树、新建项目预设 4 项，不含项目/画布配色/布局）；导入严格校验（坏 JSON / 版本 / 颜色 / 名称 / 树名 / 目录 / 预设路径等整份拒绝，8MB 上限，支持 UTF-8 BOM、拒绝 UTF-16）。目录树按结构合并：同结构同名复用、同结构不同名给现有树改名（保留 id 不新增）、新结构按导入名新增；合并超过 3 棵时弹「保留 3 棵目录树」恰好选 3 棵并单选 1 棵生效，再按所选生效树校验预设；确认后只覆写上面 4 个设置键，保留 mindmap / dockOrder / layout / 项目；取消任何一步都不改数据
+  - **配置文件导出 / 导入**：导出为 JSON（只含工作台名称、导航栏配色、标准目录树、新建项目预设 4 项，不含项目/画布配色/布局/16949 检查表）；导入严格校验（坏 JSON / 版本 / 颜色 / 名称 / 树名 / 目录 / 预设路径等整份拒绝，8MB 上限，支持 UTF-8 BOM、拒绝 UTF-16）。目录树按结构合并：同结构同名复用、同结构不同名给现有树改名（保留 id 不新增）、新结构按导入名新增；合并超过 3 棵时弹「保留 3 棵目录树」恰好选 3 棵并单选 1 棵生效，再按所选生效树校验预设；确认后只覆写上面 4 个设置键，保留 mindmap / dockOrder / layout / 项目 / 16949 检查表；取消任何一步都不改数据
 - 模块化框架 + 统一通信总线；单个模块崩溃不影响其他模块
 
 ## 目录
@@ -39,12 +41,12 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 - `src/core/storage.js`：渲染进程唯一数据写入口
 - `src/core/overlay.js`：弹窗与下拉菜单（`openDialog` / `dropdown` / `closeTransient` / `pressClick`）
 - `src/modules/manifest.js`：模块与模块内部脚本清单
-- `src/modules/home/`：首页模块（阶段生命线 + 交付物泳道）
-  - `lifecycle-model.js`：生命周期纯逻辑（默认模板 / 规范化 / 三态循环 / 汇总，Node 可 require，`lib/store.js` 迁移共用）
-  - `lifecycle-ui.js`：首页渲染（顶栏、生命线、泳道矩阵、图例、空态）
-  - `lifecycle-dialogs.js`：交付物 / 类别 / 阶段编辑弹窗
-  - `module.js`：模块入口、事件委托、storage 写入与项目切换
-  - `src/lifecycle.css`：首页生命线样式
+- `src/modules/home/`：首页模块（阶段甘特图 + 交付物泳道）
+  - `lifecycle-model.js`：生命周期纯逻辑（默认 16949 检查表 / 旧键迁移 / 日期工具 / 自动当前阶段 / 阶段重排 / 三态循环 / 汇总，Node 可 require，`lib/store.js` 迁移共用）
+  - `lifecycle-ui.js`：首页渲染（顶栏、时间轴表头、阶段条带、交付物分段与进度点、图例、空态）
+  - `lifecycle-dialogs.js`：交付物 / 类别 / 阶段（名称与起止日期）编辑弹窗
+  - `module.js`：模块入口、事件委托、阶段拖拽重排与点击抑制、storage 写入与项目切换
+  - `src/lifecycle.css`：首页甘特图样式（含共享 `lc-form` 表单类，16949 弹窗复用）
 - `src/modules/project/`：项目管理模块
   - `module.js`：骨架、项目切换、标签增删改、设置与清理入口（拖放已拆到 `drop.js`）
   - `drop.js`：拖文件归档（拖放闸门、冲突处理、批量移动、统计文案）
@@ -63,10 +65,12 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
   - `settings-tree-merge.js`：导入目录树合并 / 3 选校验 / 按所选生效树校验导入预设
   - `settings-file.js`：设置文件格式、严格解析、序列化、只覆写 4 个设置键
   - `theme.js`：订阅 store 事件写侧栏 CSS 变量，开机即生效
-  - `preset-ui.js` / `tree-ui.js` / `tree-ui-dialogs.js` / `settings-file-ui.js` / `template-ui.js` / `color-row.js` / `default-reset.js`：设置页各区块与弹窗（草稿交互，不直接写 storage）
-  - `module.js`：设置页骨架、草稿保存（一次 `storage.update` 写 5 项：名称 / 配色 / 标准目录树 / 新建项目预设 / 交付物模板）、回滚、恢复默认、导入套用后刷新
+  - `preset-ui.js` / `tree-ui.js` / `tree-view.js` / `tree-ui-dialogs.js` / `settings-file-ui.js` / `template16949-ui.js` / `template16949-dialogs.js` / `color-row.js` / `default-reset.js`：设置页各区块与弹窗（草稿交互，不直接写 storage）；标准目录树与 16949 检查表为「左树右详情」资源管理器（`tree-ui.js` 管工具栏 / 选中 / 草稿操作，`tree-view.js` 拼左树右详情 HTML；16949 的树 / 详情与类别、检查项弹窗在 `template16949-ui.js` / `template16949-dialogs.js`）
+  - `module.js`：设置页骨架、草稿保存（一次 `storage.update` 写 5 项：名称 / 配色 / 标准目录树 / 新建项目预设 / 16949 检查表）、回滚、恢复默认、导入套用后刷新
 - `assets/project-template.json`：默认目录树 `Default` 的种子目录清单（随产物发布，恢复默认时由主进程读取）
+- `assets/icons/*.png`：11 个统一线性图标（512×512 透明底、描边约 38px、界面统一按 20px 显示；与本地图标库 `workbench-icons-linear` 同步的随包副本）：`chevron-down / dashboard / folder / minus / plus / settings`（本次统一重做）+ `check / edit / file / trash / upload`（本次新增）
 - `docs/dev-guide.md`：开发细则（目录职责、模块机制、数据层细节、测试隔离、打包、规范、技术债）；`docs/` 不进产物
+- `scripts/lifecycle-model-check.js`：生命周期纯逻辑与 16949 旧键迁移用例（旧的 `deliverableTemplate → template16949` 迁移 / 默认阶段日期 / 自动当前阶段 / 阶段增删与拖拽重排顺延 / store.migrate 集成与幂等，67 项）
 - `scripts/selfcheck.js`：数据迁移 v4 与纯逻辑自检
 - `scripts/project-fs-check.js`：文件层建树 / 移动 / 回收站 / 路径判定检查
 - `scripts/standard-tree-check.js`：目录树 pure 逻辑 + 渲染层 tree-model 与主进程口径一致性检查（116 项）
@@ -74,9 +78,11 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 - `scripts/settings-io-check.js`：设置文件导出/导入与合并纯逻辑检查（128 项；注入 fs/dialog）
 - `scripts/size-check.js`：文件行数棘轮（配置 `scripts/size-baseline.json`；历史基线按 ref 回退链取，防止提交后抬高基线绕过）
 - `scripts/size-check-cases.js`：棘轮判定用例（10 项，纯函数，不碰磁盘与 git）
-- `scripts/lifecycle-smoke.js`：真实 Electron 首页生命线冒烟（旧项目迁移 / 6 阶段 5 类 31 项渲染 / 格子三态 / 当前阶段切换 / 进度三态 / 折叠类别 / 加阶段 / 改名，17 项）
+- `scripts/lifecycle-smoke.js`：真实 Electron 首页阶段甘特图冒烟（旧项目迁移补齐 16949 检查表与 6 阶段 × 14 天日期 / 时间轴与今天线 / 阶段条带与交付物分段及进度点 / 三态与进度 / 折叠类别 / 编辑阶段起止日期与校验 / 添加阶段 / 拖拽重排顺延与点击抑制 / 删除阶段，36 项）
 - `scripts/new-project-preset-smoke.js`：新建项目预设冒烟（预设配置/应用/已有索引优先/0 版块/卸载，37 项）
-- `scripts/standard-tree-smoke.js`：标准目录树与设置文件冒烟（目录树编辑/上传/3 棵上限/切树缺路径阻止保存/导入改名前增、3 选、导出、恢复默认/保留非设置数据，68 项；全 IPC 桩不弹原生框）
+- `scripts/standard-tree-smoke.js`：标准目录树资源管理器与设置文件冒烟（左树右详情选择与编辑/上传/3 棵上限/切树缺路径阻止保存/导入改名前增、3 选、导出、恢复默认/保留非设置数据，74 项；全 IPC 桩不弹原生框）
+- `scripts/template16949-smoke.js`：设置页 16949 检查表资源管理器与旧键迁移冒烟（旧键迁移删旧键 / 左树右详情 / 顶部 4 个纯图标按钮 / 类别与检查项增删改及弹窗校验 / 保存一次写 5 键 / 导出不含 16949 且导入保留 / 合法空检查表原样保存，27 项）
+- `scripts/smoke-dom.js`：Electron 冒烟共用的渲染进程 DOM 辅助（`press` / `pressTreeTool` / `pressDirAction` 等走 `pressClick` 语义的选择、点击与等待）
 - `scripts/project-flow-smoke.js`：窗口级项目流程冒烟（建项目/标签/移动/历史/清理/重启/索引同步与恢复，47 项）
 - `scripts/pack.js`：打包为 Windows 独立应用（优先用本机 Electron 缓存，离线可打；旧产物不再自动删除，打包结束只打印现存产物清单）
 - `scripts/pack-prune-check.js`：产物清理逻辑自检（7 项，用临时目录，不碰真实 `release/`）
@@ -90,12 +96,13 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 ```bash
 npm install         # 顺带装好 Git 钩子（.githooks：提交跑 check、推送跑 verify）
 npm start
-npm run check       # 纯 Node 快测：自检 + 文件/预设/目录树/设置文件/行数棘轮等全部 check 脚本
-npm run verify      # 快测 + 四组真实 Electron 冒烟（首页生命线 / 项目 / 预设 / 目录树与设置文件），推送前跑一次
-npm run smoke       # 只跑首页生命线冒烟；真实 Electron、临时目录
+npm run check       # 纯 Node 快测：生命周期模型与旧键迁移 + 文件/预设/目录树/设置文件/行数棘轮等 15 个脚本
+npm run verify      # 快测 + 五组真实 Electron 冒烟（首页甘特图 / 项目 / 预设 / 目录树与设置文件 / 16949 检查表），推送前跑一次
+npm run smoke       # 只跑首页阶段甘特图冒烟；真实 Electron、临时目录
 npm run smoke:project  # 只跑项目流程冒烟；真实 Electron、临时目录
 npm run smoke:preset   # 只跑新建项目预设冒烟；真实 Electron、临时目录
 npm run smoke:tree     # 只跑标准目录树与设置文件冒烟；真实 Electron、临时目录、全 IPC 桩
+npm run smoke:16949    # 只跑设置页 16949 检查表与旧键迁移冒烟；真实 Electron、临时目录、全 IPC 桩
 npm run check:fs       # 只跑文件层检查；npm run check:size 只跑行数棘轮
 ```
 
@@ -106,7 +113,7 @@ npm run check:fs       # 只跑文件层检查；npm run check:size 只跑行数
 | 层 | 触发 | 内容 |
 | --- | --- | --- |
 | 本地提交前 | `git commit` → `.githooks/pre-commit` | `npm run check`（纯 Node 快测） |
-| 本地推送前 | `git push` → `.githooks/pre-push` | `npm run verify`（快测 + 四组 Electron 冒烟） |
+| 本地推送前 | `git push` → `.githooks/pre-push` | `npm run verify`（快测 + 五组 Electron 冒烟） |
 | 远端 | `.github/workflows/verify.yml` | `windows-latest` 跑 `npm run check`，推送/PR 触发 |
 
 钩子的 `core.hooksPath` 是本地配置、不随仓库传播，所以由 `scripts/install-hooks.js` 挂在 npm 的 `prepare` 上，`npm install` / `npm ci` 后自动生效。急用可 `git commit --no-verify` / `git push --no-verify` 跳过。
@@ -138,14 +145,14 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm run pack
 - 资料树：`rootPath` 为项目根目录（空串＝未绑定）；`tags[]` 为 `{ id, section, name, index, path, createdAt }`，`section` 是版块 id，`index` 只允许 `[A-Za-z0-9_-]` 且对应目录下的 `<index>.md`
 - 版块：`sections[]` 为 `{ id, name, dateFolder }`；`sectionOrder[]` 与 `hiddenSections[]` 每项目独立
 - 失效索引台账：`orphanIndexes[]` 记 `{ path, index, removedAt }`，清理成功即移除
-- 全局：`settings.appName`、`settings.appearance.{sidebarBg,sidebarFg}`、`settings.standardTrees.{trees:[{id,name,dirs}],activeId}`（1–3 棵、默认 `Default`/`default` + 45 个模板目录）、`settings.newProjectPreset.{sections:[{name,dateFolder,tags:[{name,index,path}]}]}`、`settings.deliverableTemplate.{groups,items}`（全局交付物模板）、`settings.mindmap.{currentColor,normalColor}`、`settings.project.{dockOrder}`、`layout.home.panels.{id}.{span,height}`（遗留）
-- 设置文件导出（`workbench-settings-*.json`）：`{ kind:'workbench-settings', version:1, exportedAt, settings:{ appName, appearance, standardTrees, newProjectPreset } }`，不含项目 / 画布配色 / dockOrder / layout；未知字段忽略、已知字段严格校验；导入合并目录树与 3 选规则见上文「设置」一节
+- 全局：`settings.appName`、`settings.appearance.{sidebarBg,sidebarFg}`、`settings.standardTrees.{trees:[{id,name,dirs}],activeId}`（1–3 棵、默认 `Default`/`default` + 45 个模板目录）、`settings.newProjectPreset.{sections:[{name,dateFolder,tags:[{name,index,path}]}]}`、`settings.template16949.{groups,items}`（全局 16949 检查表；旧键 `deliverableTemplate` 启动时一次性迁移并删除旧键）、`settings.mindmap.{currentColor,normalColor}`、`settings.project.{dockOrder}`、`layout.home.panels.{id}.{span,height}`（遗留）
+- 设置文件导出（`workbench-settings-*.json`）：`{ kind:'workbench-settings', version:1, exportedAt, settings:{ appName, appearance, standardTrees, newProjectPreset } }`，不含项目 / 画布配色 / dockOrder / layout / 16949 检查表；未知字段忽略、已知字段严格校验；导入合并目录树与 3 选规则见上文「设置」一节
 
 旧数据启动时自动迁移，结果立即落盘，原文件先备份为 `.bak`：
 
 - **v1/v2/v3 → v4**：旧版内置三版块与旧项目结构整体退场。只保留用户设置（`appName / appearance / newProjectPreset / mindmap / settings.project.dockOrder / layout` 等）并补 v4 默认值（空预设、`standardTrees` 默认种子），`projects` 清空为 `[]`、`activeProjectId` 置 `''`；旧全局版块排序/显隐字段清除
-- **v4 数据**：只做防御性清洗（设置默认值、画布坐标/尺寸/连线静默修正、`settings.deliverableTemplate` 与每个项目的 `lifecycle` 结构补齐），不丢项目；`standardTrees` / 预设结构损坏时由 `migrate` 兜底补齐
-- **项目 `lifecycle`**：`{ stages:[{id,name}], currentStageId, groups:[{id,code,name}], items:[{ id, groupId, name, desc, req:{stageId: must|optional|none}, progress:{stageId: todo|doing|done} }] }`；新项目由 `project/create-flow.js` 从 `settings.deliverableTemplate` 复制；`validateShape` 不校验该结构（缺失/坏结构由 migrate 与首页规范化兜底）
+- **v4 数据**：只做防御性清洗（设置默认值、画布坐标/尺寸/连线静默修正、`settings.template16949` 旧键迁移与补齐、每个项目的 `lifecycle` 阶段日期与结构补齐），不丢项目；`standardTrees` / 预设结构损坏时由 `migrate` 兜底补齐
+- **项目 `lifecycle`**：`{ stages:[{ id, name, start, end }], groups:[{id,code,name}], items:[{ id, groupId, name, desc, req:{stageId: must|optional|none}, progress:{stageId: todo|doing|done} }] }`；`start/end` 为 `YYYY-MM-DD` 本地日期（含端点、`end >= start`），旧项目缺日期时按今天为锚补齐默认 6 段 × 14 天并落盘（幂等）；当前阶段不持久化，由今天自动判定；新项目由 `project/create-flow.js` 从 `settings.template16949` 复制；`validateShape` 不校验该结构（缺失/坏结构由 migrate 与首页规范化兜底）
 
 ### 项目索引（`.work/项目索引.md`）
 
@@ -171,16 +178,16 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm run pack
 
 ## 扩展首页
 
-- 数据与规则：`src/modules/home/lifecycle-model.js`（默认阶段 / 默认交付物模板 / 规范化 / 三态循环 / 汇总，Node 可直接 require）
-- 渲染：`src/modules/home/lifecycle-ui.js`（顶栏、生命线、泳道矩阵、图例、空态）
-- 交互与落盘：`src/modules/home/module.js`（事件委托、storage 更新、项目切换）
-- 弹窗：`src/modules/home/lifecycle-dialogs.js`；样式：`src/lifecycle.css`
-- 新增首页列/状态时同步改渲染、模型与 `scripts/lifecycle-smoke.js`
+- 数据与规则：`src/modules/home/lifecycle-model.js`（默认 16949 检查表 / 旧键迁移 / 日期工具 / 默认阶段与顺排 / 规范化 / 自动当前阶段 / 阶段拖拽重排顺延 / 三态循环 / 汇总，Node 可直接 require）
+- 渲染：`src/modules/home/lifecycle-ui.js`（顶栏、时间轴表头与今天线、阶段条带、交付物泳道分段与进度点、图例、空态）
+- 交互与落盘：`src/modules/home/module.js`（事件委托、阶段拖拽重排与 `suppressNextClick` 点击抑制、storage 更新、项目切换）
+- 弹窗：`src/modules/home/lifecycle-dialogs.js`；样式：`src/lifecycle.css`（含共享 `lc-form` 表单类，16949 弹窗复用）
+- 新增阶段字段 / 状态时同步改渲染、模型、`scripts/lifecycle-smoke.js` 与 `scripts/lifecycle-model-check.js`
 
 ## 数据容错约定
 
 `validateShape` 只校验「缺了就运行不起来」的字段。**画布坐标、节点尺寸、连线、面板尺寸、配色一律不得写进校验**——校验失败会触发恢复流程（归档 → 回退 `.bak` → 重建），代价是用户数据被换掉。
 
-表现层/扩展字段只由 `migrate()` / `sanitizeProjectCanvas()` 静默修正：坐标/尺寸收敛到合法范围、悬空/自环/重复连线丢弃、连线最多 500 条、标签截断 200 字；预设结构、标准目录树、全局交付物模板与项目 `lifecycle` 由 `ensurePreset()` / `ensureStandardTrees()` / `ensureTemplate()` / `ensureLifecycle()` 补默认与规范化（同样不进 `validateShape`）。
+表现层/扩展字段只由 `migrate()` / `sanitizeProjectCanvas()` 静默修正：坐标/尺寸收敛到合法范围、悬空/自环/重复连线丢弃、连线最多 500 条、标签截断 200 字；预设结构、标准目录树、全局 16949 检查表与项目 `lifecycle` 由 `ensurePreset()` / `ensureStandardTrees()` / `ensureTemplate16949()` / `ensureLifecycle()` 补默认与规范化（同样不进 `validateShape`）。
 
 加载时若原文件无法归档（`copyFileSync` 失败），应用进入**只读保护**：不覆盖原文件，任何保存直接被拒并提示，宁可本次不可写也不丢唯一副本。

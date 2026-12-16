@@ -72,7 +72,7 @@ function sampleProject(name, id) {
 function v4Data(opts) {
   const o = opts || {};
   const projects = o.projects === undefined ? [sampleProject(o.name || '项目一')] : o.projects;
-  projects.forEach((p) => { if (p && !p.lifecycle && Array.isArray(p.fields)) p.lifecycle = LM.buildLifecycle(LM.defaultTemplate()); });
+  projects.forEach((p) => { if (p && !p.lifecycle && Array.isArray(p.fields)) p.lifecycle = LM.buildLifecycle(LM.defaultTemplate16949()); });
   return {
     version: 4,
     activeProjectId: o.activeProjectId === undefined ? (projects.length ? projects[0].id : '') : o.activeProjectId,
@@ -82,7 +82,7 @@ function v4Data(opts) {
       newProjectPreset: { sections: [] },
       project: { dockOrder: ['settings'] },
       standardTrees: treePreset.defaultStandardTrees(),
-      deliverableTemplate: LM.defaultTemplate(),
+      template16949: LM.defaultTemplate16949(),
     },
     layout: { home: { panels: { mindmap: { span: 12, height: 600 }, overdue: { span: 12, height: 240 } } } },
     projects,
@@ -265,29 +265,29 @@ check('v4 项目改完能保存并通过校验', () => {
   });
 });
 console.log('[3.5] 首页生命周期模型');
-check('默认模板 5 类 31 项；显式空模板保留为空、缺省才补默认', () => {
-  const t = LM.defaultTemplate();
+check('默认 16949 检查表 5 类 31 项；显式空检查表保留为空、缺省才补默认', () => {
+  const t = LM.defaultTemplate16949();
   assert.strictEqual(t.groups.length, 5);
   assert.strictEqual(t.items.length, 31);
-  const empty = LM.normalizeTemplate({ groups: [], items: [] });
+  const empty = LM.normalizeTemplate16949({ groups: [], items: [] });
   assert.deepStrictEqual([empty.groups.length, empty.items.length], [0, 0]);
-  assert.strictEqual(LM.normalizeTemplate(undefined).items.length, 31);
-  const st = { deliverableTemplate: empty };
-  assert.strictEqual(LM.ensureTemplate(st), false);
-  assert.deepStrictEqual(st.deliverableTemplate, { groups: [], items: [] });
+  assert.strictEqual(LM.normalizeTemplate16949(undefined).items.length, 31);
+  const st = { template16949: empty };
+  assert.strictEqual(LM.ensureTemplate16949(st), false);
+  assert.deepStrictEqual(st.template16949, { groups: [], items: [] });
 });
-check('模板展开为项目副本 / 三态循环 / 汇总 / 补齐幂等', () => {
-  const lc = LM.buildLifecycle(LM.defaultTemplate());
-  assert.deepStrictEqual([lc.stages.length, lc.items.length, lc.currentStageId], [6, 31, 'st0']);
+check('检查表展开为项目副本（6 阶段带起止日期）/ 三态循环 / 汇总 / 补齐幂等', () => {
+  const lc = LM.buildLifecycle(LM.defaultTemplate16949());
+  assert.deepStrictEqual([lc.stages.length, lc.items.length, 'currentStageId' in lc, lc.stages.every((s) => LM.isValidDate(s.start) && LM.isValidDate(s.end))], [6, 31, false, true]);
   assert.strictEqual(LM.nextReq('must'), 'optional');
   assert.strictEqual(LM.nextReq('optional'), 'none');
   assert.strictEqual(LM.nextReq('none'), 'must');
   assert.strictEqual(LM.nextProg('todo'), 'doing');
   assert.strictEqual(LM.nextProg('done'), 'todo');
   const project = { lifecycle: lc };
-  assert.strictEqual(LM.ensureLifecycle(project, LM.defaultTemplate()), false);
+  assert.strictEqual(LM.ensureLifecycle(project, LM.defaultTemplate16949()), false);
   const p2 = {};
-  assert.strictEqual(LM.ensureLifecycle(p2, LM.defaultTemplate()), true);
+  assert.strictEqual(LM.ensureLifecycle(p2, LM.defaultTemplate16949()), true);
   assert.strictEqual(p2.lifecycle.items.length, 31);
   const sum = LM.summary(lc);
   assert.deepStrictEqual([sum.currentIndex, sum.stageCount, sum.mustTotal], [0, 6, 0]);

@@ -41,9 +41,11 @@ window.WorkbenchManifest = {
     'settings/theme.js',
     'settings/preset-ui.js',
     'settings/tree-ui-dialogs.js',
+    'settings/tree-view.js',
     'settings/tree-ui.js',
     'settings/settings-file-ui.js',
-    'settings/template-ui.js',
+    'settings/template16949-dialogs.js',
+    'settings/template16949-ui.js',
     'settings/module.js',
   ],
 };

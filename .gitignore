@@ -5,6 +5,7 @@ release/
 build/*.png
 build/*.lnk
 *.lnk
+*.miora
 *.log
 *.tmp
 .tmp-*

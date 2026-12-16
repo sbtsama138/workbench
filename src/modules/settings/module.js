@@ -32,7 +32,7 @@
   var FUI = window.WBSettingsFileUI;
   var CR = window.WBSettingsColorRow;
   var DR = window.WBDefaultReset;
-  var TP = window.WBSettingsTemplateUI;
+  var T16949 = window.WBSettingsTemplate16949UI;
   var LM = window.WBLifecycleModel;
 
   var ctx = null;
@@ -59,12 +59,12 @@
   function saved() {
     var cur = T.readFrom(ctx.storage.get());
     cur.trees = savedTrees();
-    cur.template = LM.normalizeTemplate((ctx.storage.get().settings || {}).deliverableTemplate);
+    cur.template16949 = LM.normalizeTemplate16949((ctx.storage.get().settings || {}).template16949);
     return cur;
   }
 
-  function draftTemplate() {
-    return dom.templateUI ? dom.templateUI.get() : LM.normalizeTemplate((ctx.storage.get().settings || {}).deliverableTemplate);
+  function draftTemplate16949() {
+    return dom.template16949UI ? dom.template16949UI.get() : LM.normalizeTemplate16949((ctx.storage.get().settings || {}).template16949);
   }
 
   function draftAppearance() {
@@ -121,7 +121,7 @@
       .join('；');
   }
   /**
-   * 保存名称 / 配色 / 新建项目预设 / 标准目录树：一次 storage.update 写四个键，
+   * 保存名称 / 配色 / 新建项目预设 / 标准目录树 / 16949 检查表：一次 storage.update 写五个设置键，
    * 保留 settings 其它字段（mindmap / project.dockOrder 等）与 layout、项目数据。
    * @returns {Promise<{ok:boolean,error?:string}>}
    */
@@ -164,8 +164,8 @@
       }
       preset = NP.normalizePreset(preset, dirs);
     }
-    var template = LM.normalizeTemplate(n.template || draftTemplate());
-    var payload = { appearance: appearance, name: name, preset: preset, trees: trees, template: template };
+    var template = LM.normalizeTemplate16949(n.template16949 || n.template || draftTemplate16949());
+    var payload = { appearance: appearance, name: name, preset: preset, trees: trees, template16949: template };
     return Promise.resolve()
       .then(function () {
         return ctx.storage.update(
@@ -175,7 +175,7 @@
             draft.settings.appName = payload.name;
             draft.settings.newProjectPreset = payload.preset;
             draft.settings.standardTrees = payload.trees;
-            draft.settings.deliverableTemplate = payload.template;
+            draft.settings.template16949 = payload.template16949;
           },
           { source: 'settings:appearance' }
         );
@@ -210,7 +210,7 @@
     var t1 = TM ? TM.cleanState(draftTrees()) : draftTrees();
     var t2 = TM ? TM.cleanState(cur.trees) : cur.trees;
     if (JSON.stringify(t1) !== JSON.stringify(t2)) return true;
-    return JSON.stringify(draftTemplate()) !== JSON.stringify(cur.template);
+    return JSON.stringify(draftTemplate16949()) !== JSON.stringify(cur.template16949);
   }
 
   /** 导出用：只取已落盘的四个设置键（已规范化） */
@@ -315,16 +315,16 @@
       });
       page.appendChild(dom.presetUI.el);
     }
-    // 全局交付物模板（首页生命周期清单的新项目来源）
-    if (TP) {
-      dom.templateUI = TP.create({
+    // 全局 16949 检查表（首页生命周期清单的新项目来源）
+    if (T16949) {
+      dom.template16949UI = T16949.create({
         uid: ctx.uid,
         onChange: function () {
           setStatus('');
           hideSaveError();
         },
       });
-      page.appendChild(dom.templateUI.el);
+      page.appendChild(dom.template16949UI.el);
     }
     // 标准目录树（在预设设置下；改动只进草稿，切树/改树同步刷新预设区）
     if (TU) {
@@ -342,7 +342,7 @@
       dom.reset = DR.create({
         onDefaults: function (st) {
           if (!dom || !dom.treeUI) return;
-          applyToForm({ appearance: S.DEFAULT_APPEARANCE, name: S.DEFAULT_NAME, preset: { sections: [] }, trees: st, template: LM.defaultTemplate() });
+          applyToForm({ appearance: S.DEFAULT_APPEARANCE, name: S.DEFAULT_NAME, preset: { sections: [] }, trees: st, template16949: LM.defaultTemplate16949() });
           preview();
           setStatus('已恢复默认设置，点「保存」生效');
         },
@@ -438,7 +438,7 @@
     if (dom.name) dom.name.value = next.name === undefined ? S.DEFAULT_NAME : next.name;
     if (dom.treeUI) dom.treeUI.set(next.trees !== undefined ? next.trees : savedTrees());
     if (dom.presetUI && NP) dom.presetUI.set(NP.normalizePreset(next.preset));
-    if (dom.templateUI) dom.templateUI.set(next.template !== undefined ? next.template : draftTemplate());
+    if (dom.template16949UI) dom.template16949UI.set(next.template16949 !== undefined ? next.template16949 : draftTemplate16949());
     syncPresetDirs();
   }
   function refreshFromStore() {

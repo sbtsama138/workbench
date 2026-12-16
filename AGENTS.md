@@ -7,8 +7,8 @@
 
 - Electron 主进程 + 渲染层模块化外壳：`kernel` 按 `manifest.js` 加载模块，模块间只走 `bus`；渲染层直接 `<script>` 引入，改完刷新窗口生效。
 - 数据落盘在主进程 `lib/store.js`，渲染层唯一写入口是 `WB.storage.update()`。
-- 首页「项目生命线」（阶段生命线 + 交付物泳道矩阵，原工作流画布已删除）与「项目管理」共用 `projects[]` 与 `activeProjectId`，切项目两边同步。
-- 生命周期口径唯一来源 `src/modules/home/lifecycle-model.js`（UMD）：全局模板 `settings.deliverableTemplate` → 新项目复制为独立 `project.lifecycle`（阶段可自定义、`req` 三态、`progress` 三态）。
+- 首页「项目阶段甘特图」（时间轴表头 + 阶段条带可拖拽重排 + 交付物泳道矩阵，原工作流画布已删除）与「项目管理」共用 `projects[]` 与 `activeProjectId`，切项目两边同步。
+- 生命周期口径唯一来源 `src/modules/home/lifecycle-model.js`（UMD）：全局 16949 检查表 `settings.template16949`（旧键 `deliverableTemplate` 启动迁移并删旧键）→ 新项目复制为独立 `project.lifecycle`（`stages[{id,name,start,end}]`，当前阶段按今天自动判定、`req` 三态、`progress` 三态）。
 - 新建项目默认 **0 版块**；版块/标签来自项目内自建或设置页「新建项目预设」，预设标签路径与建树目录来自 `settings.standardTrees` 当前生效树（默认单棵 `Default`）。
 - 数据格式见 `README.md`「数据格式（v4）」。
 
@@ -16,16 +16,18 @@
 
 | 任务 / 改动区域 | 入口 | 细节 / 坑 |
 | --- | --- | --- |
-| 首页生命周期模型、默认模板、三态 | `src/modules/home/lifecycle-model.js` | 唯一口径，Node 可 require；`store.migrate` 与首页共用；改后跑 `selfcheck` + `scripts/lifecycle-smoke.js` |
-| 首页渲染 / 交互 / 弹窗 / 样式 | `home/{lifecycle-ui,module,lifecycle-dialogs}.js`、`src/lifecycle.css` | 模板字符串必须过 `esc()`；事件委托；所有写盘走 `storage.update` |
-| 设置页「交付物模板」 | `src/modules/settings/template-ui.js`、`settings/module.js` | 草稿交互，保存时一次写 5 键；设置文件导入只写 4 键 |
-| 新建项目（复制模板） | `src/modules/project/create-flow.js` | 依赖 `lifecycle-model.js` 先加载 |
+| 首页生命周期模型、默认 16949 检查表、阶段日期、三态 | `src/modules/home/lifecycle-model.js` | 唯一口径，Node 可 require；`store.migrate` 与首页共用；旧键迁移在 `ensureTemplate16949()`；改后跑 `selfcheck` + `scripts/lifecycle-model-check.js` + `scripts/lifecycle-smoke.js` |
+| 首页甘特渲染 / 交互 / 弹窗 / 样式 | `home/{lifecycle-ui,module,lifecycle-dialogs}.js`、`src/lifecycle.css` | 模板字符串必须过 `esc()`；事件委托；阶段拖拽重排后调 `suppressNextClick` + 时间戳抑制误点击；所有写盘走 `storage.update` |
+| 设置页「16949 检查表」 | `src/modules/settings/template16949-ui.js`、`template16949-dialogs.js`、`settings/module.js` | 左树右详情资源管理器；草稿交互，保存时一次写 5 键；设置文件导入只写 4 键 |
+| 设置页「标准目录树」资源管理器 | `src/modules/settings/{tree-ui,tree-view,tree-ui-dialogs}.js`、`src/preset.css` | 左树右详情 + 顶部图标工具条；视图拼装在 `tree-view.js`、草稿与操作在 `tree-ui.js` |
+| 新建项目（复制 16949 检查表） | `src/modules/project/create-flow.js` | 依赖 `lifecycle-model.js` 先加载；复制 `settings.template16949` 为项目独立 `lifecycle` |
 | 数据迁移 / 校验 / 清洗 | `lib/store.js` | 新增字段在 `migrate()` 补默认并置 `changed`；不进 `validateShape` |
 | 项目管理 / 拖放 / 索引 | `src/modules/project/*`、`lib/project-fs.js` | 纯逻辑在 `model.js`（Node 可测）；文件操作可注入替身 |
 | 设置 / 目录树 / 设置文件 | `src/modules/settings/*`、`lib/tree-preset.js`、`lib/settings-io.js` | 树规则 `lib/tree-preset.js` 与 `settings/tree-model.js` 两边同步；导入合并见 `settings-tree-merge.js` |
-| 模块登记 / 脚本顺序 | `src/modules/manifest.js`、`src/index.html` | 辅助脚本在前、`module.js` 最后；`src/core/*.js` 只在 `index.html` 加载 |
-| 样式 | `styles.css` 通用 / `appearance.css` 外观 / `preset.css` 设置页 / `lifecycle.css` 首页 / `project-title.css` 项目名 | `appearance.css` 接近 500 行，新增样式写 `preset.css` |
-| 测试与门禁 | `scripts/*`、`.githooks/`、`.github/workflows/` | 分组见 `docs/dev-guide.md` §8 |
+| 模块登记 / 脚本顺序 | `src/modules/manifest.js`、`src/index.html` | 辅助脚本在前、`module.js` 最后；新增/改名脚本（如 `settings/tree-view.js`、`settings/template16949-dialogs.js`）必须登记；`src/core/*.js` 只在 `index.html` 加载 |
+| 样式 | `styles.css` 通用 / `appearance.css` 外观 / `preset.css` 设置页 / `lifecycle.css` 首页甘特图 / `project-title.css` 项目名 | `appearance.css` 接近 500 行，新增样式写 `preset.css`；`preset.css` 含资源管理器 `.ex-*` / `.st-*` / `.t16949-*`；`lifecycle.css` 的 `lc-form` 等共享表单类被 16949 弹窗复用，不要改类名 |
+| 图标 | `assets/icons/*.png`（同步本地库 `C:/Users/SU/Pictures/icon/workbench-icons-linear`） | 512×512 透明底、统一描边约 38px/512、界面统一 20px 显示；新图标必须同描边同尺寸并同步图标库；已统一重做集合见 `docs/dev-guide.md` §7 |
+| 测试与门禁 | `scripts/*`、`.githooks/`、`.github/workflows/` | 分组见 `docs/dev-guide.md` §8；`scripts/smoke-dom.js` 为 Electron 冒烟共用 DOM 辅助 |
 
 完整文件职责表、模块机制、脚本登记顺序见 `docs/dev-guide.md` §1–2。
 
@@ -36,10 +38,13 @@
 | 改 `DATA_VERSION` 或加严 `validateShape` | 旧文件校验失败 → 归档 `.corrupt-*`、回退 `.bak`、再不行覆盖默认数据 |
 | 新字段不在 `migrate()` 补默认值 / 补了忘置 `changed` | 旧数据缺字段，或改动不落盘 |
 | 绕过 `storage.update()` 直接调 `wbHost.save` | 破坏串行队列，覆盖竞态 |
-| 把展示层字段（画布几何、`links`、`lifecycle`、`deliverableTemplate` 等）写进 `validateShape` | 一个 NaN 就让整份数据被判损坏 |
+| 把展示层字段（画布几何、`links`、`lifecycle`、`template16949` 等）写进 `validateShape` | 一个 NaN 就让整份数据被判损坏 |
 | 空 `projects` 不配 `activeProjectId: ''` | 空工作台只认「空数组 + 空 id」 |
-| 设置页保存整体替换 `settings` 或漏键 | 丢 `mindmap / project.dockOrder` 等；保存写 5 键（`appName / appearance / standardTrees / newProjectPreset / deliverableTemplate`），设置文件导入仍只写前 4 键 |
-| 模板规范化把合法空模板 `{groups:[],items:[]}` 补回默认 | 用户删光类别后被静默还原；仅缺省/非法才补默认 |
+| 设置页保存整体替换 `settings` 或漏键 | 丢 `mindmap / project.dockOrder` 等；保存写 5 键（`appName / appearance / standardTrees / newProjectPreset / template16949`），设置文件导入仍只写前 4 键 |
+| 16949 检查表规范化把合法空检查表 `{groups:[],items:[]}` 补回默认 | 用户删光类别后被静默还原；仅缺省/非法才补默认 |
+| `lifecycle` 阶段漏 `start/end` 或改坏当前阶段口径 | 阶段格式 `YYYY-MM-DD` 含端点、`end >= start`；当前阶段不持久化、按今天自动判定；删阶段至少保留 1 个并清 `req/progress` 键；重排保留各阶段时长从最早开始日顺延 |
+| 阶段拖拽重排后不抑制点击 | 拖完误触发阶段编辑弹窗 / 三态切换；必须 `suppressNextClick` + 时间戳忽略 450ms 内误点击 |
+| 新图标描边/尺寸不一致或未同步图标库 | 界面图标粗细不一；必须 512×512 透明底、约 38px 描边、统一 20px 显示并同步 `workbench-icons-linear` |
 | 渲染层按目录树重新清洗预设 | 切树/改树后树外标签被悄悄删除；正确做法是保留标签、标红提示、保存阻止 |
 | 测试读写真实数据或弹原生框 | 必须 `WB_DATA_DIR` 指临时目录、dialog/fs/trash 注入替身或 IPC 桩（详见 `docs/dev-guide.md` §4） |
 | 单文件超过上限不拆 | 500 行（`scripts/` 800）；存量见 `scripts/size-baseline.json`，只降不升 |
@@ -48,10 +53,10 @@
 
 | 命令 | 说明 | 耗时 / 窗口 |
 | --- | --- | --- |
-| `npm run check` | 纯 Node 快测（14 个脚本：自检、文件层、目录树、扫描、索引、预设、设置文件、外观、空库、行数棘轮） | ~4 秒 / 否 |
-| `npm run verify` | `check` + 四组 Electron 冒烟（首页生命线 / 项目流程 / 新建预设 / 目录树与设置文件） | ~16 秒 / 是，`show:false` |
-| `npm run smoke` | 只跑首页生命线冒烟 `scripts/lifecycle-smoke.js`（17 项） | 数秒 / 是 |
-| `npm run smoke:project` / `smoke:preset` / `smoke:tree` | 单独跑对应冒烟（47 / 37 / 69 项） | 数秒 / 是 |
+| `npm run check` | 纯 Node 快测（15 个脚本：生命周期模型与旧键迁移、自检、文件层、目录树、扫描、索引、预设、设置文件、外观、空库、行数棘轮） | ~4 秒 / 否 |
+| `npm run verify` | `check` + 五组 Electron 冒烟（首页甘特图 / 项目流程 / 新建预设 / 目录树与设置文件 / 16949 检查表） | 约 20 余秒 / 是，`show:false` |
+| `npm run smoke` | 只跑首页阶段甘特图冒烟 `scripts/lifecycle-smoke.js`（36 项） | 数秒 / 是 |
+| `npm run smoke:project` / `smoke:preset` / `smoke:tree` / `smoke:16949` | 单独跑对应冒烟（47 / 37 / 74 / 27 项） | 数秒 / 是 |
 | `npm run check:fs` / `check:size` | 只跑文件层或行数棘轮 | <1 秒 / 否 |
 | `npm run pack` | 打包到 `release/<时间戳>/Workbench-win32-x64/`；60 秒内重复拒绝（`-- --force` 绕过）；旧产物不自动删 | 数秒 / 否 |
 | `npm start` | 日常开发启动 | 秒级 / 是 |
@@ -59,11 +64,11 @@
 ## 5. 开发约定（oil-dev）
 
 - 快测：`npm run check`（纯 Node、无窗口，约 4 秒）
-- 重测：`npm run verify`（追加四组真实 Electron 冒烟，约 16 秒）
+- 重测：`npm run verify`（追加五组真实 Electron 冒烟，约 20 余秒）
 - 门禁：`pre-commit` 跑 check、`pre-push` 跑 verify（`.githooks/`，`npm install` 自动装）；CI 只跑 `check`；发布前另跑 `npm run pack`。逃生口 `--no-verify`（提交说明写明原因）。
 - 文件上限：500 行（`scripts/` 800），存量基线见 `scripts/size-baseline.json` 只降不升。
 - 基线：`size-check` 按 `WB_BASELINE_REF` → `origin/<GITHUB_BASE_REF>` → `origin/main` → `HEAD` 取历史基线。
 - 高风险：`lib/store.js`、`lib/project-fs.js`、`lib/settings-io.js`、`lib/tree-preset.js`、`main.js`、`preload.js`、`scripts/pack.js`、`assets/project-template.json`、`src/core/**`；改前补测试，改完至少跑快测，动 IPC 或交互加跑 verify。
 - 禁改：`node_modules/`、`release/` 内既有产物（测试只碰 `os.tmpdir()`）。
-- 规范：弹窗用 `WBOverlay`（`openDialog` / `dropdown`），点击用 `WBOverlay.pressClick`，模块 IIFE + `var` + `'use strict'`，`lib/` / `scripts/` 用 `const`；细则见 `docs/dev-guide.md` §7。
+- 规范：弹窗用 `WBOverlay`（`openDialog` / `dropdown`），点击用 `WBOverlay.pressClick`（首页阶段拖拽落点用 `suppressNextClick`），模块 IIFE + `var` + `'use strict'`，`lib/` / `scripts/` 用 `const`；细则见 `docs/dev-guide.md` §7。
 - 打包双防线（运行锁 `.packing` + 完成标记 `.last-pack`）与既有技术债见 `docs/dev-guide.md` §5、§9。

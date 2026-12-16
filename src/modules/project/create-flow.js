@@ -380,8 +380,8 @@
                 tags: [],
                 sections: [],
                 orphanIndexes: [],
-                // 新项目从全局交付物模板复制独立副本（之后各项目自由增删改）
-                lifecycle: LM ? LM.buildLifecycle((draft.settings || {}).deliverableTemplate) : undefined,
+                // 新项目从全局 16949 检查表复制独立副本（之后各项目自由增删改；阶段日期从创建当天顺排）
+                lifecycle: LM ? LM.buildLifecycle((draft.settings || {}).template16949) : undefined,
               };
               if (plan) {
                 var imported = buildImport(st, plan, now);

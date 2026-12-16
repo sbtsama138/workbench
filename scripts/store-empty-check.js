@@ -62,7 +62,7 @@ function projectData(name) {
       newProjectPreset: { sections: [] },
       project: { dockOrder: ['settings'] },
       standardTrees: treePreset.defaultStandardTrees(),
-      deliverableTemplate: LM.defaultTemplate(),
+      template16949: LM.defaultTemplate16949(),
     },
     layout: { home: { panels: { mindmap: { span: 12, height: 600 }, overdue: { span: 12, height: 240 } } } },
     projects: [
@@ -73,7 +73,7 @@ function projectData(name) {
         fields: [],
         links: [],
         stages: [],
-        lifecycle: LM.buildLifecycle(LM.defaultTemplate()),
+        lifecycle: LM.buildLifecycle(LM.defaultTemplate16949()),
       },
     ],
   };

@@ -1,8 +1,9 @@
 /**
- * 首页 · 生命线页面弹窗（编辑交付物 / 类别 / 阶段）
+ * 首页 · 阶段甘特图页面弹窗（编辑交付物 / 类别 / 阶段）
  * ---------------------------------------------------------------
  * 弹窗一律走 WBOverlay.ui.openDialog（挂 body，模块卸载时 closeTransient 收口）。
  * 只收集表单并回调，不直接读写 storage；写盘由 home/module.js 统一 mutate。
+ * 阶段弹窗含名称 + 起止日期（YYYY-MM-DD 本地日期，end >= start），并在弹窗内校验。
  * 对外：window.WBLifecycleDialogs = { openItem, openGroup, openStage }
  */
 (function (root) {
@@ -34,8 +35,15 @@
     return node;
   }
 
-  var MAX_NAME = (LM && LM.MAX_NAME) || 40;
+  function dateInput(value, cls) {
+    var node = el('input', 'lc-input lc-date' + (cls ? ' ' + cls : ''));
+    node.type = 'date';
+    node.value = value || '';
+    node.spellcheck = false;
+    return node;
+  }
 
+  var MAX_NAME = (LM && LM.MAX_NAME) || 40;
 
   function openItem(opts) {
     var o = opts || {};
@@ -159,16 +167,25 @@
   function openStage(opts) {
     var o = opts || {};
     var stage = o.stage || null;
+    var fallback = o.defaultRange || { start: LM.todayStr(), end: LM.addDays(LM.todayStr(), 13) };
     var nameInput = input(stage ? stage.name : '新阶段', 16);
     nameInput.placeholder = '阶段名称';
     nameInput.style.userSelect = 'text';
+    var startInput = dateInput(stage ? stage.start : fallback.start, 'lc-date-start');
+    var endInput = dateInput(stage ? stage.end : fallback.end, 'lc-date-end');
     var err = el('div', 'lc-form-err');
     err.hidden = true;
     var body = el('div', 'lc-form');
     body.appendChild(field('阶段名称', nameInput));
+    body.appendChild(field('开始日期', startInput));
+    body.appendChild(field('结束日期', endInput));
     body.appendChild(err);
     if (!stage) {
-      body.appendChild(el('p', 'lc-form-hint', '新阶段会加在生命线末尾，默认设为当前阶段没有要求、未开始的交付物。'));
+      body.appendChild(
+        el('p', 'lc-form-hint', '新阶段会加在生命线末尾，默认从最后阶段结束次日开始 14 天，可自行调整起止日期；新阶段上交付物默认「不需要」、进度未开始。')
+      );
+    } else {
+      body.appendChild(el('p', 'lc-form-hint', '修改起止日期只改当前阶段；拖动阶段条带可整体重排（保留各阶段时长并顺延日期）。'));
     }
 
     var footer = [];
@@ -200,12 +217,21 @@
           nameInput.focus();
           return;
         }
+        var start = startInput.value.trim();
+        var end = endInput.value.trim();
+        var rangeErr = LM.stageRangeError(start, end);
+        if (rangeErr) {
+          err.textContent = rangeErr;
+          err.hidden = false;
+          startInput.focus();
+          return;
+        }
         dlg.close();
-        if (typeof o.onSave === 'function') o.onSave({ name: name });
+        if (typeof o.onSave === 'function') o.onSave({ name: name, start: start, end: end });
       },
     });
 
-    var dlg = O.ui.openDialog({ title: stage ? '编辑阶段' : '添加阶段', body: body, width: 400, footer: footer });
+    var dlg = O.ui.openDialog({ title: stage ? '编辑阶段' : '添加阶段', body: body, width: 420, footer: footer });
     nameInput.focus();
     nameInput.select();
   }
