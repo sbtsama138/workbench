@@ -179,7 +179,7 @@
       out.push('</div>');
       return out.join('');
     }
-    // 选中目录树本身：详情 + 根目录列表 + 树级增删改 / 生效入口
+    // 选中目录树本身：详情 + 树级增删改 / 生效入口
     var html = [];
     html.push('<div class="ex-detail-head">');
     html.push(
@@ -202,13 +202,6 @@
     html.push('<div class="ex-meta-row"><span class="ex-meta-label">名称</span><span class="ex-meta-value">' + esc(tree.name) + '</span></div>');
     html.push('<div class="ex-meta-row"><span class="ex-meta-label">状态</span><span class="ex-meta-value">' + (isActive ? '当前生效（新建项目按这棵树建目录）' : '未生效') + '</span></div>');
     html.push('<div class="ex-meta-row"><span class="ex-meta-label">目录数</span><span class="ex-meta-value">' + tree.dirs.length + ' 个目录 / ' + rootNode.children.length + ' 个根目录</span></div>');
-    html.push('</div>');
-    html.push('<div class="ex-children-title">根目录（' + rootNode.children.length + '）</div>');
-    html.push('<div class="ex-child-list">');
-    if (!rootNode.children.length) html.push('<div class="ex-empty-inline">该目录树还没有目录，点上方「添加根目录」开始搭建。</div>');
-    rootNode.children.forEach(function (ch) {
-      html.push(childDirRow(tree, ch));
-    });
     html.push('</div>');
     return html.join('');
   }

@@ -13,10 +13,13 @@
 window.WorkbenchManifest = {
   modules: [
     'home/lifecycle-dates.js',
+    'home/lifecycle-config.js',
+    'home/lifecycle-chain.js',
     'home/lifecycle-model.js',
     'home/lifecycle-ui.js',
     'home/lifecycle-dialogs.js',
     'home/lifecycle-drag.js',
+    'home/item-files.js',
     'home/module.js',
     'project/model.js',
     'project/index-import.js',
@@ -47,7 +50,9 @@ window.WorkbenchManifest = {
     'settings/tree-ui.js',
     'settings/settings-file-ui.js',
     'settings/template16949-dialogs.js',
+    'settings/template16949-path.js',
     'settings/template16949-ui.js',
+    'settings/leave-guard.js',
     'settings/module.js',
   ],
 };

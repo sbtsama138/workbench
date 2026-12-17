@@ -470,6 +470,89 @@ async function main() {
     eq('二次迁移不再产生变更', m2.changed, false);
     ok('moveFile 已从 store 导出', typeof store.moveFile === 'function');
     ok('旧迁移专用 ensureGeometry 已移除', store.ensureGeometry === undefined);
+
+    // ---------- dirsHaveFiles：目录文件状态批量探测 ----------
+    section('13 dirsHaveFiles：files / empty / missing / error 与安全边界');
+    const probeRoot = path.join(tmp, 'probe-root');
+    writeFile(path.join(probeRoot, 'with-files', 'nested', 'deep', 'data.txt'), 'x');
+    fs.mkdirSync(path.join(probeRoot, 'empty-dir', 'sub'), { recursive: true });
+    writeFile(path.join(probeRoot, 'hidden-only', '.secret'), 'x');
+    writeFile(path.join(probeRoot, 'hidden-only', '.git', 'config'), 'x');
+    writeFile(path.join(probeRoot, 'ignored-only', 'Thumbs.db'), 'x');
+    writeFile(path.join(probeRoot, 'ignored-only', 'DESKTOP.INI'), 'x');
+    writeFile(path.join(probeRoot, 'ignored-only', '.dot'), 'x');
+    writeFile(path.join(probeRoot, 'mixed', 'Thumbs.db'), 'x');
+    writeFile(path.join(probeRoot, 'mixed', 'real.txt'), 'x');
+    writeFile(path.join(probeRoot, 'not-a-dir.txt'), 'x');
+    writeFile(path.join(tmp, 'outside', 'leak.txt'), 'x');
+
+    const probeList = [
+      'with-files',
+      'empty-dir',
+      'hidden-only',
+      'ignored-only',
+      'mixed',
+      'not-a-dir.txt',
+      'no-such-dir',
+      '../outside',
+      path.join(tmp, 'outside'),
+      'C:\\Windows',
+      'with-files/../empty-dir',
+      '',
+      123,
+      'not-a-dir.txt/sub',
+      '\\\\server\\share',
+    ];
+    const probeRes = await fsApi.dirsHaveFiles(probeRoot, probeList);
+    eq(
+      '按输入顺序返回状态枚举（含非法路径 / 越界 / 非目录 / .. 段 / UNC）',
+      probeRes,
+      ['files', 'empty', 'empty', 'empty', 'files', 'missing', 'missing', 'error', 'error', 'error', 'error', 'error', 'error', 'missing', 'error']
+    );
+    eq('只返回状态字符串数组，不泄漏文件名', probeRes.every((s) => typeof s === 'string' && /^(files|empty|missing|error)$/.test(s)), true);
+    const topProbe = await projectFs.dirsHaveFiles(probeRoot, ['with-files', 'empty-dir']);
+    eq('模块顶层 dirsHaveFiles 同样可用', topProbe, ['files', 'empty']);
+    eq('非数组 / 空数组输入', [await fsApi.dirsHaveFiles(probeRoot, null), await fsApi.dirsHaveFiles(probeRoot, [])], [[], []]);
+    const tooMany = new Array(201).fill('with-files');
+    eq('超过 200 项上限整批返回 error', (await fsApi.dirsHaveFiles(probeRoot, tooMany)).every((s) => s === 'error'), true);
+    const exactly200 = await fsApi.dirsHaveFiles(probeRoot, new Array(200).fill('empty-dir'));
+    ok('恰好 200 项仍正常探测', exactly200.length === 200 && exactly200.every((s) => s === 'empty'));
+    eq('非法根路径整批 error', await fsApi.dirsHaveFiles('', ['with-files']), ['error']);
+    // 前缀绕过：兄弟目录名以 root 名为前缀，path.relative 必须以 .. 拒绝
+    const sibling = path.join(tmp, 'probe-root2');
+    writeFile(path.join(sibling, 'inside.txt'), 'x');
+    eq('前缀相似兄弟目录越界被拒绝', await fsApi.dirsHaveFiles(probeRoot, ['../probe-root2']), ['error']);
+    // 符号链接 / junction：不跟随且路径解析阶段逐段 lstat 拒绝（首段 / 中间段 / 根路径本身）
+    writeFile(path.join(tmp, 'outside', 'sub', 'deep.txt'), 'x');
+    const tryDirLink = (target, link) => {
+      try {
+        fs.symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+        return true;
+      } catch (e) {
+        linkErr = e;
+        return false;
+      }
+    };
+    let linkErr = null;
+    const linkOut = path.join(probeRoot, 'link-out');
+    const linkIn = path.join(probeRoot, 'link-in');
+    fs.mkdirSync(path.join(probeRoot, 'mid'), { recursive: true });
+    const linkMid = path.join(probeRoot, 'mid', 'link-to-out');
+    const linkAliasRoot = path.join(tmp, 'probe-alias');
+    const linkInsideEmpty = path.join(probeRoot, 'empty-dir', 'linked');
+    const outsideTarget = path.join(tmp, 'outside');
+    const linkOk = [
+      tryDirLink(outsideTarget, linkOut),
+      tryDirLink(path.join(probeRoot, 'with-files'), linkIn),
+      tryDirLink(outsideTarget, linkMid),
+      tryDirLink(probeRoot, linkAliasRoot),
+      tryDirLink(path.join(probeRoot, 'with-files'), linkInsideEmpty),
+    ];
+    ok('测试环境可创建真实目录链接（Windows junction / 非 Windows dir symlink）', linkOk.every(Boolean), linkErr && linkErr.message);
+    eq('rel 首段 / 中间段为链接（junction）→ error，不跟随到根外或根内', await fsApi.dirsHaveFiles(probeRoot, ['link-out', 'link-in', 'mid/link-to-out', 'link-out/sub']), ['error', 'error', 'error', 'error']);
+    eq('根路径本身为链接时先 realpath 后正常探测（其下链接仍拒绝）', await fsApi.dirsHaveFiles(linkAliasRoot, ['with-files', 'link-out']), ['files', 'error']);
+    eq('不跟随目录内的符号链接 / junction 项（链接指向有文件目录仍为 empty）', await fsApi.dirsHaveFiles(probeRoot, ['empty-dir']), ['empty']);
+    eq('不存在的根目录整批 missing', await fsApi.dirsHaveFiles(path.join(tmp, 'ghost-root'), ['a', 'b']), ['missing', 'missing']);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

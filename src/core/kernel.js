@@ -13,10 +13,8 @@
 
   const WB = (root.Workbench = root.Workbench || {});
   const bus = WB.bus;
-
   const reg = new Map(); // id -> record
   const order = [];
-
   let viewEl = null;
   let navEl = null;
   let titleEl = null;
@@ -263,7 +261,7 @@
     });
   }
 
-  function open(id) {
+  function openNow(id) {
     const rec = reg.get(id);
     if (!rec) return false;
     if (activeId && activeId !== id) unmount(activeId);
@@ -281,6 +279,41 @@
     updateNav();
     bus.emit('kernel:module:entered', { id });
     return true;
+  }
+
+  let navPending = false;
+  /** 切换模块：同模块 / 无守卫直走 openNow；guardLeave 返回 false/Promise 时等待确认再跳转，防重入 */
+  function open(id) {
+    const rec = reg.get(id);
+    if (!rec) return false;
+    if (!activeId || activeId === id) return openNow(id);
+    if (navPending) return false;
+    const cur = reg.get(activeId);
+    const guard = cur && cur.def && typeof cur.def.guardLeave === 'function' ? cur.def.guardLeave : null;
+    if (!guard) return openNow(id);
+    let out;
+    try {
+      out = guard(makeCtx(cur), { from: activeId, to: id });
+    } catch (err) {
+      console.warn('[kernel] guardLeave 异常: ' + activeId, err);
+      out = true;
+    }
+    if (out === true) return openNow(id);
+    if (out && typeof out.then === 'function') {
+      navPending = true;
+      const from = activeId;
+      out.then(
+        (ok) => {
+          navPending = false;
+          if (ok === true && activeId === from) openNow(id);
+        },
+        () => {
+          navPending = false;
+        }
+      );
+      return false;
+    }
+    return false;
   }
 
   // ---------------- 状态栏 ----------------

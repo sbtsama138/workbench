@@ -258,6 +258,12 @@
     return { sections: sections, tags: tags };
   }
 
+  /** 当前生效标准目录树 id：优先共用 home/lifecycle-config.js 口径，其次按 standardTrees.activeId 兜底 */
+  function activeTreeIdOf(standardTrees) {
+    if (root.WBLifecycleConfig) return root.WBLifecycleConfig.activeTreeId(standardTrees);
+    return standardTrees && typeof standardTrees === 'object' && typeof standardTrees.activeId === 'string' ? standardTrees.activeId : '';
+  }
+
   /** 读取 settings 里的预设原文（清洗与展开交给 preset-model） */
   function rawPreset() {
     var st = storage();
@@ -380,8 +386,8 @@
                 tags: [],
                 sections: [],
                 orphanIndexes: [],
-                // 新项目从全局 16949 检查表复制独立副本（之后各项目自由增删改；阶段日期从创建当天顺排）
-                lifecycle: LM ? LM.buildLifecycle((draft.settings || {}).template16949) : undefined,
+                // 新项目从全局 16949 检查表复制独立副本（只复制已激活项；path 取当前生效树的 paths[activeId]）
+                lifecycle: LM ? LM.buildLifecycle((draft.settings || {}).template16949, undefined, activeTreeIdOf((draft.settings || {}).standardTrees)) : undefined,
               };
               if (plan) {
                 var imported = buildImport(st, plan, now);

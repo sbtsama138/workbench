@@ -3,17 +3,20 @@
  * ---------------------------------------------------------------
  * 拖动对象：时间轴表头上的阶段色块（data-drag-kind="stage"）与交付物连续条（"item"）。
  * 模式由按下位置决定：按在 [data-edge="start"] 改开始、[data-edge="end"] 改结束，其余按中段整体平移。
- * 纯计算由 WBLifecycleModel.dragRange 完成（按天吸附、最短 1 天、1970–2100、跨度 ≤3660 天）。
- * 拖动过程中只改元素的 left/width 预览并加 is-dragging；pointerup 才回调 onCommit 让模块一次落盘。
+ * 交付物纯计算由 WBLifecycleModel.dragRange 完成（按天吸附、最短 1 天、1970–2100、跨度 ≤3660 天）；
+ * 阶段纯计算由 WBLifecycleChain.dragStages 完成（链式吸附：右移补齐前一阶段并后挤、左移越过阈值磁吸交换、
+ * 左右缘改期联动前序 / 后续阶段），预览时同步刷新所有受影响阶段色块的位置、宽度与 data-start/end。
+ * 拖动过程中只改元素样式预览并加 is-dragging；pointerup 才回调 onCommit 让模块一次落盘（阶段一次提交多阶段）。
  * 一旦越过拖动阈值（everMoved）或日期变化，松手都回调 onSuppress 并调用 WBOverlay.suppressNextClick，
  * 让紧随其后的 click 被抑制（即使拖回原点或被 1970/2100 边界 clamp、日期未变也不误开编辑弹窗）；
- * 只有起止日期实际变化才提交落盘。记录 pointerId，其它指针的 move/up/cancel 一律忽略。
+ * 取消 / 未变时全部还原到按下前位置。记录 pointerId，其它指针的 move/up/cancel 一律忽略。
  * 状态点 .lc-prog 不进入拖拽，走点击循环。
  * 对外：window.WBLifecycleDrag = { attach(rootEl, { onCommit, onSuppress }) → { detach() } }
  */
 (function (root) {
   'use strict';
   var LM = root.WBLifecycleModel;
+  var CHAIN = root.WBLifecycleChain;
   var O = root.WBOverlay;
   var DRAGGING_CLASS = 'is-dragging';
   var DRAG_THRESHOLD = 4; // 越过该像素位移即视为拖动（即使最终拖回原点或边界 clamp）
@@ -43,13 +46,55 @@
       var n = LM.daysBetween(dateA, dateB);
       return (isNaN(n) ? 1 : Math.max(1, n + 1)) * dayW;
     }
+    function placeEl(el, d, start, end) {
+      if (!el) return;
+      el.style.left = px(xOf(d.tlStart, start, d.dayW));
+      el.style.width = px(widthOf(start, end, d.dayW));
+      if (el.dataset && el.dataset.start !== undefined) el.dataset.start = start;
+      if (el.dataset && el.dataset.end !== undefined) el.dataset.end = end;
+    }
+    function stageNodes() {
+      var map = {};
+      var nodes = rootEl.querySelectorAll('[data-drag-kind="stage"]');
+      for (var i = 0; i < nodes.length; i++) {
+        var id = nodes[i].dataset.stage;
+        if (id) map[id] = nodes[i];
+      }
+      return map;
+    }
+    function readStages() {
+      var out = [];
+      var nodes = rootEl.querySelectorAll('[data-drag-kind="stage"]');
+      for (var i = 0; i < nodes.length; i++) {
+        var n = nodes[i];
+        if (n.dataset.stage && LM.isValidDate(n.dataset.start) && LM.isValidDate(n.dataset.end) && n.dataset.end >= n.dataset.start) {
+          out.push({ id: n.dataset.stage, start: n.dataset.start, end: n.dataset.end });
+        }
+      }
+      return out;
+    }
+    function applyStageList(d, list) {
+      for (var i = 0; i < list.length; i++) {
+        placeEl(d.stageEls[list[i].id], d, list[i].start, list[i].end);
+      }
+    }
+    function findRange(list, id) {
+      for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+      return null;
+    }
     function applyPreview(d) {
-      d.el.style.left = px(xOf(d.tlStart, d.preview.start, d.dayW));
-      d.el.style.width = px(widthOf(d.preview.start, d.preview.end, d.dayW));
+      if (d.kind === 'stage') {
+        applyStageList(d, d.previewStages);
+        return;
+      }
+      placeEl(d.el, d, d.preview.start, d.preview.end);
     }
     function revertPreview(d) {
-      d.el.style.left = px(xOf(d.tlStart, d.origStart, d.dayW));
-      d.el.style.width = px(widthOf(d.origStart, d.origEnd, d.dayW));
+      if (d.kind === 'stage') {
+        applyStageList(d, d.origStages);
+        return;
+      }
+      placeEl(d.el, d, d.origStart, d.origEnd);
     }
 
     function onPointerDown(e) {
@@ -67,6 +112,7 @@
       var start = block.dataset.start || '';
       var end = block.dataset.end || '';
       if (!tlStart || !id || !LM.isValidDate(start) || !LM.isValidDate(end) || end < start) return;
+      if (kind === 'stage' && !CHAIN) return;
       var edge = target.closest('[data-edge]');
       var mode = edge && (edge.dataset.edge === 'start' || edge.dataset.edge === 'end') ? edge.dataset.edge : 'move';
       drag = {
@@ -82,7 +128,24 @@
         tlStart: tlStart,
         preview: { start: start, end: end },
         everMoved: false,
+        origStages: null,
+        stageEls: null,
+        resultStages: null,
+        previewStages: null,
+        changed: false,
       };
+      if (kind === 'stage') {
+        drag.origStages = readStages();
+        drag.stageEls = stageNodes();
+        drag.resultStages = drag.origStages.map(function (s) {
+          return { id: s.id, start: s.start, end: s.end };
+        });
+        drag.previewStages = drag.resultStages;
+        if (!drag.origStages.length) {
+          drag = null;
+          return;
+        }
+      }
       block.classList.add(DRAGGING_CLASS);
       if (typeof block.setPointerCapture === 'function' && e.pointerId !== undefined) {
         try {
@@ -100,8 +163,15 @@
       var dx = e.clientX - drag.startX;
       if (!drag.everMoved && Math.abs(dx) >= DRAG_THRESHOLD) drag.everMoved = true;
       var deltaDays = Math.round(dx / drag.dayW);
-      var res = LM.dragRange({ start: drag.origStart, end: drag.origEnd }, drag.mode, deltaDays);
-      drag.preview = { start: res.start, end: res.end };
+      if (drag.kind === 'stage') {
+        var res = CHAIN.dragStages(drag.origStages, drag.id, drag.mode, deltaDays);
+        drag.resultStages = res.stages;
+        drag.previewStages = res.preview || res.stages;
+        drag.changed = !!res.changed;
+      } else {
+        var itemRes = LM.dragRange({ start: drag.origStart, end: drag.origEnd }, drag.mode, deltaDays);
+        drag.preview = { start: itemRes.start, end: itemRes.end };
+      }
       applyPreview(drag);
       if (typeof e.preventDefault === 'function') e.preventDefault();
     }
@@ -117,7 +187,9 @@
       } catch (_) {
         // 未实际捕获或指针已失效时忽略
       }
-      var changed = d.preview.start !== d.origStart || d.preview.end !== d.origEnd;
+      var changed;
+      if (d.kind === 'stage') changed = !!d.changed;
+      else changed = d.preview.start !== d.origStart || d.preview.end !== d.origEnd;
       var suppress = d.everMoved || changed;
       if (!commit || !changed) revertPreview(d);
       if (!commit) return;
@@ -130,7 +202,12 @@
         }
       }
       if (changed && typeof o.onCommit === 'function') {
-        o.onCommit({ kind: d.kind, id: d.id, start: d.preview.start, end: d.preview.end, moved: true });
+        if (d.kind === 'stage') {
+          var r = findRange(d.resultStages, d.id) || { start: d.origStart, end: d.origEnd };
+          o.onCommit({ kind: d.kind, id: d.id, start: r.start, end: r.end, stages: d.resultStages, moved: true });
+        } else {
+          o.onCommit({ kind: d.kind, id: d.id, start: d.preview.start, end: d.preview.end, moved: true });
+        }
       }
     }
     function onUp(e) {

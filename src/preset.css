@@ -123,6 +123,29 @@
 .t16949-sec .ex-body { min-height: 360px; }
 .t16949-tree .ex-leaf .ex-node-main { font-weight: 400; }
 .t16949-child .ex-child-name { font-weight: 500; }
+.t16949-state-dot { display: inline-block; flex: 0 0 auto; width: 7px; height: 7px; margin: 0 2px; background: var(--green); border-radius: 50%; box-shadow: 0 0 0 2px var(--green-soft); }
+.t16949-off-tag { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 0 5px; font-size: 10px; line-height: 15px; color: var(--text-3); background: transparent; border: 1px solid var(--line); border-radius: 4px; font-weight: 500; }
+.ex-leaf.is-inactive .ex-node-main, .t16949-child.is-inactive .ex-child-main { color: var(--text-3); opacity: 0.68; }
+.ex-leaf.is-inactive .ex-file, .t16949-child.is-inactive .ex-ico { filter: grayscale(1); opacity: 0.55; }
+.t16949-state-badge.is-on { color: var(--green); background: var(--green-soft); border: 1px solid var(--green-line); }
+.t16949-state-badge.is-off { color: var(--text-3); background: transparent; border: 1px dashed var(--line); }
+.t16949-enabled-row { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
+.t16949-enabled-input { width: 15px; height: 15px; accent-color: var(--brand); }
+.t16949-path-sec { display: flex; flex-direction: column; gap: 4px; padding: 8px 0 6px; border-top: 1px dashed var(--line-soft); }
+.t16949-path-head { display: flex; align-items: center; gap: 8px; }
+.t16949-path-title { flex: 1 1 auto; margin: 0; padding: 0; font-size: 11.5px; font-weight: 600; color: var(--text-3); }
+.t16949-path-edit { width: auto; height: 26px; gap: 4px; padding: 0 8px; font-size: 11.5px; color: var(--brand-dark); border-color: var(--line); }
+.t16949-path-edit span { line-height: 1; }
+.t16949-path-row { padding: 2px 0; }
+.t16949-path-tree-name { flex: 0 0 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t16949-path-value { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.t16949-path-text { padding: 1px 6px; font-size: 11.5px; color: var(--text); background: #f8fafc; border: 1px solid var(--line-soft); border-radius: 5px; word-break: break-all; }
+.t16949-path-empty { color: var(--text-3); }
+.t16949-path-row.is-missing .t16949-path-text { color: var(--red); background: var(--red-soft); border-color: #f0c9c9; font-weight: 600; }
+.t16949-path-row.is-missing .t16949-path-tree-name { color: var(--red); }
+.t16949-path-dialog .np-tree { max-height: 240px; }
+.t16949-path-dialog .np-path-box { margin-top: 4px; }
+.t16949-path-clear { align-self: flex-start; }
 
 /* ---------- 设置页：配置文件导出 / 导入 ---------- */
 .cfg-actions { display: flex; gap: 6px; }

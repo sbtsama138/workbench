@@ -59,10 +59,18 @@
     var err = el('div', 'lc-form-err');
     err.hidden = true;
 
+    var enabledLabel = el('label', 't16949-enabled-row');
+    var enabledInput = el('input', 't16949-enabled-input');
+    enabledInput.type = 'checkbox';
+    enabledInput.checked = item ? item.enabled !== false : true;
+    enabledLabel.appendChild(enabledInput);
+    enabledLabel.appendChild(el('span', '', '启用该检查项（新建项目时复制；未启用不会复制）'));
+
     var body = el('div', 'lc-form');
     body.appendChild(field('名称', nameInput));
     body.appendChild(field('所属类别', select));
     body.appendChild(field('描述', descInput));
+    body.appendChild(enabledLabel);
     body.appendChild(err);
 
     var footer = [];
@@ -89,7 +97,7 @@
           nameInput.focus();
           return;
         }
-        var data = { name: name, groupId: select.value, desc: descInput.value.trim() };
+        var data = { name: name, groupId: select.value, desc: descInput.value.trim(), enabled: !!enabledInput.checked };
         dlg.close();
         if (typeof o.onSave === 'function') o.onSave(data);
       },

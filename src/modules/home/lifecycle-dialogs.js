@@ -224,11 +224,11 @@
     body.appendChild(err);
     if (!stage) {
       body.appendChild(
-        el('p', 'lc-form-hint', '新阶段默认从最后阶段结束次日开始 14 天、颜色取色板下一色，可自行调整；新阶段不会改变交付物的起止日期与状态。')
+        el('p', 'lc-form-hint', '阶段首尾相连：新阶段会接在最后阶段结束次日之后，时长按填写的起止区间计算；颜色默认取色板下一色。超出 2100 年或超跨度时会被拦下；新阶段不会改变交付物的起止日期与状态。')
       );
     } else {
       body.appendChild(
-        el('p', 'lc-form-hint', '修改阶段只影响自身名称、起止日期与颜色；拖动时间轴上的阶段色块可整体平移或拖左右边缘改期（按天吸附、最短 1 天），修改阶段日期不会联动交付物日期。')
+        el('p', 'lc-form-hint', '阶段按开始日期首尾相连：改结束日期会顺延或贴齐后续阶段，改开始日期会同步前移 / 贴齐前序阶段（其余阶段保持各自时长，超界会被拦下）；修改阶段日期不会联动交付物日期。')
       );
     }
 
@@ -276,6 +276,15 @@
           err.hidden = false;
           colorText.focus();
           return;
+        }
+        if (typeof o.validate === 'function') {
+          var chainErr = o.validate({ name: name, start: start, end: end, color: LM.normalizeColor(colorRaw, initColor) });
+          if (chainErr) {
+            err.textContent = chainErr;
+            err.hidden = false;
+            startInput.focus();
+            return;
+          }
         }
         dlg.close();
         if (typeof o.onSave === 'function') o.onSave({ name: name, start: start, end: end, color: LM.normalizeColor(colorRaw, initColor) });

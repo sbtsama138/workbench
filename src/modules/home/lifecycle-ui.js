@@ -223,7 +223,9 @@
       .join('');
     return (
       '<div class="lc-stage-track" data-stage-track>' + renderStageBlocks(stages, summary, tl) + '</div>' +
-      '<div class="lc-months">' + months + '</div><div class="lc-days">' + days + '</div>'
+      '<div class="lc-months">' + months + '</div><div class="lc-days">' + days + '</div>' +
+      '<div class="lc-head-today" style="left:' + px(tl.todayX) + '" title="今天 ' + esc(tl.today) + '">' +
+        '<span class="lc-today-tag">今天</span></div>'
     );
   }
 
@@ -252,9 +254,15 @@
     var rangeText = shortDate(it.start) + ' ~ ' + shortDate(it.end);
     var tip = it.name + '：' + label + '（点状态点切换进度；拖两端改起止，拖中段整体平移）';
     var out = [];
+    var dirPath = typeof it.path === 'string' ? it.path.trim() : '';
+    var dirBtn = dirPath
+      ? '<button class="lc-dir-btn" type="button" data-dir-path="' + esc(dirPath) + '" data-status="loading" title="' + esc('正在检查目录…\n相对路径：' + dirPath) + '" aria-label="打开目录">' +
+          icon('folder', 'lc-folder-ico') + '<span class="lc-dir-dot" aria-hidden="true"></span></button>'
+      : '';
     out.push('<div class="lc-grow lc-item-row" data-item-row data-item="' + esc(it.id) + '">');
     out.push(
-      '<div class="lc-label lc-item-label">' +
+      '<div class="lc-label lc-item-label' + (dirPath ? ' has-dir' : '') + '">' +
+        dirBtn +
         '<button class="lc-item-name" type="button" data-act="item-edit" data-item="' + esc(it.id) + '" title="' + esc(it.desc || '点击编辑交付物') + '">' +
           esc(it.name) + '</button>' +
         '<span class="lc-item-range" data-start="' + esc(it.start) + '" data-end="' + esc(it.end) + '" title="' +
@@ -302,6 +310,11 @@
     var tl = buildTimeline(lc, today);
     var prevScroll = rootEl.querySelector('.lc-scroll');
     var scrollLeft = prevScroll ? prevScroll.scrollLeft : 0;
+    var scrollTop = prevScroll ? prevScroll.scrollTop : 0;
+    var hasDirPaths = lc.items.some(function (it) {
+      return !!(it && typeof it.path === 'string' && it.path.trim());
+    });
+    var labelW = hasDirPaths ? 272 : 252;
     var html = [];
 
     html.push('<div class="lc-page">');
@@ -309,11 +322,10 @@
     html.push('<div class="lc-card">');
     html.push('<div class="lc-scroll">');
     html.push(
-      '<div class="lc-chart" data-tl-start="' + esc(tl.start) + '" style="--lc-label-w:252px;--lc-day-w:' + tl.dayW + 'px;--lc-tl-w:' + px(tl.width) + ';--lc-today-x:' + tl.todayX + 'px">'
+      '<div class="lc-chart" data-tl-start="' + esc(tl.start) + '" style="--lc-label-w:' + labelW + 'px;--lc-day-w:' + tl.dayW + 'px;--lc-tl-w:' + px(tl.width) + ';--lc-today-x:' + tl.todayX + 'px">'
     );
     html.push(
-      '<div class="lc-today-line" data-today="' + esc(today) + '" style="left:calc(var(--lc-label-w) + ' + tl.todayX + 'px)" title="今天 ' + esc(today) + '">' +
-        '<span class="lc-today-tag">今天</span></div>'
+      '<div class="lc-today-line" data-today="' + esc(today) + '" style="left:calc(var(--lc-label-w) + ' + tl.todayX + 'px)" title="今天 ' + esc(today) + '"></div>'
     );
     html.push(
       '<div class="lc-grow lc-header-row"><div class="lc-label lc-corner">交付物</div><div class="lc-tl lc-head-tl">' +
@@ -353,7 +365,10 @@
 
     rootEl.innerHTML = html.join('');
     var nextScroll = rootEl.querySelector('.lc-scroll');
-    if (nextScroll && scrollLeft) nextScroll.scrollLeft = scrollLeft;
+    if (nextScroll) {
+      if (scrollLeft) nextScroll.scrollLeft = scrollLeft;
+      if (scrollTop) nextScroll.scrollTop = scrollTop;
+    }
   }
 
   function renderEmpty(rootEl) {

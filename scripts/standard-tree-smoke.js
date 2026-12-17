@@ -696,13 +696,25 @@ async function mainFlow() {
   }, 8000);
   check(S7, '保存后落盘为单棵 Default 种子树（id default/45 目录/默认配色/空预设）', !!savedDefault && savedDefault.standardTrees.trees[0].id === 'default' && savedDefault.standardTrees.trees[0].name === 'Default' && savedDefault.standardTrees.trees[0].dirs.length === 45 && savedDefault.standardTrees.activeId === 'default' && savedDefault.appearance.sidebarBg === '#141b27' && savedDefault.appearance.sidebarFg === '#cdd5e0' && savedDefault.newProjectPreset.sections.length === 0, JSON.stringify(savedDefault && savedDefault.standardTrees));
   check(S7, '恢复默认/保存仍保留 mindmap/dockOrder/layout/项目', preservedOk());
-  // 未保存修改 + 打开弹窗 → 切走释放草稿并关闭弹窗
+  // 未保存修改 + 打开弹窗 → 切走：先弹三按钮守卫（原有重命名弹窗仍在），选不保存并离开后卸载清理
   await setInput('input.set-input:not(.is-num)', '未保存名称');
   await pressTreeTool('Default', '.st-tool-rename');
   const dialogBeforeLeave = await waitFor(async () => (await dialogTitle()) === '重命名目录树', 4000);
+  const leaveGuardInfo = () =>
+    run("(function(){ var ds=[].slice.call(document.querySelectorAll('.wb-dialog')); var d=ds.filter(function(x){ return (x.querySelector('.wb-dialog-title')||{}).textContent === '离开设置页？'; })[0]; return d ? [].slice.call(d.querySelectorAll('.wb-dialog-foot button')).map(function(b){ return b.textContent.trim(); }) : []; })()");
   await run("window.Workbench.kernel.open('home')");
-  const closedOnLeave = await waitFor(async () => run("document.querySelectorAll('.wb-dialog').length === 0"), 4000);
-  check(S7, '离开设置页关闭残留弹窗', !!dialogBeforeLeave && !!closedOnLeave);
+  const leaveGuardShown = await waitFor(async () => (await leaveGuardInfo()).length > 0, 4000);
+  const guardButtons = await leaveGuardInfo();
+  check(S7, '有未保存修改离开设置页弹三按钮守卫（继续编辑 / 不保存并离开 / 保存并离开）', !!leaveGuardShown && guardButtons.join(',') === '继续编辑,不保存并离开,保存并离开' && (await run("window.Workbench.kernel.active()")) === 'settings', JSON.stringify(guardButtons));
+  await run("(function(){ var ds=[].slice.call(document.querySelectorAll('.wb-dialog')); var d=ds.filter(function(x){ return (x.querySelector('.wb-dialog-title')||{}).textContent === '离开设置页？'; })[0]; if(!d) return false; var b=[].slice.call(d.querySelectorAll('.wb-dialog-foot button')).filter(function(x){ return x.textContent.trim()==='继续编辑'; })[0]; if(!b) return false; b.click(); return true; })()");
+  await sleep(150);
+  const stayState = await run("(function(){ var i=document.querySelector('input.set-input:not(.is-num)'); return { active: window.Workbench.kernel.active(), val: i ? i.value : '', leaveDlg: [].slice.call(document.querySelectorAll('.wb-dialog-title')).filter(function(t){return t.textContent==='离开设置页？';}).length }; })()");
+  check(S7, '点「继续编辑」留在设置页且草稿保留、守卫弹窗关闭', stayState.active === 'settings' && stayState.val === '未保存名称' && stayState.leaveDlg === 0, JSON.stringify(stayState));
+  await run("window.Workbench.kernel.open('home')");
+  await waitFor(async () => (await leaveGuardInfo()).length > 0, 4000);
+  await run("(function(){ var ds=[].slice.call(document.querySelectorAll('.wb-dialog')); var d=ds.filter(function(x){ return (x.querySelector('.wb-dialog-title')||{}).textContent === '离开设置页？'; })[0]; if(!d) return false; var b=[].slice.call(d.querySelectorAll('.wb-dialog-foot button')).filter(function(x){ return x.textContent.trim()==='不保存并离开'; })[0]; if(!b) return false; b.click(); return true; })()");
+  const closedOnLeave = await waitFor(async () => run("document.querySelectorAll('.wb-dialog').length === 0 && window.Workbench.kernel.active() === 'home'"), 4000);
+  check(S7, '选「不保存并离开」后离开设置页并关闭残留弹窗', !!dialogBeforeLeave && !!closedOnLeave);
   await openSettings();
   const draftCleared = await run("(function(){ var i = document.querySelector('input.set-input:not(.is-num)'); return i ? i.value : ''; })()");
   check(S7, '重新进入设置页：未保存草稿已清理（回到已保存值）', draftCleared === '工作台' && (await treeNames()).join(',') === 'Default', draftCleared);
@@ -742,3 +754,5 @@ handle('wb-tree:pick-folder', () => pickFolderRes);
 handle('wb-tree:default-seed', () => ({ ok: true, seed: treePreset.defaultTreeSeed() }));
 handle('wb-settings:export', (text) => sio.exportFile(text));
 handle('wb-settings:import', () => sio.importFile());
+handle('wb-project:dirs-have-files', (rootPath, relPaths) => require('../lib/dir-files').dirsHaveFiles(rootPath, relPaths));
+handle('wb-project:open-path', async () => ({ ok: true }));

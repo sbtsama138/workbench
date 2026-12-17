@@ -144,9 +144,9 @@ eq('空数据 migrate 不动当前项目 id', migEmpty.data.activeProjectId, '')
 const migKeep = store.migrate(projectData('留存项目'));
 eq('v4 项目 migrate 后保留', [migKeep.changed, migKeep.data.projects.length, migKeep.data.projects[0].name], [false, 1, '留存项目']);
 eq(
-  'v4 项目新格式生命周期（阶段 color / 条目 start,end,status）原样保留不触发改动',
+  'v4 项目新格式生命周期（阶段 color / 条目 start,end,status,path）原样保留不触发改动',
   [migKeep.data.projects[0].lifecycle.stages[0].color === LM.STAGE_PALETTE[0], Object.keys(migKeep.data.projects[0].lifecycle.items[0]).sort().join(','), migKeep.data.projects[0].lifecycle.items[0].status],
-  [true, 'desc,end,groupId,id,name,start,status', 'todo']
+  [true, 'desc,end,groupId,id,name,path,start,status', 'todo']
 );
 
 console.log('[8 版本边界：仅数字 1/2/3 升级，缺/非法/"4"/5+ 不改数据并交校验拒绝]');

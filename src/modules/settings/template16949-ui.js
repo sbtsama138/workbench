@@ -1,13 +1,9 @@
 /**
  * 设置页 · 16949 检查表区块（左树右详情双栏 + 顶部图标工具条）
  * ---------------------------------------------------------------
- * 只维护草稿：类别（代号 / 名称）与检查项（名称 / 描述 / 所属类别）增删改，
- * 不读写 storage；保存 / 放弃 / 恢复默认由 settings/module.js 统一处理。
- * 左侧可展开类别树（folder / file 图标、展开折叠 chevron、选中高亮），
- * 右侧显示选中类别或检查项的详情、子项列表与编辑 / 删除 / 添加入口。
- * 16949 检查表决定「新建项目」时复制到项目里的初始检查项清单；
- * 项目内的副本各自独立，后续改动不影响检查表，检查表改动也不回溯旧项目。
- * 弹窗走 WBOverlay.ui.openDialog（WBTemplate16949Dialogs）；表单复用 lifecycle.css 的 lc-form 等共享类。
+ * 只维护草稿：类别（代号 / 名称）与检查项（名称 / 描述 / 所属类别 / 激活开关 / 各树关联目录）增删改，
+ * 不读写 storage；保存 / 放弃 / 恢复默认由 settings/module.js 统一处理；关联目录区在 template16949-path.js。
+ * 弹窗走 WBOverlay.ui.openDialog；表单复用 lifecycle.css 的 lc-form 等共享类。
  * 对外：window.WBSettingsTemplate16949UI = { create(opts) }
  */
 (function (root) {
@@ -15,6 +11,8 @@
 
   var O = root.WBOverlay;
   var LM = root.WBLifecycleModel;
+  var CFG = root.WBLifecycleConfig;
+  var P = root.WBTemplate16949Path;
   var D = root.WBTemplate16949Dialogs;
 
   function esc(v) {
@@ -36,6 +34,13 @@
     var draft = LM.normalizeTemplate16949(null);
     var selected = { kind: '', id: '' };
     var collapsed = {};
+    var pathUI = P
+      ? P.create({
+          getTrees: function () {
+            return typeof options.getTrees === 'function' ? options.getTrees() : { trees: [], activeId: '' };
+          },
+        })
+      : null;
 
     var rootEl = document.createElement('section');
     rootEl.className = 'set-sec t16949-sec t16949-explorer';
@@ -73,7 +78,7 @@
     rootEl.appendChild(head);
     var lead = document.createElement('p');
     lead.className = 'set-hint';
-    lead.textContent = '新建项目时按这份 16949 检查表复制一份检查项清单；项目里的副本各自独立，后续增删改互不影响。';
+    lead.textContent = '新建项目时按这份 16949 检查表只复制已激活的检查项（无激活项的类别不生成）；可在详情 / 编辑弹窗切换激活，并按标准目录树分别配置关联目录相对路径。';
     rootEl.appendChild(lead);
 
     var bodyEl = document.createElement('div');
@@ -95,7 +100,7 @@
     rootEl.appendChild(bodyEl);
     var tip = document.createElement('p');
     tip.className = 'set-hint ex-tip';
-    tip.textContent = '提示：检查项只维护名称、所属类别与描述；新建项目时复制到项目首页，条目起止日期与整体进度在项目里各自调整。';
+    tip.textContent = '提示：检查项维护名称、所属类别、描述、激活状态与各树关联目录路径；新建项目时复制激活项并带入当前生效树的关联目录，项目内副本独立。';
     rootEl.appendChild(tip);
 
     function notify() {
@@ -199,6 +204,7 @@
             it.name = data.name;
             it.groupId = data.groupId;
             it.desc = data.desc;
+            it.enabled = data.enabled !== false;
           } else {
             var nid = typeof options.uid === 'function' ? options.uid('ti') : 'ti_' + Date.now();
             draft.items.push({
@@ -206,6 +212,8 @@
               groupId: data.groupId,
               name: data.name,
               desc: data.desc,
+              enabled: data.enabled !== false,
+              paths: {},
             });
             selected = { kind: 'item', id: nid };
             collapsed[data.groupId] = false;
@@ -219,6 +227,32 @@
           if (item) deleteItemById(item.id, true);
         },
       });
+    }
+
+    function openPathDialog(item) {
+      if (!pathUI || !item) return;
+      pathUI.openEditDialog({
+        item: item,
+        onSave: function (paths) {
+          var it = findItem(item.id);
+          if (!it) return;
+          it.paths = paths;
+          normalizeDraft();
+          render();
+          notify();
+        },
+      });
+    }
+
+    /** 目录树草稿变化 / 导入 / 重置后清理失效树的 paths，刷新失效标记（保持当前选中） */
+    function syncPaths() {
+      if (!CFG) return false;
+      var trees = typeof options.getTrees === 'function' ? options.getTrees() : { trees: [], activeId: '' };
+      var next = CFG.cleanTemplatePaths(LM.normalizeTemplate16949(draft), trees);
+      var changed = JSON.stringify(next) !== JSON.stringify(draft);
+      if (changed) draft = LM.normalizeTemplate16949(next);
+      render();
+      return changed;
     }
 
     function targetGroupId() {
@@ -261,11 +295,13 @@
           out.push('<div class="ex-children">');
           items.forEach(function (it) {
             var isel = selected.kind === 'item' && selected.id === it.id ? ' is-selected' : '';
+            var isOff = it.enabled === false;
             out.push(
-              '<div class="ex-node ex-leaf' + isel + '" data-kind="item" data-id="' + esc(it.id) + '" data-group="' + esc(g.id) + '" data-name="' + esc(it.name) + '">' +
+              '<div class="ex-node ex-leaf' + isel + (isOff ? ' is-inactive' : '') + '" data-kind="item" data-id="' + esc(it.id) + '" data-group="' + esc(g.id) + '" data-name="' + esc(it.name) + '" data-enabled="' + (isOff ? '0' : '1') + '">' +
                 '<span class="ex-toggle-gap"></span>' +
                 '<button class="ex-node-main" type="button" data-act="select" data-kind="item" data-id="' + esc(it.id) + '" title="查看检查项「' + esc(it.name) + '」">' +
                   iconHtml('file', 'ex-file') +
+                  (isOff ? '<span class="t16949-off-tag">未激活</span>' : '<span class="t16949-state-dot" title="已激活" aria-label="已激活"></span>') +
                   '<span class="ex-node-label">' + esc(it.name) + '</span>' +
                   '</button>' +
                 '</div>'
@@ -281,12 +317,18 @@
     function childRow(it, selectedId, withGroup) {
       var sel = selectedId === it.id ? ' is-selected' : '';
       var g = withGroup ? findGroup(it.groupId) : null;
+      var isOff = it.enabled === false;
       return (
-        '<div class="ex-child t16949-child' + sel + '" data-kind="item" data-id="' + esc(it.id) + '" data-group="' + esc(it.groupId) + '">' +
+        '<div class="ex-child t16949-child' + sel + (isOff ? ' is-inactive' : '') + '" data-kind="item" data-id="' + esc(it.id) + '" data-group="' + esc(it.groupId) + '" data-enabled="' + (isOff ? '0' : '1') + '">' +
           '<button class="ex-child-main" type="button" data-act="select" data-kind="item" data-id="' + esc(it.id) + '" title="查看检查项「' + esc(it.name) + '」">' +
             iconHtml('file') +
             '<span class="ex-child-info">' +
-              '<span class="ex-child-name">' + esc(it.name) + (g ? '<span class="ex-child-group">' + esc(g.code + ' ' + g.name) + '</span>' : '') + '</span>' +
+              '<span class="ex-child-name">' + esc(it.name) +
+                (isOff
+                  ? '<span class="t16949-off-tag">未激活</span>'
+                  : '<span class="t16949-state-dot" title="已激活" aria-label="已激活"></span>') +
+                (g ? '<span class="ex-child-group">' + esc(g.code + ' ' + g.name) + '</span>' : '') +
+              '</span>' +
               '<span class="ex-child-desc">' + esc(it.desc || '（无描述）') + '</span>' +
             '</span>' +
           '</button>' +
@@ -324,14 +366,11 @@
         out.push('<div class="ex-meta">');
         out.push('<div class="ex-meta-row"><span class="ex-meta-label">代号</span><span class="ex-meta-value">' + esc(g.code) + '</span></div>');
         out.push('<div class="ex-meta-row"><span class="ex-meta-label">名称</span><span class="ex-meta-value">' + esc(g.name) + '</span></div>');
-        out.push('<div class="ex-meta-row"><span class="ex-meta-label">检查项</span><span class="ex-meta-value">' + items.length + ' 项</span></div>');
-        out.push('</div>');
-        out.push('<div class="ex-children-title">检查项列表（' + items.length + '）</div>');
-        out.push('<div class="ex-child-list">');
-        if (!items.length) out.push('<div class="ex-empty-inline">该类别下还没有检查项，点上方「添加检查项」开始搭建。</div>');
-        items.forEach(function (it) {
-          out.push(childRow(it));
-        });
+        out.push('<div class="ex-meta-row t16949-meta-count"><span class="ex-meta-label">检查项</span><span class="ex-meta-value">' + items.length + ' 项</span></div>');
+        out.push(
+          '<div class="ex-meta-row t16949-meta-active"><span class="ex-meta-label">已激活</span><span class="ex-meta-value">' +
+            items.filter(function (it) { return it.enabled !== false; }).length + ' 项</span></div>'
+        );
         out.push('</div>');
         return out.join('');
       }
@@ -339,16 +378,22 @@
       if (!item) return '<div class="ex-empty">请选择左侧的检查项。</div>';
       var group = findGroup(item.groupId);
       var siblings = group ? itemsOf(group.id) : [];
+      var isOff = item.enabled === false;
       var html = [];
       html.push('<div class="ex-detail-head">');
       html.push(
         '<div class="ex-detail-title-row">' + iconHtml('file', 'ex-detail-ico') +
           '<h4 class="ex-detail-title t16949-detail-title" data-kind="item" data-id="' + esc(item.id) + '">' + esc(item.name) + '</h4>' +
           (group ? '<span class="np-badge t16949-detail-code">' + esc(group.code) + '</span>' : '') +
+          (isOff
+            ? '<span class="np-badge t16949-state-badge is-off">未激活</span>'
+            : '<span class="np-badge t16949-state-badge is-on">已激活</span>') +
           '</div>'
       );
       html.push(
         '<div class="ex-detail-actions">' +
+          '<button class="ex-act t16949-toggle-item" type="button" data-act="toggle-item" data-id="' + esc(item.id) + '">' +
+            iconHtml(isOff ? 'check' : 'minus') + '<span>' + (isOff ? '激活' : '停用') + '</span></button>' +
           '<button class="ex-act t16949-detail-edit" type="button" data-act="edit-item" data-id="' + esc(item.id) + '">' + iconHtml('edit') + '<span>编辑检查项</span></button>' +
           '<button class="ex-act is-danger t16949-detail-del" type="button" data-act="del-item" data-id="' + esc(item.id) + '">' + iconHtml('trash') + '<span>删除检查项</span></button>' +
           '</div>'
@@ -358,7 +403,9 @@
       html.push('<div class="ex-meta-row"><span class="ex-meta-label">名称</span><span class="ex-meta-value">' + esc(item.name) + '</span></div>');
       html.push('<div class="ex-meta-row"><span class="ex-meta-label">所属类别</span><span class="ex-meta-value">' + esc(group ? group.code + '  ' + group.name : '') + '</span></div>');
       html.push('<div class="ex-meta-row"><span class="ex-meta-label">描述</span><span class="ex-meta-value">' + esc(item.desc || '（无描述）') + '</span></div>');
+      html.push('<div class="ex-meta-row"><span class="ex-meta-label">状态</span><span class="ex-meta-value">' + (isOff ? '未激活（新建项目时不复制）' : '已激活（新建项目时复制）') + '</span></div>');
       html.push('</div>');
+      if (pathUI) html.push(pathUI.renderAreaHtml(item));
       html.push('<div class="ex-children-title">同类别检查项（' + siblings.length + '）</div>');
       html.push('<div class="ex-child-list">');
       siblings.forEach(function (it) {
@@ -415,6 +462,17 @@
         if (item) openItemDialog(item, item.groupId);
       } else if (act === 'del-item') {
         deleteItemById(id);
+      } else if (act === 'toggle-item') {
+        var tItem = findItem(id || (selected.kind === 'item' ? selected.id : ''));
+        if (tItem) {
+          tItem.enabled = tItem.enabled === false;
+          normalizeDraft();
+          render();
+          notify();
+        }
+      } else if (act === 'edit-path') {
+        var pItem = findItem(id || (selected.kind === 'item' ? selected.id : ''));
+        if (pItem) openPathDialog(pItem);
       }
     }
 
@@ -434,6 +492,7 @@
         ensureSelection();
         render();
       },
+      syncPaths: syncPaths,
     };
   }
 

@@ -145,6 +145,8 @@ async function dragCancel(sel, x) {
 app.on('window-all-closed', () => {});
 ipcMain.handle('store:load', () => inst.load());
 ipcMain.handle('store:save', (_e, payload) => inst.save(payload));
+ipcMain.handle('wb-project:dirs-have-files', async (_e, rootPath, relPaths) => require('../lib/dir-files').dirsHaveFiles(rootPath, relPaths));
+ipcMain.handle('wb-project:open-path', async () => ({ ok: true }));
 
 app.whenReady().then(async () => {
   win = new BrowserWindow({
@@ -184,8 +186,8 @@ app.whenReady().then(async () => {
     migrated && migrated.stages.map((s) => s.start + '~' + s.end + ':' + s.color).join(',')
   );
   check(
-    'migrate 补齐 31 条交付物为 { id, groupId, name, desc, start, end, status }（默认首阶段区间、todo）',
-    migrated && migrated.items.length === 31 && migrated.items.every((it) => it.start === expectedRanges[0][0] && it.end === expectedRanges[0][1] && it.status === 'todo' && !('req' in it) && !('progress' in it) && Object.keys(it).sort().join(',') === 'desc,end,groupId,id,name,start,status'),
+    'migrate 补齐 31 条交付物为 { id, groupId, name, desc, start, end, status, path }（默认首阶段区间、todo、path 空串）',
+    migrated && migrated.items.length === 31 && migrated.items.every((it) => it.start === expectedRanges[0][0] && it.end === expectedRanges[0][1] && it.status === 'todo' && it.path === '' && !('req' in it) && !('progress' in it) && Object.keys(it).sort().join(',') === 'desc,end,groupId,id,name,path,start,status'),
     migrated && JSON.stringify(migrated.items[0])
   );
 
@@ -285,6 +287,76 @@ app.whenReady().then(async () => {
   })()`);
   check('两端拖拽把手热区 ≥10px 且右把手不被状态点覆盖（2px 间隙），窄阶段色块裁剪溢出', hitArea && hitArea.lw >= 10 && hitArea.rw >= 10 && hitArea.swl >= 10 && hitArea.swr >= 10 && hitArea.noOverlap && hitArea.progInBar && hitArea.stageOverflow === 'hidden', JSON.stringify(hitArea));
 
+  // 2.5 首页铺满 / 甘特区收进上半屏 / 吸顶表头与今天线 / scrollTop 保持
+  const layout = await run(`(function(){
+    var mod = document.querySelector('.mod-home');
+    var scroll = document.querySelector('.lc-scroll');
+    var header = document.querySelector('.lc-header-row');
+    var todayLine = document.querySelector('.lc-today-line');
+    var mr = mod.getBoundingClientRect();
+    var sr = scroll.getBoundingClientRect();
+    var cr = document.querySelector('.lc-card').getBoundingClientRect();
+    return {
+      vw: window.innerWidth, vh: window.innerHeight,
+      modMax: getComputedStyle(mod).maxWidth, modRight: mr.right,
+      scrollH: sr.height, clientH: scroll.clientHeight, scrollHgt: scroll.scrollHeight,
+      cardBottom: cr.bottom,
+      headerPos: getComputedStyle(header).position, headerBg: getComputedStyle(header).backgroundColor,
+      headerZ: parseInt(getComputedStyle(header).zIndex, 10) || 0,
+      lineZ: parseInt(getComputedStyle(todayLine).zIndex, 10) || 0,
+      lineH: todayLine.getBoundingClientRect().height,
+      headTodayH: (document.querySelector('.lc-head-today') || {getBoundingClientRect: function(){ return { height: 0 }; }}).getBoundingClientRect().height,
+    };
+  })()`);
+  check('首页 .mod-home 铺满：取消 1500px 限宽（1440 宽下右边界仅留约 24px 边距）', layout.modMax === 'none' && layout.modRight >= layout.vw - 32 && layout.modRight <= layout.vw - 16, JSON.stringify({ max: layout.modMax, right: layout.modRight, vw: layout.vw }));
+  check('甘特滚动区收进屏幕上半部：高度约在视口一半内、卡片底边不超中线附近、内部可纵向滚动', layout.scrollH <= layout.vh * 0.5 && layout.clientH <= layout.vh * 0.5 && layout.scrollHgt > layout.clientH + 100 && layout.cardBottom <= layout.vh * 0.56 && layout.clientH >= 120, JSON.stringify({ scrollH: layout.scrollH, clientH: layout.clientH, scrollHgt: layout.scrollHgt, cardBottom: layout.cardBottom, vh: layout.vh }));
+  const sticky = await run(`(function(){
+    var scroll = document.querySelector('.lc-scroll');
+    scroll.scrollTop = 260;
+    var sr = scroll.getBoundingClientRect();
+    var hr = document.querySelector('.lc-header-row').getBoundingClientRect();
+    var tr = document.querySelector('.lc-today-tag').getBoundingClientRect();
+    var hd = document.querySelector('.lc-head-today').getBoundingClientRect();
+    return { scrollTop: scroll.scrollTop, headerPos: getComputedStyle(document.querySelector('.lc-header-row')).position, headerBg: getComputedStyle(document.querySelector('.lc-header-row')).backgroundColor, headerTopDiff: Math.abs(hr.top - sr.top), tagInView: tr.width > 0 && tr.height > 0 && tr.top >= sr.top - 1 && tr.bottom <= sr.bottom + 1 && tr.left >= sr.left - 1 && tr.right <= sr.right + 1, headTodayH: hd.height, headTodayTopDiff: Math.abs(hd.top - sr.top) };
+  })()`);
+  check('纵向滚动后表头吸顶且背景不透明、z-index 高于今天线与拖动块，今天线/标签仍在吸顶表头内可见', layout.headerPos === 'sticky' && layout.headerBg !== 'rgba(0, 0, 0, 0)' && layout.headerBg !== 'transparent' && layout.headerZ > layout.lineZ && layout.lineH > 100 && layout.headTodayH > 40 && sticky.scrollTop > 200 && sticky.headerPos === 'sticky' && sticky.headerBg !== 'rgba(0, 0, 0, 0)' && sticky.headerTopDiff <= 2 && sticky.tagInView === true && sticky.headTodayH > 40 && sticky.headTodayTopDiff <= 2, JSON.stringify({ layout, sticky }));
+  const horizontal = await run(`(function(){
+    var scroll = document.querySelector('.lc-scroll');
+    var before = scroll.scrollLeft;
+    scroll.scrollLeft = 300;
+    var sr = scroll.getBoundingClientRect();
+    var corner = document.querySelector('.lc-corner');
+    var cr = corner.getBoundingClientRect();
+    var tr = document.querySelector('.lc-head-today').getBoundingClientRect();
+    var res = {
+      left: scroll.scrollLeft,
+      cornerSticky: Math.abs(cr.left - sr.left) <= 2,
+      todayUnderCorner: tr.left < cr.right - 10,
+      cornerZ: parseInt(getComputedStyle(corner).zIndex, 10) || 0,
+      todayZ: parseInt(getComputedStyle(document.querySelector('.lc-head-today')).zIndex, 10) || 0,
+    };
+    scroll.scrollLeft = before;
+    return res;
+  })()`);
+  check('横向滚动时固定左列表头 .lc-corner 仍吸左且 z-index 高于今天线与拖动块（遮住压线，不压左列）', horizontal.left >= 299 && horizontal.cornerSticky && horizontal.todayUnderCorner && horizontal.cornerZ >= 7 && horizontal.cornerZ > horizontal.todayZ && horizontal.cornerZ > 5, JSON.stringify(horizontal));
+  await run("document.querySelector('.lc-group-toggle[data-group=\"tg_e\"]').click(); true");
+  await sleep(120);
+  const keepTop1 = await run("document.querySelector('.lc-scroll') ? document.querySelector('.lc-scroll').scrollTop : -1");
+  await click('.lc-group-toggle[data-group="tg_e"]');
+  await sleep(120);
+  const keepTop2 = await run("document.querySelector('.lc-scroll') ? document.querySelector('.lc-scroll').scrollTop : -1");
+  check('折叠 / 展开类别触发重渲染后 .lc-scroll 仍保留 scrollTop（不跳回顶部）', Math.abs(keepTop1 - 260) <= 2 && Math.abs(keepTop2 - 260) <= 2, keepTop1 + ' / ' + keepTop2);
+  await run("document.querySelector('.lc-scroll').scrollTop = 0; true");
+  win.setSize(1440, 580);
+  await waitFor(async () => (await run('window.innerHeight')) < 700, 4000);
+  await sleep(120);
+  const shortWin = await run(`(function(){ var s = document.querySelector('.lc-scroll'); var cs = getComputedStyle(s); return { vh: window.innerHeight, h: s.getBoundingClientRect().height, minH: cs.minHeight, maxH: cs.maxHeight }; })()`);
+  const shortExpect = Math.max(120, shortWin.vh / 2 - 230);
+  check('矮窗口下甘特滚动区按 max(120px, 50vh-230px) 收缩，min-height 不再覆盖 max-height 撑破中线', shortWin.h <= shortExpect + 1 && shortWin.h <= 121 && shortWin.h < 150 && shortWin.minH === '0px', JSON.stringify(shortWin));
+  win.setSize(1440, 900);
+  await waitFor(async () => (await run('window.innerHeight')) > 780, 4000);
+  await sleep(150);
+
   // 3. 状态点循环 todo → doing → done → todo
   async function statusStep(expected, clsName) {
     await click('.lc-prog[data-item="ti_1"]');
@@ -326,51 +398,64 @@ app.whenReady().then(async () => {
   const st1Dom = await run("(function(){ var b=document.querySelector('.lc-stage-block[data-stage=\"st1\"]'); return b ? { left: b.style.left, width: b.style.width, bg: getComputedStyle(b).backgroundColor } : null; })()");
   check('阶段弹窗改色#12AB34→#12ab34 落盘并刷新色块背景；合法起止日期保存并刷新定位（左 432px / 宽 176px）', st1Now.color === '#12ab34' && st1Now.start === addDays(today, 20) && st1Now.end === addDays(today, 30) && st1Dom && st1Dom.bg === 'rgb(18, 171, 52)' && st1Dom.left === '432px' && st1Dom.width === '176px' && pickSynced === '#12ab34', JSON.stringify({ st1Now, st1Dom, pickSynced }));
   check('阶段改期不联动交付物日期（ti_1 仍为 today~today+13）', itemDisk('ti_1').start === today && itemDisk('ti_1').end === addDays(today, 13));
+  const afterDialogEdit = lcDisk().stages.map((s) => s.id + ':' + s.start + '~' + s.end);
+  check('弹窗改期按链式规则联动：st0 结束延长补位、st2 起整体后移、整链仍首尾相连', stageDisk('st0').end === addDays(today, 19) && stageDisk('st2').start === addDays(today, 31) && stageDisk('st5').end === addDays(today, 86) && lcDisk().stages.length === 6 && afterDialogEdit.every((p, i, arr) => i === 0 || (p.split(':')[1].split('~')[0] === addDays(arr[i - 1].split(':')[1].split('~')[1], 1))), JSON.stringify(afterDialogEdit));
 
   // 5. 添加阶段：默认区间 + 默认下一色 + 名称落盘
   await click('[data-act="stage-add"]');
   await sleep(180);
   const addInit = await run("({ title: (document.querySelector('.wb-dialog-title')||{}).textContent, start: (document.querySelector('.wb-dialog .lc-date-start')||{}).value, end: (document.querySelector('.wb-dialog .lc-date-end')||{}).value, color: (document.querySelector('.wb-dialog .lc-color-text')||{}).value })");
-  check('添加阶段弹窗默认区间为最后阶段 end+1 起 14 天、默认色为色板下一色', addInit.title === '添加阶段' && addInit.start === addDays(today, 84) && addInit.end === addDays(today, 97) && addInit.color === LM.STAGE_PALETTE[6], JSON.stringify(addInit));
+  check('添加阶段弹窗默认区间为贴齐后最后阶段 end+1 起 14 天、默认色为色板下一色', addInit.title === '添加阶段' && addInit.start === addDays(today, 87) && addInit.end === addDays(today, 100) && addInit.color === LM.STAGE_PALETTE[6], JSON.stringify(addInit));
   await setVal('.wb-dialog .lc-input', 'PVT');
   await clickDlgPrimary();
   await dialogClosed();
   await waitFor(async () => lcDisk().stages.length === 7, 3000);
   const st7 = lcDisk().stages[6];
-  check('添加阶段 PVT 落盘（默认区间 + 下一色），条目不被新增键/改日期，甘特图 7 个色块', st7.name === 'PVT' && st7.start === addDays(today, 84) && st7.end === addDays(today, 97) && st7.color === LM.STAGE_PALETTE[6] && lcDisk().items.every((it) => !('req' in it) && !('progress' in it) && it.start === today && it.end === addDays(today, 13)) && (await count('.lc-stage-block')) === 7 && (await count('.lc-stage-row')) === 0, JSON.stringify({ id: st7.id, color: st7.color, blocks: await count('.lc-stage-block') }));
+  const pvtId = st7.id;
+  check('添加阶段 PVT 落盘（接在最后阶段 end+1 + 下一色），条目不被新增键/改日期，甘特图 7 个色块', st7.name === 'PVT' && st7.start === addDays(today, 87) && st7.end === addDays(today, 100) && st7.color === LM.STAGE_PALETTE[6] && lcDisk().items.every((it) => !('req' in it) && !('progress' in it) && it.start === today && it.end === addDays(today, 13)) && (await count('.lc-stage-block')) === 7 && (await count('.lc-stage-row')) === 0, JSON.stringify({ id: st7.id, color: st7.color, blocks: await count('.lc-stage-block') }));
 
-  // 6. 阶段色块拖动：中段平移 / 右边缘改 end / 左边缘改 start / 取消还原 / 预览不落盘 / 拖后点击抑制
+  // 6. 阶段色块拖动：链式整块平移（右移补齐/后挤、左移磁吸交换）/ 左右缘 / 取消还原 / 预览不落盘 / 拖后点击抑制
   const dw = await dayWidth();
-  const st3Before = { start: addDays(today, 42), end: addDays(today, 55) };
+  const st3Before = { start: addDays(today, 45), end: addDays(today, 58) };
+  await run("(function(){ var s=window.Workbench.storage; if(!s.__smokeOrigUpdate){ s.__smokeOrigUpdate=s.update.bind(s); s.__smokeUpdateCount=0; s.update=function(){ s.__smokeUpdateCount++; return s.__smokeOrigUpdate.apply(null, arguments); }; } s.__smokeUpdateCount=0; return true; })()");
   await dragStart('.lc-stage-block[data-stage="st3"]', 1000);
   const st3Prev1 = await dragMove('.lc-stage-block[data-stage="st3"]', 1000 + 5 * dw);
+  const multiPrev = await run(`(function(){
+    function r(id){ var b=document.querySelector('.lc-stage-block[data-stage="'+id+'"]'); return b ? { l:b.style.left, w:b.style.width, s:b.dataset.start, e:b.dataset.end } : null; }
+    return { st2:r('st2'), st3:r('st3'), st4:r('st4'), pvt:r('${pvtId}') };
+  })()`);
   const st3MidDisk = stageDisk('st3');
+  const st2MidDisk = stageDisk('st2');
   await dragUp('.lc-stage-block[data-stage="st3"]', 1000 + 5 * dw, '.lc-stage-block[data-stage="st2"]');
-  await waitFor(async () => stageDisk('st3').start === addDays(today, 47), 3000);
+  await waitFor(async () => stageDisk('st3').start === addDays(today, 50), 3000);
   const st3AfterMove = stageDisk('st3');
-  check('拖阶段色块中段 +5 天：拖动中只预览样式不落盘（is-dragging、left 864px）', st3Prev1 && st3Prev1.dragging === true && st3Prev1.left === '864px' && st3Prev1.width === '224px' && st3MidDisk.start === st3Before.start && st3MidDisk.end === st3Before.end, JSON.stringify({ prev: st3Prev1, mid: st3MidDisk.start }));
-  check('松手后阶段整体平移 5 天（保留 14 天时长与自定义颜色）落盘并刷新', st3AfterMove.start === addDays(today, 47) && st3AfterMove.end === addDays(today, 60) && st3AfterMove.color === LM.STAGE_PALETTE[3] && (await run("(function(){ var b=document.querySelector('.lc-stage-block[data-stage=\"st3\"]'); return b ? b.style.left + '/' + b.style.width : ''; })()")) === '864px/224px', JSON.stringify(st3AfterMove));
+  const st2AfterMove = stageDisk('st2');
+  const st4AfterMove = stageDisk('st4');
+  const pvtAfterMove = stageDisk(pvtId);
+  const dragUpdates = await run("window.Workbench.storage.__smokeUpdateCount");
+  check('拖阶段色块中段 +5 天：多色块同步预览（st2 608px/304px、st3 912px/224px、st4 1136px/224px、PVT 1584px）且 storage 未写', st3Prev1 && st3Prev1.dragging === true && multiPrev.st2 && multiPrev.st2.l === '608px' && multiPrev.st2.w === '304px' && multiPrev.st3.l === '912px' && multiPrev.st3.w === '224px' && multiPrev.st4.l === '1136px' && multiPrev.st4.w === '224px' && multiPrev.pvt.l === '1584px' && multiPrev.st3.s === addDays(today, 50) && st3MidDisk.start === st3Before.start && st2MidDisk.start === addDays(today, 31) && st2MidDisk.end === addDays(today, 44), JSON.stringify({ prev: st3Prev1, multiPrev, mid: [st2MidDisk.start + '~' + st2MidDisk.end, st3MidDisk.start] }));
+  check('松手后一次写盘多阶段：st2 延长补位、st3 平移 5 天保留 14 天与自定义颜色、st4/PVT 后缀顺延且仅一次 update', st3AfterMove.start === addDays(today, 50) && st3AfterMove.end === addDays(today, 63) && st3AfterMove.color === LM.STAGE_PALETTE[3] && st2AfterMove.start === addDays(today, 31) && st2AfterMove.end === addDays(today, 49) && st4AfterMove.start === addDays(today, 64) && st4AfterMove.end === addDays(today, 77) && pvtAfterMove.start === addDays(today, 92) && pvtAfterMove.end === addDays(today, 105) && dragUpdates === 1 && (await run("(function(){ var b=document.querySelector('.lc-stage-block[data-stage=\"st3\"]'); return b ? b.style.left + '/' + b.style.width : ''; })()")) === '912px/224px', JSON.stringify({ st2AfterMove, st3AfterMove, st4AfterMove, pvtAfterMove, dragUpdates }));
   await sleep(120);
   check('阶段拖动结束后紧随的 click 被抑制（不打开阶段编辑弹窗）', (await count('.wb-dialog')) === 0);
   await sleep(450);
 
-  // 右边缘 +3 天
+  // 右边缘 +3 天（后缀顺延）
   let x = 1000;
   await dragStart('.lc-stage-block[data-stage="st3"] .lc-drag-edge.is-right', x);
   await dragMove('.lc-stage-block[data-stage="st3"]', x + 3 * dw);
   await dragUp('.lc-stage-block[data-stage="st3"]', x + 3 * dw, '');
-  await waitFor(async () => stageDisk('st3').end === addDays(today, 63), 3000);
+  await waitFor(async () => stageDisk('st3').end === addDays(today, 66), 3000);
   const st3AfterRight = stageDisk('st3');
-  check('拖阶段色块右边缘 +3 天：只改 end，start 不变（宽 17 天=272px）', st3AfterRight.start === addDays(today, 47) && st3AfterRight.end === addDays(today, 63) && (await run("document.querySelector('.lc-stage-block[data-stage=\"st3\"]').style.width")) === '272px', JSON.stringify(st3AfterRight));
+  check('拖阶段色块右边缘 +3 天：只改 end（start+50，宽 17 天=272px）、后缀 st4 顺延到 +67 起、前面 st2 不动', st3AfterRight.start === addDays(today, 50) && st3AfterRight.end === addDays(today, 66) && stageDisk('st4').start === addDays(today, 67) && stageDisk('st2').end === addDays(today, 49) && (await run("document.querySelector('.lc-stage-block[data-stage=\"st3\"]').style.width")) === '272px', JSON.stringify({ st3: st3AfterRight, st4: stageDisk('st4') }));
   await sleep(450);
 
-  // 左边缘 -2 天
+  // 左边缘 -2 天（前缀整体前移，st0 提前到 today-2 使时间轴起点提前 2 天）
   await dragStart('.lc-stage-block[data-stage="st3"] .lc-drag-edge.is-left', x);
   await dragMove('.lc-stage-block[data-stage="st3"]', x - 2 * dw);
   await dragUp('.lc-stage-block[data-stage="st3"]', x - 2 * dw, '');
-  await waitFor(async () => stageDisk('st3').start === addDays(today, 45), 3000);
+  await waitFor(async () => stageDisk('st3').start === addDays(today, 48), 3000);
   const st3AfterLeft = stageDisk('st3');
-  check('拖阶段色块左边缘 -2 天：只改 start，end 不变（左 832px / 宽 19 天=304px）', st3AfterLeft.start === addDays(today, 45) && st3AfterLeft.end === addDays(today, 63) && (await run("(function(){ var b=document.querySelector('.lc-stage-block[data-stage=\"st3\"]'); return b.style.left + '/' + b.style.width; })()")) === '832px/304px', JSON.stringify(st3AfterLeft));
+  check('拖阶段色块左边缘 -2 天：st3 提前且 end 不变（+48~+66）、前面 st0/st1/st2 整体前移 2 天贴齐（DOM 912px/304px）', st3AfterLeft.start === addDays(today, 48) && st3AfterLeft.end === addDays(today, 66) && stageDisk('st0').start === addDays(today, -2) && stageDisk('st1').start === addDays(today, 18) && stageDisk('st2').start === addDays(today, 29) && stageDisk('st2').end === addDays(today, 47) && (await run("(function(){ var b=document.querySelector('.lc-stage-block[data-stage=\"st3\"]'); return b.style.left + '/' + b.style.width; })()")) === '912px/304px', JSON.stringify({ st3: st3AfterLeft, st0: stageDisk('st0').start, st2: stageDisk('st2').start }));
   await sleep(450);
 
   // 拖出再拖回原点：日期不变不落盘，但松手后的 click 仍被抑制（everMoved）
@@ -383,7 +468,7 @@ app.whenReady().then(async () => {
   const st4BackDisk = stageDisk('st4');
   const st4BackDom = await run("(function(){ var b=document.querySelector('.lc-stage-block[data-stage=\"st4\"]'); return b ? { left: b.style.left, width: b.style.width, dragging: b.classList.contains('is-dragging') } : null; })()");
   const st4BackDlg = await count('.wb-dialog');
-  check('拖出再拖回原点：预览还原、日期不落盘，松手紧随 click 仍被抑制（不打开阶段编辑弹窗）', st4BackPrev && st4BackPrev.left === '1008px' && st4BackDom && st4BackDom.left === '1008px' && st4BackDom.dragging === false && st4BackDisk.start === st4BeforeBack.start && st4BackDisk.end === st4BeforeBack.end && st4BackDlg === 0, JSON.stringify({ prev: st4BackPrev, dom: st4BackDom, before: st4BeforeBack.start, after: st4BackDisk.start, dlg: st4BackDlg }));
+  check('拖出再拖回原点：预览还原、日期不落盘，松手紧随 click 仍被抑制（不打开阶段编辑弹窗）', st4BackPrev && st4BackPrev.left === '1216px' && st4BackDom && st4BackDom.left === '1216px' && st4BackDom.dragging === false && st4BackDisk.start === st4BeforeBack.start && st4BackDisk.end === st4BeforeBack.end && st4BackDlg === 0, JSON.stringify({ prev: st4BackPrev, dom: st4BackDom, before: st4BeforeBack.start, after: st4BackDisk.start, dlg: st4BackDlg }));
   await sleep(520);
 
   // 取消拖拽还原预览、不落盘
@@ -393,7 +478,29 @@ app.whenReady().then(async () => {
   const st4CancelDom = await dragCancel('.lc-stage-block[data-stage="st4"]', x - 5 * dw);
   await sleep(150);
   const st4After = stageDisk('st4');
-  check('pointercancel 取消拖动：预览位置还原且不落盘', st4CancelDom && st4CancelDom.dragging === false && st4CancelDom.left === '1008px' && st4After.start === st4Before.start && st4After.end === st4Before.end, JSON.stringify({ dom: st4CancelDom, before: st4Before.start, after: st4After.start }));
+  check('pointercancel 取消拖动：预览位置还原且不落盘', st4CancelDom && st4CancelDom.dragging === false && st4CancelDom.left === '1216px' && st4After.start === st4Before.start && st4After.end === st4Before.end, JSON.stringify({ dom: st4CancelDom, before: st4Before.start, after: st4After.start }));
+  await sleep(450);
+
+  // 左移磁吸交换：st4 左拖 10 天越过 st3（st3 时长 19 天，一半 9.5 天）
+  await run("(function(){ window.Workbench.storage.__smokeUpdateCount = 0; return true; })()");
+  await dragStart('.lc-stage-block[data-stage="st4"]', x);
+  const swapPrev = await dragMove('.lc-stage-block[data-stage="st4"]', x - 10 * dw);
+  const swapMulti = await run(`(function(){
+    function r(id){ var b=document.querySelector('.lc-stage-block[data-stage="'+id+'"]'); return b ? { l:b.style.left, w:b.style.width, s:b.dataset.start, e:b.dataset.end } : null; }
+    return { st4:r('st4'), st3:r('st3'), st5:r('st5'), st2:r('st2') };
+  })()`);
+  const st4SwapMid = stageDisk('st4');
+  await dragUp('.lc-stage-block[data-stage="st4"]', x - 10 * dw, '.lc-stage-block[data-stage="st4"]');
+  await waitFor(async () => stageDisk('st4').start === addDays(today, 48), 3000);
+  const swapAfter = { st4: stageDisk('st4'), st3: stageDisk('st3'), st5: stageDisk('st5'), pvt: stageDisk(pvtId), st2: stageDisk('st2') };
+  const swapDom = await run(`(function(){
+    function r(id){ var b=document.querySelector('.lc-stage-block[data-stage="'+id+'"]'); return b ? b.style.left + '/' + b.style.width : ''; }
+    return { st4:r('st4'), st3:r('st3'), st5:r('st5') };
+  })()`);
+  const swapUpdates = await run("window.Workbench.storage.__smokeUpdateCount");
+  await sleep(140);
+  check('左移磁吸交换：预览多块换位不落盘（st4 912px/224px、st3 1136px/304px、st5 不动），storage 未写', swapPrev && swapPrev.dragging === true && swapMulti.st4 && swapMulti.st4.l === '912px' && swapMulti.st4.w === '224px' && swapMulti.st3 && swapMulti.st3.l === '1136px' && swapMulti.st3.w === '304px' && swapMulti.st5 && swapMulti.st5.l === '1440px' && swapMulti.st4.s === addDays(today, 48) && swapMulti.st3.s === addDays(today, 62) && st4SwapMid.start === addDays(today, 67) && st4SwapMid.end === addDays(today, 80), JSON.stringify({ swapPrev, swapMulti, mid: st4SwapMid.start }));
+  check('松手后交换落盘且只写一次：st4 排到 st3 前（+48~+61，14 天）、st3（+62~+80，19 天）、后缀 st5/PVT 日期完全不动、st2 不动、紧随 click 被抑制', swapAfter.st4.start === addDays(today, 48) && swapAfter.st4.end === addDays(today, 61) && swapAfter.st3.start === addDays(today, 62) && swapAfter.st3.end === addDays(today, 80) && swapAfter.st5.start === addDays(today, 81) && swapAfter.st5.end === addDays(today, 94) && swapAfter.pvt.start === addDays(today, 95) && swapAfter.pvt.end === addDays(today, 108) && swapAfter.st2.start === addDays(today, 29) && swapAfter.st2.end === addDays(today, 47) && swapUpdates === 1 && swapDom.st4 === '912px/224px' && swapDom.st3 === '1136px/304px' && (await count('.wb-dialog')) === 0, JSON.stringify({ swapAfter, swapDom, swapUpdates }));
 
   // 7. 交付物条拖动：中段平移 / 左右端点 / 按天吸附 / 拖后点击抑制
   await dragStart('.lc-item-bar[data-item="ti_1"]', 1000);
@@ -403,8 +510,8 @@ app.whenReady().then(async () => {
   await waitFor(async () => itemDisk('ti_1').start === addDays(today, 3), 3000);
   const ti1AfterMove = itemDisk('ti_1');
   await sleep(140);
-  check('拖交付物条中段 +3 天：预览不落盘（is-dragging、left 160px、宽 224px），松手后整体平移保留 14 天且状态不变', ti1Prev && ti1Prev.dragging === true && ti1Prev.left === '160px' && ti1Prev.width === '224px' && ti1Mid.start === today && ti1Mid.end === addDays(today, 13) && ti1AfterMove.start === addDays(today, 3) && ti1AfterMove.end === addDays(today, 16) && ti1AfterMove.status === 'doing', JSON.stringify({ prev: ti1Prev, mid: ti1Mid.start, after: ti1AfterMove }));
-  check('交付物条拖动结束后紧随的状态点 click 被抑制（状态仍为 doing，不误切）', itemDisk('ti_1').status === 'doing' && (await run("document.querySelector('.lc-item-bar[data-item=\"ti_1\"]').style.left")) === '160px' && (await count('.wb-dialog')) === 0, itemDisk('ti_1').status);
+  check('拖交付物条中段 +3 天：预览不落盘（is-dragging、left 192px、宽 224px），松手后整体平移保留 14 天且状态不变', ti1Prev && ti1Prev.dragging === true && ti1Prev.left === '192px' && ti1Prev.width === '224px' && ti1Mid.start === today && ti1Mid.end === addDays(today, 13) && ti1AfterMove.start === addDays(today, 3) && ti1AfterMove.end === addDays(today, 16) && ti1AfterMove.status === 'doing', JSON.stringify({ prev: ti1Prev, mid: ti1Mid.start, after: ti1AfterMove }));
+  check('交付物条拖动结束后紧随的状态点 click 被抑制（状态仍为 doing，不误切）', itemDisk('ti_1').status === 'doing' && (await run("document.querySelector('.lc-item-bar[data-item=\"ti_1\"]').style.left")) === '192px' && (await count('.wb-dialog')) === 0, itemDisk('ti_1').status);
   await sleep(450);
 
   // 左端 +3 天
@@ -413,7 +520,7 @@ app.whenReady().then(async () => {
   await dragUp('.lc-item-bar[data-item="ti_2"]', 1000 + 3 * dw, '');
   await waitFor(async () => itemDisk('ti_2').start === addDays(today, 3), 3000);
   const ti2Left = itemDisk('ti_2');
-  check('拖交付物条左端 +3 天：只改 start、end 不变（左 160px / 宽 11 天=176px）', ti2Left.start === addDays(today, 3) && ti2Left.end === addDays(today, 13) && (await run("(function(){ var b=document.querySelector('.lc-item-bar[data-item=\"ti_2\"]'); return b.style.left + '/' + b.style.width; })()")) === '160px/176px', JSON.stringify(ti2Left));
+  check('拖交付物条左端 +3 天：只改 start、end 不变（左 192px / 宽 11 天=176px）', ti2Left.start === addDays(today, 3) && ti2Left.end === addDays(today, 13) && (await run("(function(){ var b=document.querySelector('.lc-item-bar[data-item=\"ti_2\"]'); return b.style.left + '/' + b.style.width; })()")) === '192px/176px', JSON.stringify(ti2Left));
   await sleep(450);
 
   // 右端 +4 天
@@ -458,13 +565,13 @@ app.whenReady().then(async () => {
   await waitFor(async () => itemDisk('ti_1').start === addDays(today, 5), 3000);
   const ti1Edited = itemDisk('ti_1');
   const ti1EditedDom = await run("(function(){ var b=document.querySelector('.lc-item-bar[data-item=\"ti_1\"]'); var r=document.querySelector('.lc-item-row[data-item=\"ti_1\"] .lc-item-range'); return { left: b.style.left, width: b.style.width, range: r.textContent, single: document.querySelectorAll('.lc-item-bar[data-item=\"ti_1\"]').length }; })()");
-  check('交付物日期合法修改落盘（独立于阶段）并刷新单条位置/宽度与左侧范围文本，状态仍 doing', ti1Edited.start === addDays(today, 5) && ti1Edited.end === addDays(today, 25) && ti1Edited.status === 'doing' && ti1EditedDom.left === '192px' && ti1EditedDom.width === '336px' && ti1EditedDom.range.indexOf(addDays(today, 5).slice(5) + ' ~ ' + addDays(today, 25).slice(5)) !== -1 && ti1EditedDom.single === 1, JSON.stringify({ it: ti1Edited, dom: ti1EditedDom }));
+  check('交付物日期合法修改落盘（独立于阶段）并刷新单条位置/宽度与左侧范围文本，状态仍 doing', ti1Edited.start === addDays(today, 5) && ti1Edited.end === addDays(today, 25) && ti1Edited.status === 'doing' && ti1EditedDom.left === '224px' && ti1EditedDom.width === '336px' && ti1EditedDom.range.indexOf(addDays(today, 5).slice(5) + ' ~ ' + addDays(today, 25).slice(5)) !== -1 && ti1EditedDom.single === 1, JSON.stringify({ it: ti1Edited, dom: ti1EditedDom }));
 
   // 9. 添加交付物（默认首阶段区间）与删除交付物
   await click('.lc-group-tools [data-act="group-add-item"][data-group="tg_a"]');
   await sleep(180);
   const addItemInit = await run("({ title: (document.querySelector('.wb-dialog-title')||{}).textContent, start: (document.querySelector('.wb-dialog .lc-date-start')||{}).value, end: (document.querySelector('.wb-dialog .lc-date-end')||{}).value })");
-  check('添加交付物弹窗默认 start/end = 首阶段区间', addItemInit.title === '添加交付物' && addItemInit.start === today && addItemInit.end === addDays(today, 13), JSON.stringify(addItemInit));
+  check('添加交付物弹窗默认 start/end = 当前首阶段区间（st0 经链式前移后 today-2~today+17）', addItemInit.title === '添加交付物' && addItemInit.start === addDays(today, -2) && addItemInit.end === addDays(today, 17), JSON.stringify(addItemInit));
   await setVal('.wb-dialog .lc-input', '新交付物');
   await setVal('.wb-dialog .lc-date-start', '2000-01-01');
   await setVal('.wb-dialog .lc-date-end', '2020-01-01');
@@ -479,7 +586,7 @@ app.whenReady().then(async () => {
   const newItem = lcDisk().items[31];
   check(
     '添加交付物落盘：默认首阶段区间、todo、独立条目结构，DOM 32 条单条',
-    addSpanErr.indexOf('交付物跨度不能超过 3660 天') !== -1 && newItem.name === '新交付物' && newItem.groupId === 'tg_a' && newItem.start === today && newItem.end === addDays(today, 13) && newItem.status === 'todo' && newItem.desc === '' && Object.keys(newItem).sort().join(',') === 'desc,end,groupId,id,name,start,status' && (await count('.lc-item-bar')) === 32,
+    addSpanErr.indexOf('交付物跨度不能超过 3660 天') !== -1 && newItem.name === '新交付物' && newItem.groupId === 'tg_a' && newItem.start === today && newItem.end === addDays(today, 13) && newItem.status === 'todo' && newItem.desc === '' && newItem.path === '' && Object.keys(newItem).sort().join(',') === 'desc,end,groupId,id,name,path,start,status' && (await count('.lc-item-bar')) === 32,
     JSON.stringify({ newItem, err: addSpanErr })
   );
   await run("(function(){ window.confirm = function(){ return true; }; return true; })()");
@@ -519,7 +626,6 @@ app.whenReady().then(async () => {
   await sleep(120);
 
   // 12. 删除阶段：条目日期/状态不被联动；删到只剩 1 个时拦截
-  const pvtId = st7.id;
   const ti1BeforeDel = JSON.stringify(itemDisk('ti_1'));
   await click('.lc-stage-block[data-stage="' + pvtId + '"]');
   await sleep(160);
@@ -595,6 +701,48 @@ app.whenReady().then(async () => {
   check('拖拽 pointerId 隔离：其它指针的 move / up 被忽略且不中断当前拖动', dragIso && dragIso.ignoredMove === '0px' && dragIso.stillDragging === true && dragIso.clampedLeft === '0px', JSON.stringify(dragIso));
   check('1970 边界 clamp 左拖（日期不变）：仍抑制 click、不提交、预览还原', dragIso && dragIso.afterClamp.sup === 1 && dragIso.afterClamp.commits === 0 && dragIso.afterClamp.dragging === false && dragIso.afterClamp.left === '0px' && dragIso.afterClamp.width === '160px', JSON.stringify(dragIso.afterClamp));
   check('组件级拖出再拖回原点：预览还原、抑制 click、不提交', dragIso && dragIso.afterBack.outLeft === '80px' && dragIso.afterBack.left === '0px' && dragIso.afterBack.width === '160px' && dragIso.afterBack.sup === 2 && dragIso.afterBack.commits === 0 && dragIso.afterBack.dragging === false, JSON.stringify(dragIso.afterBack));
+
+  // 15.5 历史未贴齐数据：delta=0 不重排写盘；左移未过阈值预览与提交一致；仅改名保存只贴齐
+  const histStages = [
+    { id: 'h1', name: '历史A', start: today, end: addDays(today, 4), color: '#e5484d' },
+    { id: 'h2', name: '历史B', start: addDays(today, 10), end: addDays(today, 14), color: '#3b82f6' },
+  ];
+  async function seedHist() {
+    await run(`window.Workbench.storage.update(function(d){ d.projects[0].lifecycle.stages = ${JSON.stringify(histStages)}; }, { source: 'smoke:hist' }).then(function(){ return true; })`);
+    await waitFor(async () => (await count('.lc-stage-block')) === 2 && (await run("!!document.querySelector('.lc-stage-block[data-stage=\"h2\"]')")), 4000);
+    await sleep(100);
+  }
+  const hdw = await dayWidth();
+  await seedHist();
+  await run("(function(){ window.Workbench.storage.__smokeUpdateCount = 0; return true; })()");
+  await dragStart('.lc-stage-block[data-stage="h2"]', 1000);
+  await dragMove('.lc-stage-block[data-stage="h2"]', 1005);
+  const histZeroDom = await run("(function(){ var b=document.querySelector('.lc-stage-block[data-stage=\"h2\"]'); return { s: b.dataset.start, e: b.dataset.end }; })()");
+  await dragUp('.lc-stage-block[data-stage="h2"]', 1005, '');
+  await sleep(140);
+  check('历史未贴齐数据 delta=0 微小晃动：不重排、不写盘', histZeroDom.s === addDays(today, 10) && histZeroDom.e === addDays(today, 14) && stageDisk('h2').start === addDays(today, 10) && (await run("window.Workbench.storage.__smokeUpdateCount")) === 0, JSON.stringify({ dom: histZeroDom, disk: stageDisk('h2') }));
+  await sleep(420);
+  await run("(function(){ window.Workbench.storage.__smokeUpdateCount = 0; return true; })()");
+  await dragStart('.lc-stage-block[data-stage="h2"]', 1000);
+  const histLeftPrev = await dragMove('.lc-stage-block[data-stage="h2"]', 1000 - 2 * hdw);
+  const histMid = stageDisk('h2');
+  await dragUp('.lc-stage-block[data-stage="h2"]', 1000 - 2 * hdw, '');
+  await waitFor(async () => stageDisk('h2').start === addDays(today, 5), 3000);
+  const histDom = await run("(function(){ function r(id){ var b=document.querySelector('.lc-stage-block[data-stage=\"'+id+'\"]'); return b ? { s:b.dataset.start, e:b.dataset.end, l:b.style.left, w:b.style.width } : null; } return { h1:r('h1'), h2:r('h2') }; })()");
+  const histUpdates = await run("window.Workbench.storage.__smokeUpdateCount");
+  const histAfter = { h1: stageDisk('h1'), h2: stageDisk('h2') };
+  check('历史未贴齐数据左移未过阈值：预览即贴齐基准（h2 today+5~+9、h1 today~+4）与松手落盘一致且只写一次', histLeftPrev && histLeftPrev.left === '192px' && histLeftPrev.width === '80px' && histDom.h1.s === today && histDom.h1.e === addDays(today, 4) && histDom.h2.s === addDays(today, 5) && histDom.h2.e === addDays(today, 9) && histMid.start === addDays(today, 10) && histMid.end === addDays(today, 14) && histAfter.h1.end === addDays(today, 4) && histAfter.h2.start === addDays(today, 5) && histAfter.h2.end === addDays(today, 9) && histUpdates === 1, JSON.stringify({ prev: histLeftPrev, dom: histDom, mid: histMid, after: histAfter, histUpdates }));
+  await sleep(480);
+  await seedHist();
+  await click('.lc-stage-block[data-stage="h2"]');
+  await sleep(180);
+  await setVal('.wb-dialog .lc-input', '历史B改名');
+  await clickDlgPrimary();
+  await dialogClosed();
+  await waitFor(async () => stageDisk('h2').name === '历史B改名', 3000);
+  const histRename = { h1: stageDisk('h1'), h2: stageDisk('h2') };
+  check('历史未贴齐数据仅改名保存：只按链基准贴齐（h1 end 不被拉长、h2 接 today+5~+9），不把原日期当改期处理', histRename.h1.start === today && histRename.h1.end === addDays(today, 4) && histRename.h2.start === addDays(today, 5) && histRename.h2.end === addDays(today, 9) && histRename.h2.name === '历史B改名', JSON.stringify(histRename));
+  await sleep(150);
 
   // 16. 空态：清空项目后首页渲染空态卡片
   await run("window.Workbench.storage.update(function(d){ d.projects = []; d.activeProjectId = ''; }, { source: 'smoke:empty' }).then(function(){ return true; })");

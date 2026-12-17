@@ -23,6 +23,7 @@ process.env.WB_DATA_DIR = path.join(tmpRoot, 'data');
 const ROOT = path.resolve(__dirname, '..');
 const LM = require(path.join(ROOT, 'src', 'modules', 'home', 'lifecycle-model.js'));
 const dates = require(path.join(ROOT, 'src', 'modules', 'home', 'lifecycle-dates.js'));
+const Chain = require(path.join(ROOT, 'src', 'modules', 'home', 'lifecycle-chain.js'));
 const store = require(path.join(ROOT, 'lib', 'store.js'));
 
 let pass = 0;
@@ -56,18 +57,68 @@ function main() {
   const tpl = LM.defaultTemplate16949();
   eq('默认检查表 5 类 31 项', [tpl.groups.length, tpl.items.length], [5, 31]);
   eq('A 类 9 项，E 类 3 项', [tpl.items.filter((it) => it.groupId === 'tg_a').length, tpl.items.filter((it) => it.groupId === 'tg_e').length], [9, 3]);
-  ok('默认检查项不含 req 字段', tpl.items.every((it) => !('req' in it) && Object.keys(it).sort().join(',') === 'desc,groupId,id,name'));
+  ok('默认检查项不含 req 字段且带 enabled=true / paths={}', tpl.items.every((it) => !('req' in it) && Object.keys(it).sort().join(',') === 'desc,enabled,groupId,id,name,paths' && it.enabled === true && JSON.stringify(it.paths) === '{}'));
   const empty = { groups: [], items: [] };
   eq('合法空检查表原样保留（不还原默认）', LM.normalizeTemplate16949(empty), empty);
   eq('缺省/非法补默认 5 类 31 项', [LM.normalizeTemplate16949(undefined).items.length, LM.normalizeTemplate16949({ groups: 'x' }).items.length], [31, 31]);
   const stripOld = LM.normalizeTemplate16949({ groups: [{ id: 'g1', code: 'A', name: 'G' }], items: [{ id: 'i1', groupId: 'g1', name: 'N', desc: 'D', req: ['must', 'none'] }] });
-  eq('旧模板项 req 数组被剥离，其余字段保留', stripOld.items[0], { id: 'i1', groupId: 'g1', name: 'N', desc: 'D' });
+  eq('旧模板项 req 数组被剥离，其余字段保留并补 enabled/paths 默认', stripOld.items[0], { id: 'i1', groupId: 'g1', name: 'N', desc: 'D', enabled: true, paths: {} });
+  const extRaw = LM.normalizeTemplate16949({
+    groups: [{ id: 'g1', code: 'A', name: 'G' }],
+    items: [
+      { id: 'i1', groupId: 'g1', name: '停用项', desc: 'd', enabled: false, paths: { tree_b: 'a\\b/', tree_a: '1/2', bad: '../x', empty: '  ' } },
+      { id: 'i2', groupId: 'g1', name: '旧项' },
+    ],
+  });
+  eq('检查项新字段规范化：enabled 仅严格 false 停用；paths 清洗并按键排序', [extRaw.items[0].enabled, extRaw.items[0].paths, Object.keys(extRaw.items[0].paths), extRaw.items[1].enabled, extRaw.items[1].paths], [false, { tree_a: '1/2', tree_b: 'a/b' }, ['tree_a', 'tree_b'], true, {}]);
+  ok('检查项新字段 normalize 输出幂等（stable 相等）', JSON.stringify(LM.normalizeTemplate16949(extRaw)) === JSON.stringify(extRaw));
+  const oldTplSettings = { template16949: { groups: [{ id: 'g1', code: 'A', name: 'G' }], items: [{ id: 'i1', groupId: 'g1', name: 'N', desc: 'D' }] } };
+  ok('旧模板缺新字段：normalize 时补默认并置 changed 一次', LM.ensureTemplate16949(oldTplSettings) === true && oldTplSettings.template16949.items[0].enabled === true && JSON.stringify(oldTplSettings.template16949.items[0].paths) === '{}');
+  eq('旧模板补新字段后二次 ensure 幂等（false）', LM.ensureTemplate16949(oldTplSettings), false);
+  const CFG = require(path.join(ROOT, 'src', 'modules', 'home', 'lifecycle-config.js'));
+  eq('cleanRelPath 拒绝 UNC / 绝对路径 / 盘符，不把 UNC 清洗成相对路径', [CFG.cleanRelPath('\\\\server\\share\\x'), CFG.cleanRelPath('//server/share/x'), CFG.cleanRelPath('/abs/path'), CFG.cleanRelPath('\\abs'), CFG.cleanRelPath('C:/drive'), CFG.cleanRelPath('子目录/ok/')], ['', '', '', '', '', '子目录/ok']);
+  eq('paths 规范化丢弃 UNC 值', LM.normalizeTemplate16949({ groups: [{ id: 'g1', code: 'A', name: 'G' }], items: [{ id: 'i1', groupId: 'g1', name: 'N', desc: '', paths: { t1: '\\\\server\\share', t2: 'ok/dir' } }] }).items[0].paths, { t2: 'ok/dir' });
+  const treeState = { trees: [{ id: 't1', name: 'Tree1', dirs: ['2_WIP', '2_WIP/01_2D'] }, { id: 't2', name: 'Tree2', dirs: ['docs'] }], activeId: 't2' };
+  eq('生效树解析：activeId 命中取它，缺失/非法回落第一棵', [CFG.activeTreeId(treeState), CFG.activeTreeId({ trees: treeState.trees, activeId: 'gone' }), CFG.activeTreeId({})], ['t2', 't1', '']);
+  const cleanTpl = CFG.cleanTemplatePaths(
+    LM.normalizeTemplate16949({ groups: [{ id: 'g1', code: 'A', name: 'G' }], items: [{ id: 'i1', groupId: 'g1', name: 'N', desc: '', paths: { t2: 'docs', gone: 'x/y' } }] }),
+    treeState
+  );
+  eq('cleanTemplatePaths 清理已不存在树对应配置并稳定键序', [cleanTpl.items[0].paths, CFG.validateTemplatePaths(cleanTpl, treeState).length], [{ t2: 'docs' }, 0]);
+  const badTpl = LM.normalizeTemplate16949({
+    groups: [{ id: 'g1', code: 'A', name: 'G' }],
+    items: [
+      { id: 'i1', groupId: 'g1', name: '启用项', desc: '', enabled: true, paths: { t1: '2_WIP/Deleted', t2: 'docs' } },
+      { id: 'i2', groupId: 'g1', name: '停用项', desc: '', enabled: false, paths: { t1: '2_WIP/Deleted' } },
+    ],
+  });
+  const pathErrs = CFG.validateTemplatePaths(badTpl, treeState);
+  ok('validateTemplatePaths 只校验启用项，失效项给出检查项/树/路径', pathErrs.length === 1 && pathErrs[0].itemName === '启用项' && pathErrs[0].treeName === 'Tree1' && pathErrs[0].path === '2_WIP/Deleted', pathErrs);
+  ok('formatPathErrors 文案包含检查项/树/路径', CFG.formatPathErrors(pathErrs).indexOf('启用项') !== -1 && CFG.formatPathErrors(pathErrs).indexOf('Tree1') !== -1 && CFG.formatPathErrors(pathErrs).indexOf('2_WIP/Deleted') !== -1);
+  eq('buildLifecycle 只复制启用项；无启用项的类别整类不生成；全停用生成 0 类 0 项', (() => {
+    const t = LM.normalizeTemplate16949({
+      groups: [{ id: 'ga', code: 'A', name: 'A' }, { id: 'gb', code: 'B', name: 'B' }, { id: 'gc', code: 'C', name: 'C' }],
+      items: [
+        { id: 'a1', groupId: 'ga', name: '启用', desc: '', enabled: true, paths: { t2: 'docs' } },
+        { id: 'a2', groupId: 'ga', name: '停用', desc: '', enabled: false, paths: { t2: 'docs' } },
+        { id: 'b1', groupId: 'gb', name: '停用B', desc: '', enabled: false, paths: { t2: 'docs' } },
+      ],
+    });
+    const lc = LM.buildLifecycle(t, '2026-03-01', 't2');
+    const allOff = LM.buildLifecycle(LM.normalizeTemplate16949({ groups: [{ id: 'g', code: 'A', name: 'G' }], items: [{ id: 'x', groupId: 'g', name: 'X', desc: '', enabled: false }] }), '2026-03-01', 't2');
+    return [[lc.groups.map((g) => g.id), lc.items.map((it) => [it.id, it.path]), allOff.groups.length, allOff.items.length]];
+  })(), [[['ga'], [['a1', 'docs']], 0, 0]]);
+  eq('buildLifecycle path 复制自 activeTreeId（不传 / 未知树回落空串）', (() => {
+    const t = LM.normalizeTemplate16949({ groups: [{ id: 'g', code: 'A', name: 'G' }], items: [{ id: 'i', groupId: 'g', name: 'I', desc: '', paths: { t1: '2_WIP', t2: 'docs' } }] });
+    return [LM.buildLifecycle(t, '2026-03-01', 't1').items[0].path, LM.buildLifecycle(t, '2026-03-01').items[0].path, LM.buildLifecycle(t, '2026-03-01', 'none').items[0].path];
+  })(), ['2_WIP', '', '']);
 
   const customOld = { groups: [{ id: 'g9', code: 'Z', name: '自定义' }], items: [{ id: 'i9', groupId: 'g9', name: '旧项', desc: 'd' }] };
   const s1 = { deliverableTemplate: JSON.parse(JSON.stringify(customOld)) };
   ok('仅旧键：迁移返回 changed=true', LM.ensureTemplate16949(s1) === true);
   ok('仅旧键：旧键已删除', !Object.prototype.hasOwnProperty.call(s1, 'deliverableTemplate'));
-  eq('仅旧键：值搬到 template16949 且保留自定义内容', s1.template16949, customOld);
+  const customOldNorm = { groups: [{ id: 'g9', code: 'Z', name: '自定义' }], items: [{ id: 'i9', groupId: 'g9', name: '旧项', desc: 'd', enabled: true, paths: {} }] };
+  eq('仅旧键：值搬到 template16949 且保留自定义内容（补新字段默认）', s1.template16949, customOldNorm);
   eq('仅旧键：二次调用幂等（false）', LM.ensureTemplate16949(s1), false);
 
   const s2 = { deliverableTemplate: customOld, template16949: { groups: [], items: [] } };
@@ -103,8 +154,8 @@ function main() {
   );
   ok('色板前 5 色覆盖红/蓝/黄/绿/深色且互不相同', LM.STAGE_PALETTE.length >= 8 && new Set(LM.STAGE_PALETTE.slice(0, 5)).size === 5);
   ok('默认交付物：start/end = 首阶段区间、status=todo、无 req/progress', lc.items.every((it) => it.start === '2026-03-01' && it.end === '2026-03-14' && it.status === 'todo' && !('req' in it) && !('progress' in it)));
-  eq('itemDefaults 取自然首阶段区间且状态未开始', LM.itemDefaults(lc), { start: '2026-03-01', end: '2026-03-14', status: 'todo' });
-  eq('itemDefaults 无阶段时回退 14 天且状态未开始', LM.itemDefaults({ stages: [] }, '2026-03-01'), { start: '2026-03-01', end: '2026-03-14', status: 'todo' });
+  eq('itemDefaults 取自然首阶段区间且状态未开始、path 默认空串', LM.itemDefaults(lc), { start: '2026-03-01', end: '2026-03-14', status: 'todo', path: '' });
+  eq('itemDefaults 无阶段时回退 14 天且状态未开始', LM.itemDefaults({ stages: [] }, '2026-03-01'), { start: '2026-03-01', end: '2026-03-14', status: 'todo', path: '' });
   ok('颜色工具：合法 #rrggbb 校验与规范化', LM.isHexColor('#3B82F6') === true && LM.isHexColor('#3b82f6') === true && LM.isHexColor('3b82f6') === false && LM.isHexColor('#3b82f') === false && LM.isHexColor('#3b82f6ff') === false && LM.normalizeColor('#3B82F6', '#000000') === '#3b82f6' && LM.normalizeColor('bad', '#AA0000') === '#aa0000' && LM.normalizeColor(null, null) === LM.STAGE_PALETTE[0]);
   eq('nextStageColor 取色板下一色（6 阶段后为第 7 色，循环）', [LM.nextStageColor(lc), LM.nextStageColor({ stages: new Array(LM.STAGE_PALETTE.length).fill({}) }), LM.nextStageColor({})], [LM.STAGE_PALETTE[6], LM.STAGE_PALETTE[0], LM.STAGE_PALETTE[0]]);
   eq('stageInk：浅黄用深字、深蓝/深绿用白字', [LM.stageInk('#eab308'), LM.stageInk('#3b82f6'), LM.stageInk('#1f9d63'), LM.stageInk('bad') !== ''], ['#1f2937', '#ffffff', '#ffffff', true]);
@@ -118,7 +169,9 @@ function main() {
   };
   const normOld = LM.normalizeLifecycle(oldLc, tpl, '2026-03-01');
   eq('旧项目缺日期：按 today 锚点每阶段 14 天补齐并补默认色', normOld.stages.map((s) => [s.start, s.end, s.color]), [['2026-03-01', '2026-03-14', LM.STAGE_PALETTE[0]], ['2026-03-15', '2026-03-28', LM.STAGE_PALETTE[1]]]);
-  eq('旧项目清理 currentStageId、req/progress 转独立 start/end/status', normOld.items[0], { id: 'i1', groupId: 'g1', name: '项', desc: '', start: '2026-03-01', end: '2026-03-28', status: 'done' });
+  eq('旧项目清理 currentStageId、req/progress 转独立 start/end/status，旧条目缺 path 补空串', normOld.items[0], { id: 'i1', groupId: 'g1', name: '项', desc: '', start: '2026-03-01', end: '2026-03-28', status: 'done', path: '' });
+  const normPathLc = LM.normalizeLifecycle({ stages: [{ id: 's', name: 'S', start: '2026-03-01', end: '2026-03-14' }], groups: [{ id: 'g1', code: 'A', name: '类' }], items: [{ id: 'i1', groupId: 'g1', name: '项', desc: '', start: '2026-03-01', end: '2026-03-05', status: 'todo', path: 'sub\\dir/' }] }, tpl, '2026-03-01');
+  eq('lifecycle item.path 规范化（反斜杠转正斜杠、去尾斜杠）且再规范化幂等', [normPathLc.items[0].path, JSON.stringify(LM.normalizeLifecycle(normPathLc, tpl, '2026-03-01')) === JSON.stringify(normPathLc)], ['sub/dir', true]);
   ok('旧项目不再输出 currentStageId / req / progress', !('currentStageId' in normOld) && !('req' in normOld.items[0]) && !('progress' in normOld.items[0]));
   const oldProject = { lifecycle: JSON.parse(JSON.stringify(oldLc)) };
   ok('ensureLifecycle 旧项目：首次 changed=true 并写回日期、颜色与条目', LM.ensureLifecycle(oldProject, tpl, '2026-03-01') === true && oldProject.lifecycle.stages[0].start === '2026-03-01' && oldProject.lifecycle.items[0].start === '2026-03-01' && oldProject.lifecycle.items[0].status === 'done');
@@ -191,7 +244,7 @@ function main() {
   eq('已有合法 start/end/status 原样保留（不被 req/progress 覆盖）', [byId.r8.start, byId.r8.end, byId.r8.status, 'req' in byId.r8 || 'progress' in byId.r8], ['2026-02-01', '2026-02-05', 'doing', false]);
   eq('start/end 合法但 status 非法 → 由旧 progress 推导', [byId.r9.start, byId.r9.end, byId.r9.status], ['2026-02-01', '2026-02-05', 'done']);
   eq('迁移写回后二次 normalize 幂等', JSON.stringify(LM.normalizeLifecycle(leg, tpl, '2026-01-01')), JSON.stringify(leg));
-  ok('迁移后所有条目都只有 id/groupId/name/desc/start/end/status', leg.items.every((it) => Object.keys(it).sort().join(',') === 'desc,end,groupId,id,name,start,status'));
+  ok('迁移后所有条目都只有 id/groupId/name/desc/start/end/status/path', leg.items.every((it) => Object.keys(it).sort().join(',') === 'desc,end,groupId,id,name,path,start,status' && it.path === ''));
   const farStages = [
     { id: 'a', name: 'A', start: '1970-01-01', end: '1970-01-10' },
     { id: 'b', name: 'B', start: '1980-02-01', end: '1980-02-10' },
@@ -343,7 +396,7 @@ function main() {
   const mig1 = store.migrate(JSON.parse(JSON.stringify(legacy)));
   ok('migrate：旧键迁移到 template16949 并删旧键，保留自定义内容并剥离 req', mig1.changed === true && !('deliverableTemplate' in mig1.data.settings) && mig1.data.settings.template16949.groups[0].name === '旧自定义' && !('req' in mig1.data.settings.template16949.items[0]));
   ok('migrate：旧项目阶段补齐 YYYY-MM-DD + 默认色且清理 currentStageId', mig1.data.projects[0].lifecycle.stages.every((s) => LM.isValidDate(s.start) && LM.isValidDate(s.end) && s.end >= s.start && LM.isHexColor(s.color)) && !('currentStageId' in mig1.data.projects[0].lifecycle));
-  eq('migrate：旧条目迁移为 start/end/status 且剥离 req/progress', mig1.data.projects[0].lifecycle.items[0], { id: 'i1', groupId: 'g1', name: '项', desc: '', start: mig1.data.projects[0].lifecycle.stages[0].start, end: mig1.data.projects[0].lifecycle.stages[0].end, status: 'done' });
+  eq('migrate：旧条目迁移为 start/end/status（缺 path 补空串）且剥离 req/progress', mig1.data.projects[0].lifecycle.items[0], { id: 'i1', groupId: 'g1', name: '项', desc: '', start: mig1.data.projects[0].lifecycle.stages[0].start, end: mig1.data.projects[0].lifecycle.stages[0].end, status: 'done', path: '' });
   eq('migrate：dirty 后数据仍通过 validateShape', store.validateShape(mig1.data), null);
   eq('migrate 二次幂等（changed=false）', store.migrate(JSON.parse(JSON.stringify(mig1.data))).changed, false);
   eq('migrate：旧项目阶段日期锚定今天（默认 today）', mig1.data.projects[0].lifecycle.stages[0].start, LM.todayStr());
@@ -411,6 +464,156 @@ function main() {
     edgeTl.dayW === 1 && edgeTl.step === 90 && edgeTl.ticks.length === 532 && edgeTl.ticks.every((t) => t.width >= 34 && /^\d{2}-\d{2}$/.test(t.label)) &&
       edgeTl.months.every((m) => m.width >= 26 && /^(\d{2}年|\d{1,2}月)$/.test(m.label)),
     { dayW: edgeTl.dayW, step: edgeTl.step, ticks: edgeTl.ticks.length, month0: edgeTl.months[0] });
+
+  // ---------- 8. 阶段链式约束纯逻辑（lifecycle-chain.js） ----------
+  section('8 阶段链式吸附：整块平移 / 左右缘 / 弹窗改期新增删除 / 边界夹紧');
+  function chainStages(rows) {
+    return rows.map((r) => ({ id: r[0], name: r[0], start: r[1], end: r[2], color: '#3b82f6' }));
+  }
+  function flatMap(list) {
+    const m = {};
+    list.forEach((s) => { m[s.id] = s.start + '~' + s.end; });
+    return m;
+  }
+  function contiguous(list) {
+    const sorted = list.slice().sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+    for (let i = 1; i < sorted.length; i++) if (sorted[i].start !== LM.addDays(sorted[i - 1].end, 1)) return false;
+    return list.every((s) => LM.stageRangeError(s.start, s.end) === '');
+  }
+  const fixed = Chain.alignStages(chainStages([['B', '2026-01-10', '2026-01-12'], ['A', '2026-01-01', '2026-01-05'], ['C', '2026-01-20', '2026-01-21']]));
+  eq('链基准：按开始排序、保留时长、首阶段起点不变贴齐空档/重叠', fixed, [
+    { id: 'A', start: '2026-01-01', end: '2026-01-05' },
+    { id: 'B', start: '2026-01-06', end: '2026-01-08' },
+    { id: 'C', start: '2026-01-09', end: '2026-01-10' },
+  ]);
+
+  const four = chainStages([['A', '2026-01-01', '2026-01-05'], ['B', '2026-01-06', '2026-01-15'], ['C', '2026-01-16', '2026-01-20'], ['D', '2026-01-21', '2026-01-25']]);
+  const rightMove = Chain.dragStages(four, 'C', 'move', 3);
+  eq('中段右移 +3：被拖与后缀整体右移、前一阶段延长补齐、更前阶段不动', flatMap(rightMove.stages), {
+    A: '2026-01-01~2026-01-05', B: '2026-01-06~2026-01-18', C: '2026-01-19~2026-01-23', D: '2026-01-24~2026-01-28',
+  });
+  ok('中段右移 +3：变化标记为 true、结果连续且均合法、B 时长 10+3 天', rightMove.changed === true && contiguous(rightMove.stages) && LM.durationDays(rightMove.stages.find((s) => s.id === 'B')) === 13, JSON.stringify(rightMove.stages));
+  const firstRight = Chain.dragStages(chainStages([['A', '2026-01-01', '2026-01-05'], ['B', '2026-01-06', '2026-01-10']]), 'A', 'move', 2);
+  eq('首阶段右移 +2：首阶段与后缀整体平移（无前阶段可补齐）', flatMap(firstRight.stages), { A: '2026-01-03~2026-01-07', B: '2026-01-08~2026-01-12' });
+
+  const three = chainStages([['A', '2026-01-01', '2026-01-10'], ['B', '2026-01-11', '2026-01-20'], ['C', '2026-01-21', '2026-01-30']]);
+  const leftSwap = Chain.dragStages(three, 'B', 'move', -6);
+  eq('左移越过 1 个前阶段（位移 6 > 前阶段 10 天一半）：磁吸交换、时长与后缀日期不变', flatMap(leftSwap.stages), {
+    B: '2026-01-01~2026-01-10', A: '2026-01-11~2026-01-20', C: '2026-01-21~2026-01-30',
+  });
+  ok('左移交换：结果按新顺序首尾相连且 changed=true', leftSwap.changed === true && contiguous(leftSwap.stages), JSON.stringify(leftSwap.stages));
+  const fourLong = chainStages([['A', '2026-01-01', '2026-01-10'], ['B', '2026-01-11', '2026-01-20'], ['C', '2026-01-21', '2026-01-30'], ['D', '2026-01-31', '2026-02-09']]);
+  const leftMulti = Chain.dragStages(fourLong, 'C', 'move', -16);
+  eq('左移连续越过 2 个前阶段：被拖阶段在最前，被越过者按原顺序排后，后缀 D 日期完全不动', flatMap(leftMulti.stages), {
+    C: '2026-01-01~2026-01-10', A: '2026-01-11~2026-01-20', B: '2026-01-21~2026-01-30', D: '2026-01-31~2026-02-09',
+  });
+  ok('连续左移跨越后各阶段时长仍为 10 天且连续合法', contiguous(leftMulti.stages) && leftMulti.stages.every((s) => LM.durationDays(s) === 10), JSON.stringify(leftMulti.stages));
+  const leftBelow = Chain.dragStages(three, 'B', 'move', -5);
+  eq('左移未超过一半阈值（-5 天）：最终布局回弹原顺序、changed=false', flatMap(leftBelow.stages), {
+    A: '2026-01-01~2026-01-10', B: '2026-01-11~2026-01-20', C: '2026-01-21~2026-01-30',
+  });
+  ok('左移未达阈值：preview 与提交统一为基准布局（不产生预览/落盘错位）且 changed=false', leftBelow.changed === false && flatMap(leftBelow.preview).B === '2026-01-11~2026-01-20' && flatMap(leftBelow.stages).B === '2026-01-11~2026-01-20', JSON.stringify(leftBelow));
+  const firstLeft = Chain.dragStages(chainStages([['A', '1970-01-03', '1970-01-05'], ['B', '1970-01-06', '1970-01-10']]), 'A', 'move', -10);
+  eq('首阶段左移超 1970 边界：整链位移夹紧到 1970-01-01 起', flatMap(firstLeft.stages), { A: '1970-01-01~1970-01-03', B: '1970-01-04~1970-01-08' });
+
+  const edgeBase = chainStages([['A', '2026-01-10', '2026-01-14'], ['B', '2026-01-15', '2026-01-19'], ['C', '2026-01-20', '2026-01-24']]);
+  const rightEdgeGrow = Chain.dragStages(edgeBase, 'B', 'end', 3);
+  eq('右缘 +3：被拖阶段 end+3、后缀紧跟顺延且时长不变、前面阶段不动', flatMap(rightEdgeGrow.stages), {
+    A: '2026-01-10~2026-01-14', B: '2026-01-15~2026-01-22', C: '2026-01-23~2026-01-27',
+  });
+  const rightEdgeShrink = Chain.dragStages(edgeBase, 'B', 'end', -2);
+  eq('右缘 -2：被拖阶段缩短、后缀同样紧跟贴齐前移且时长不变', flatMap(rightEdgeShrink.stages), {
+    A: '2026-01-10~2026-01-14', B: '2026-01-15~2026-01-17', C: '2026-01-18~2026-01-22',
+  });
+  const firstStartFree = Chain.dragStages(chainStages([['A', '2026-01-03', '2026-01-07'], ['B', '2026-01-08', '2026-01-12']]), 'A', 'start', -2);
+  eq('左缘首阶段自由改 start（提前 2 天）：end 不变、后续不受影响', flatMap(firstStartFree.stages), {
+    A: '2026-01-01~2026-01-07', B: '2026-01-08~2026-01-12',
+  });
+  const firstStartLater = Chain.dragStages(chainStages([['A', '2026-01-03', '2026-01-07'], ['B', '2026-01-08', '2026-01-12']]), 'A', 'start', 2);
+  eq('左缘首阶段推迟 start +2：end 不变（最短 1 天约束内）、后续不动', flatMap(firstStartLater.stages), {
+    A: '2026-01-05~2026-01-07', B: '2026-01-08~2026-01-12',
+  });
+  const leftEdgeEarly = Chain.dragStages(edgeBase, 'B', 'start', -2);
+  eq('左缘非首阶段提前 -2：本阶段开始提前且 end 不变，前面阶段整体等量前移贴齐', flatMap(leftEdgeEarly.stages), {
+    A: '2026-01-08~2026-01-12', B: '2026-01-13~2026-01-19', C: '2026-01-20~2026-01-24',
+  });
+  const leftEdgeLate = Chain.dragStages(edgeBase, 'B', 'start', 2);
+  eq('左缘非首阶段推迟 +2：前一阶段 end 延长到新 start-1 补位，更前/更后不动', flatMap(leftEdgeLate.stages), {
+    A: '2026-01-10~2026-01-16', B: '2026-01-17~2026-01-19', C: '2026-01-20~2026-01-24',
+  });
+
+  const minOne = Chain.dragStages(chainStages([['A', '2026-01-01', '2026-01-03'], ['B', '2026-01-04', '2026-01-06']]), 'B', 'end', -10);
+  eq('右缘缩短夹紧到最少 1 天（end=start）', flatMap(minOne.stages), { A: '2026-01-01~2026-01-03', B: '2026-01-04~2026-01-04' });
+  const minOneStart = Chain.dragStages(chainStages([['A', '2026-01-01', '2026-01-03'], ['B', '2026-01-04', '2026-01-06']]), 'A', 'start', 10);
+  eq('左缘推迟夹紧到最少 1 天（start=end）', flatMap(minOneStart.stages), { A: '2026-01-03~2026-01-03', B: '2026-01-04~2026-01-06' });
+  const longPrevEnd = LM.addDays('2000-01-01', 3654);
+  const longPrev = chainStages([['A', '2000-01-01', longPrevEnd], ['B', LM.addDays(longPrevEnd, 1), LM.addDays(longPrevEnd, 14)]]);
+  const longPrevMove = Chain.dragStages(longPrev, 'B', 'move', 10);
+  ok('右移补齐前一阶段受 3660 天上限夹紧：位移 10 夹到 5，A 恰 3660 天、结果合法连续',
+    LM.durationDays(longPrevMove.stages.find((s) => s.id === 'A')) === 3660 && LM.durationDays(longPrevMove.stages.find((s) => s.id === 'B')) === 14 &&
+      contiguous(longPrevMove.stages) && flatMap(longPrevMove.stages).B === LM.addDays(LM.addDays(longPrevEnd, 1), 5) + '~' + LM.addDays(longPrevEnd, 19),
+    JSON.stringify(longPrevMove.stages));
+  const maxMove = Chain.dragStages(chainStages([['A', '2100-12-20', '2100-12-24'], ['B', '2100-12-25', '2100-12-29']]), 'A', 'move', 10);
+  eq('右移受 2100-12-31 上界夹紧：位移 10 夹到 2，末阶段结束落在 2100-12-31', flatMap(maxMove.stages), {
+    A: '2100-12-22~2100-12-26', B: '2100-12-27~2100-12-31',
+  });
+  const longPrefix = Chain.dragStages(longPrev, 'B', 'start', -10);
+  ok('左缘提前位移受本阶段 3660 天跨度上限夹紧（不产生超长阶段）', LM.durationDays(longPrefix.stages.find((s) => s.id === 'B')) <= 3660 && contiguous(longPrefix.stages), JSON.stringify(longPrefix.stages));
+
+  const editEarlier = Chain.editStage(edgeBase, 'B', '2026-01-13', '2026-01-19');
+  eq('弹窗改期：开始提前 2 天 → 本阶段 end 不变、前缀整体前移贴齐、后缀不动', flatMap(editEarlier.stages), {
+    A: '2026-01-08~2026-01-12', B: '2026-01-13~2026-01-19', C: '2026-01-20~2026-01-24',
+  });
+  const editLaterBoth = Chain.editStage(edgeBase, 'B', '2026-01-17', '2026-01-21');
+  eq('弹窗改期：开始/结束都推迟 → 前一阶段延长补位、后缀按新 end 顺延、自身保持输入区间', flatMap(editLaterBoth.stages), {
+    A: '2026-01-10~2026-01-16', B: '2026-01-17~2026-01-21', C: '2026-01-22~2026-01-26',
+  });
+  ok('弹窗改期结果连续合法且 error 为空', editEarlier.error === '' && editLaterBoth.error === '' && contiguous(editEarlier.stages) && contiguous(editLaterBoth.stages));
+  const editUnder = Chain.editStage(chainStages([['A', '1970-01-02', '1970-01-05'], ['B', '1970-01-06', '1970-01-10']]), 'B', '1970-01-01', '1970-01-10');
+  ok('弹窗改期导致前缀早于 1970：返回错误、不写入非法日期', editUnder.error.indexOf('1970') !== -1 && flatMap(editUnder.stages).A === '1970-01-02~1970-01-05', editUnder.error);
+  const editOver = Chain.editStage(chainStages([['A', '2100-12-01', '2100-12-05'], ['B', '2100-12-06', '2100-12-10']]), 'A', '2100-12-01', '2100-12-31');
+  ok('弹窗改期导致后续阶段超出 2100：返回错误、不写入', editOver.error.indexOf('2100') !== -1 && flatMap(editOver.stages).A === '2100-12-01~2100-12-05', editOver.error);
+  const editPrevLong = Chain.editStage(longPrev, 'B', LM.addDays(LM.addDays(longPrevEnd, 1), 6), LM.addDays(longPrevEnd, 14));
+  ok('弹窗改期导致前一阶段超过 3660 天：返回错误拦截', editPrevLong.error.indexOf('3660') !== -1, editPrevLong.error);
+
+  const added = Chain.addStage(chainStages([['A', '2026-01-01', '2026-01-05'], ['B', '2026-01-06', '2026-01-10']]), { id: 'N', start: '2026-01-20', end: '2026-01-25' });
+  eq('弹窗新增：接在最后阶段 end+1 之后，时长按输入 6 天（忽略输入起点）', added.added, { id: 'N', start: '2026-01-11', end: '2026-01-16' });
+  ok('弹窗新增：原有阶段保持贴齐、结果连续合法', added.error === '' && contiguous(added.stages) && flatMap(added.stages).B === '2026-01-06~2026-01-10', JSON.stringify(added));
+  const addOver = Chain.addStage(chainStages([['A', '2100-12-15', '2100-12-25']]), { id: 'N', start: '2026-01-01', end: '2026-01-14' });
+  ok('弹窗新增会超 2100-12-31：返回错误阻止保存、不乱写', addOver.error.indexOf('2100') !== -1 && flatMap(addOver.stages).A === '2100-12-15~2100-12-25', addOver.error);
+  const addNoRoom = Chain.addStage(chainStages([['A', '2100-12-20', '2100-12-31']]), { id: 'N', start: '2026-01-01', end: '2026-01-14' });
+  ok('最后阶段已到 2100-12-31：新增被阻止并提示', addNoRoom.error.indexOf('2100-12-31') !== -1 && !addNoRoom.added, addNoRoom.error);
+
+  const delMid = Chain.deleteStage(four, 'C');
+  eq('弹窗删除中段阶段：后续整体前移补位（时长不变）、前阶段 end 不变', flatMap(delMid.stages), {
+    A: '2026-01-01~2026-01-05', B: '2026-01-06~2026-01-15', D: '2026-01-16~2026-01-20',
+  });
+  ok('弹窗删除中段：error 为空、结果连续', delMid.error === '' && contiguous(delMid.stages));
+  const delLast = Chain.deleteStage(four, 'D');
+  eq('弹窗删除末阶段：前面阶段日期完全不变', flatMap(delLast.stages), {
+    A: '2026-01-01~2026-01-05', B: '2026-01-06~2026-01-15', C: '2026-01-16~2026-01-20',
+  });
+  const delOnly = Chain.deleteStage(chainStages([['A', '2026-01-01', '2026-01-05']]), 'A');
+  ok('删除仅剩的 1 个阶段被链模块拦截（至少保留 1 个）', delOnly.error.indexOf('至少保留一个阶段') !== -1 && delOnly.stages.length === 1, delOnly.error);
+
+  const histRaw = {
+    stages: chainStages([['A', '2026-01-01', '2026-01-05'], ['B', '2026-01-10', '2026-01-14'], ['C', '2026-01-13', '2026-01-17']]),
+    groups: [{ id: 'g', code: 'A', name: '类' }],
+    items: [],
+  };
+  const histNorm = LM.normalizeLifecycle(histRaw, tpl, '2026-01-01');
+  eq('历史空档/重叠：normalizeLifecycle 原样保留旧日期（不静默重排）', histNorm.stages.map((s) => s.start + '~' + s.end), ['2026-01-01~2026-01-05', '2026-01-10~2026-01-14', '2026-01-13~2026-01-17']);
+  eq('历史数据反复 normalize 仍不改为链（幂等且不静默重排）', LM.normalizeLifecycle(histNorm, tpl, '2026-01-01').stages.map((s) => s.start + '~' + s.end), ['2026-01-01~2026-01-05', '2026-01-10~2026-01-14', '2026-01-13~2026-01-17']);
+  const histMove = Chain.dragStages(histRaw.stages, 'B', 'move', 1);
+  ok('历史数据首次写入（拖动）时先贴齐为连续链再套位移：A 补齐到 01-06、B 01-07 起、C 顺延且连续',
+    histMove.changed === true && contiguous(histMove.stages) && flatMap(histMove.stages).A === '2026-01-01~2026-01-06' && flatMap(histMove.stages).B === '2026-01-07~2026-01-11' && flatMap(histMove.stages).C === '2026-01-12~2026-01-16',
+    JSON.stringify(histMove.stages));
+  const histZero = Chain.dragStages(histRaw.stages, 'B', 'move', 0);
+  ok('历史未贴齐数据 delta=0 微小晃动：不重排、changed=false、预览与原始一致', histZero.changed === false && flatMap(histZero.stages).B === '2026-01-10~2026-01-14' && flatMap(histZero.preview).B === '2026-01-10~2026-01-14' && flatMap(histZero.stages).A === '2026-01-01~2026-01-05', JSON.stringify(histZero));
+  const histLeftBelow = Chain.dragStages(histRaw.stages, 'B', 'move', -2);
+  ok('历史未贴齐数据左移未过阈值：预览与提交统一为贴齐基准（B 01-06~01-10、A 01-01~01-05），不出现位置错位', histLeftBelow.changed === true && flatMap(histLeftBelow.preview).B === '2026-01-06~2026-01-10' && flatMap(histLeftBelow.stages).B === '2026-01-06~2026-01-10' && flatMap(histLeftBelow.stages).C === '2026-01-11~2026-01-15' && contiguous(histLeftBelow.stages), JSON.stringify(histLeftBelow));
+  const histDel = Chain.deleteStage(histRaw.stages, 'B');
+  ok('历史数据首次删除阶段时贴齐：A 01-01~01-05、C 接 01-06 起保持 5 天', contiguous(histDel.stages) && flatMap(histDel.stages).A === '2026-01-01~2026-01-05' && flatMap(histDel.stages).C === '2026-01-06~2026-01-10', JSON.stringify(histDel.stages));
 }
 
 try {

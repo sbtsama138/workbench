@@ -652,6 +652,87 @@ async function mainFlow() {
   const dialogClosed = await waitFor(async () => run("document.querySelectorAll('.wb-dialog').length === 0"), 5000);
   check(S5, '切换到其它模块时设置页残留弹窗被关闭', !!dialogOpened && !!dialogClosed, '弹窗=' + (await run("document.querySelectorAll('.wb-dialog').length")));
 
+  // ---- 段 6：激活开关过滤 + 生效树路径带入 + 全停用类别消失 ----
+  sec('6', '激活开关过滤与关联目录路径带入');
+  const S6 = '6 激活过滤与路径带入';
+  const activeTpl = {
+    groups: [
+      { id: 'tg_a', code: 'A', name: '启用类A' },
+      { id: 'tg_b', code: 'B', name: '启用类B' },
+      { id: 'tg_off', code: 'C', name: '全停用类' },
+    ],
+    items: [
+      { id: 'i_on_a', groupId: 'tg_a', name: '启用项A', desc: 'a', enabled: true, paths: { t_main: '2_WIP/01_2D', t_other: 'o/sub' } },
+      { id: 'i_off_a', groupId: 'tg_a', name: '停用项A', desc: 'b', enabled: false, paths: { t_main: '2_WIP/01_2D', t_other: 'o/sub' } },
+      { id: 'i_on_b', groupId: 'tg_b', name: '启用项B', desc: 'c', enabled: true, paths: { t_main: 'docs', t_other: 'o' } },
+      { id: 'i_off_c', groupId: 'tg_off', name: '停用项C', desc: 'd', enabled: false, paths: { t_other: 'o' } },
+    ],
+  };
+  const activeTrees = {
+    trees: [
+      { id: 't_main', name: 'Default', dirs: ['2_WIP', '2_WIP/01_2D', 'docs'] },
+      { id: 't_other', name: 'Other', dirs: ['o', 'o/sub'] },
+    ],
+    activeId: 't_other',
+  };
+  const setFilterData = await run(
+    `window.Workbench.storage.update(function (d) { d.settings.standardTrees = ${JSON.stringify(activeTrees)}; d.settings.template16949 = ${JSON.stringify(activeTpl)}; d.settings.newProjectPreset = { sections: [] }; }, { source: 'smoke:active-filter' }).then(function (r) { return !!(r && r.ok); })`
+  );
+  const filterName = '激活过滤项目';
+  const createdFilter = await newProjectViaUi(filterName);
+  const filterProj = createdFilter
+    ? await waitFor(() => {
+        const p = diskProject(filterName);
+        return p && p.rootPath ? p : null;
+      }, 10000)
+    : null;
+  if (filterProj) await closeMessage('项目已创建');
+  const filterLc = filterProj && filterProj.lifecycle ? filterProj.lifecycle : null;
+  check(
+    S6,
+    '新建项目只复制启用项（2 项），整类无启用项的全停用类别不生成',
+    !!setFilterData &&
+      !!filterLc &&
+      filterLc.groups.map((g) => g.id).join(',') === 'tg_a,tg_b' &&
+      filterLc.items.map((it) => it.id).join(',') === 'i_on_a,i_on_b' &&
+      filterLc.items.every((it) => it.status === 'todo' && !('req' in it)),
+    JSON.stringify(filterLc && { groups: filterLc.groups, items: filterLc.items })
+  );
+  check(
+    S6,
+    '项目条目 path 从当前生效树 paths[activeId] 复制（未生效树路径不取）',
+    !!filterLc && filterLc.items[0].path === 'o/sub' && filterLc.items[1].path === 'o',
+    JSON.stringify(filterLc && filterLc.items.map((it) => [it.id, it.path]))
+  );
+  const allOffTpl = {
+    groups: [{ id: 'tg_a', code: 'A', name: '启用类A' }],
+    items: [
+      { id: 'i_1', groupId: 'tg_a', name: '停用1', desc: '', enabled: false, paths: { t_other: 'o' } },
+      { id: 'i_2', groupId: 'tg_a', name: '停用2', desc: '', enabled: false, paths: {} },
+    ],
+  };
+  await run(
+    `window.Workbench.storage.update(function (d) { d.settings.template16949 = ${JSON.stringify(allOffTpl)}; }, { source: 'smoke:all-off' }).then(function (r) { return !!(r && r.ok); })`
+  );
+  const offName = '全停用项目';
+  const createdOff = await newProjectViaUi(offName);
+  const offProj = createdOff
+    ? await waitFor(() => {
+        const p = diskProject(offName);
+        return p && p.rootPath ? p : null;
+      }, 10000)
+    : null;
+  if (offProj) await closeMessage('项目已创建');
+  check(
+    S6,
+    '全部检查项停用：新建项目 lifecycle 生成 0 类 0 项（仍保留阶段）',
+    !!offProj &&
+      offProj.lifecycle &&
+      offProj.lifecycle.groups.length === 0 &&
+      offProj.lifecycle.items.length === 0 &&
+      offProj.lifecycle.stages.length === 6,
+    JSON.stringify(offProj && offProj.lifecycle && { g: offProj.lifecycle.groups.length, i: offProj.lifecycle.items.length })
+  );
   check('整体', '运行期间无渲染进程报错', errors.length === 0, '期望 0 条，实际 ' + errors.join(' | '));
   finish();
 }
@@ -716,3 +797,4 @@ handle('wb-project:move-files', (dirPath, filePaths, options) =>
 handle('wb-project:trash-index', (dirPath, indexName) => pfs.trashIndex(inside(dirPath), indexName));
 handle('wb-project:open-path', (dirPath) => pfs.openPath(inside(dirPath)));
 handle('wb-project:path-info', (targetPath) => pfs.pathInfo(inside(targetPath)));
+handle('wb-project:dirs-have-files', (rootPath, relPaths) => require('../lib/dir-files').dirsHaveFiles(rootPath, relPaths));

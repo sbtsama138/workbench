@@ -3,19 +3,13 @@
  * ---------------------------------------------------------------
  * 全局外观：工作台名称 + 左侧导航栏配色（背景 / 文字两项，RGB 输入）
  * + 标准目录树（可视化编辑 / 上传 / 恢复默认）+ 新建项目预设（版块 / 标签 / 按日期归档）
- * + 配置文件导出 / 导入。
- *   - 只改导航栏这一块，页面背景、面板、正文等其它区域不开放调整
- *   - 输入即预览（只改 CSS 变量，不落盘），点「保存」才写数据
- *   - 全部改动只改设置页草稿，保存时统一校验后一次 storage.update 落盘
- *   - 「放弃修改」按已落盘的数据回滚；「恢复默认」确认后重置为默认名称/配色/空预设/单棵 Default 树
- *   - 正文色与背景的对比度低于 4.5 时给提示，但不阻止保存（用户自己的选择）
- *
- * 边界：
- *   - 写数据只走 ctx.storage.update()
- *   - 配色生效在 settings/theme.js（它订阅 store 事件，开机即生效，与本模块是否打开无关）
- *   - 预设交互在 settings/preset-ui.js；目录树交互在 settings/tree-ui.js；
- *     配置文件交互在 settings/settings-file-ui.js；本模块只编排草稿与落盘
- *   - 预设的可用路径来自「草稿当前生效树」的 dirs，切树/改树只标红不静默丢标签
+ * + 16949 检查表 + 配置文件导出 / 导入。
+ *   - 全部改动只改设置页草稿，保存时统一校验后一次 storage.update 写 5 键落盘
+ *   - 「放弃修改」按已落盘的数据回滚；「恢复默认」重置名称/配色/空预设/单棵 Default 树
+ *   - 离开到其它模块时按设置页 hasUnsaved() 弹三按钮确认（settings/leave-guard.js）
+ * 边界：写数据只走 ctx.storage.update()；配色生效在 settings/theme.js；
+ *   预设交互在 settings/preset-ui.js；目录树在 settings/tree-ui.js；配置在 settings/settings-file-ui.js；
+ *   16949 检查表在 settings/template16949-*.js；关联目录纯逻辑在 home/lifecycle-config.js。
  */
 (function () {
   'use strict';
@@ -34,6 +28,8 @@
   var DR = window.WBDefaultReset;
   var T16949 = window.WBSettingsTemplate16949UI;
   var LM = window.WBLifecycleModel;
+  var CFG = window.WBLifecycleConfig;
+  var LG = window.WBSettingsLeaveGuard;
 
   var ctx = null;
   var root = null;
@@ -49,24 +45,21 @@
   }
 
   // ---------------- 数据 ----------------
-
   function savedTrees() {
     var data = ctx.storage.get() || {};
     var s = data.settings || {};
     return TM ? TM.normalizeState(s.standardTrees) : { trees: [], activeId: '' };
   }
-
   function saved() {
     var cur = T.readFrom(ctx.storage.get());
     cur.trees = savedTrees();
     cur.template16949 = LM.normalizeTemplate16949((ctx.storage.get().settings || {}).template16949);
+    if (CFG) cur.template16949 = CFG.cleanTemplatePaths(cur.template16949, cur.trees);
     return cur;
   }
-
   function draftTemplate16949() {
     return dom.template16949UI ? dom.template16949UI.get() : LM.normalizeTemplate16949((ctx.storage.get().settings || {}).template16949);
   }
-
   function draftAppearance() {
     var out = {};
     Object.keys(rows).forEach(function (key) {
@@ -74,19 +67,15 @@
     });
     return out;
   }
-
   function draftPreset() {
     return dom.presetUI ? dom.presetUI.get() : { sections: [] };
   }
-
   function draftTrees() {
     return dom.treeUI ? dom.treeUI.get() : savedTrees();
   }
-
   function activeDraftTree() {
     return TM ? TM.activeTree(draftTrees()) : null;
   }
-
   function draftDirs() {
     var t = activeDraftTree();
     return t ? t.dirs.slice() : [];
@@ -98,6 +87,9 @@
   function syncPresetDirs() {
     if (!dom.presetUI) return;
     dom.presetUI.setDirs(draftDirs(), draftTreeName());
+  }
+  function syncTemplatePaths() {
+    if (dom.template16949UI && dom.template16949UI.syncPaths) dom.template16949UI.syncPaths();
   }
   function hideSaveError() {
     if (dom.saveErr) {
@@ -114,15 +106,10 @@
   }
   function missingText(missing) {
     if (SF) return SF.formatMissingTags(missing);
-    return missing
-      .map(function (m) {
-        return m.section + ' / ' + m.name + '（' + m.path + '）';
-      })
-      .join('；');
+    return missing.map(function (m) { return m.section + ' / ' + m.name + '（' + m.path + '）'; }).join('；');
   }
   /**
-   * 保存名称 / 配色 / 新建项目预设 / 标准目录树 / 16949 检查表：一次 storage.update 写五个设置键，
-   * 保留 settings 其它字段（mindmap / project.dockOrder 等）与 layout、项目数据。
+   * 保存名称 / 配色 / 新建项目预设 / 标准目录树 / 16949 检查表：一次 storage.update 写五个设置键。
    * @returns {Promise<{ok:boolean,error?:string}>}
    */
   function save(next) {
@@ -165,6 +152,15 @@
       preset = NP.normalizePreset(preset, dirs);
     }
     var template = LM.normalizeTemplate16949(n.template16949 || n.template || draftTemplate16949());
+    if (CFG) {
+      template = CFG.cleanTemplatePaths(template, trees);
+      var pathErrs = CFG.validateTemplatePaths(template, trees);
+      if (pathErrs.length) {
+        var pathMsg = '保存失败：' + CFG.formatPathErrors(pathErrs) + '（请重新选择关联目录，或停用对应检查项）';
+        failSave(pathMsg);
+        return Promise.resolve({ ok: false, error: pathMsg });
+      }
+    }
     var payload = { appearance: appearance, name: name, preset: preset, trees: trees, template16949: template };
     return Promise.resolve()
       .then(function () {
@@ -210,7 +206,8 @@
     var t1 = TM ? TM.cleanState(draftTrees()) : draftTrees();
     var t2 = TM ? TM.cleanState(cur.trees) : cur.trees;
     if (JSON.stringify(t1) !== JSON.stringify(t2)) return true;
-    return JSON.stringify(draftTemplate16949()) !== JSON.stringify(cur.template16949);
+    var tpl1 = CFG ? CFG.cleanTemplatePaths(draftTemplate16949(), draftTrees()) : draftTemplate16949();
+    return JSON.stringify(tpl1) !== JSON.stringify(cur.template16949);
   }
 
   /** 导出用：只取已落盘的四个设置键（已规范化） */
@@ -237,23 +234,19 @@
     setStatus('');
     hideSaveError();
   }
-
   function setStatus(text) {
     if (dom.status) dom.status.textContent = text;
   }
-  // ---------------- 颜色行 ----------------
+  // ---------------- 颜色行 / 预览 ----------------
   function colorRow(key, label, value) {
     var row = CR.create({
       label: label,
       value: value,
-      onInput: function () {
-        preview();
-      },
+      onInput: function () { preview(); },
     });
     rows[key] = row;
     return row.el;
   }
-  // ---------------- 预览与提示 ----------------
   /** 输入即预览：只改 CSS 变量，名称跟着输入框走 */
   function preview() {
     var appearance = draftAppearance();
@@ -319,6 +312,7 @@
     if (T16949) {
       dom.template16949UI = T16949.create({
         uid: ctx.uid,
+        getTrees: draftTrees,
         onChange: function () {
           setStatus('');
           hideSaveError();
@@ -326,7 +320,7 @@
       });
       page.appendChild(dom.template16949UI.el);
     }
-    // 标准目录树（在预设设置下；改动只进草稿，切树/改树同步刷新预设区）
+    // 标准目录树（在预设设置下；改动只进草稿，切树/改树同步刷新预设区与关联目录失效标记）
     if (TU) {
       dom.treeUI = TU.create({
         uid: ctx.uid,
@@ -334,6 +328,7 @@
           setStatus('');
           hideSaveError();
           syncPresetDirs();
+          syncTemplatePaths();
         },
       });
       page.appendChild(dom.treeUI.el);
@@ -359,17 +354,10 @@
       dom.fileUI = FUI.create({
         hasUnsaved: hasUnsaved,
         save: function () {
-          return save({
-            appearance: draftAppearance(),
-            name: S.normalizeName(dom.name.value),
-            preset: draftPreset(),
-            trees: draftTrees(),
-          });
+          return save({ appearance: draftAppearance(), name: S.normalizeName(dom.name.value), preset: draftPreset(), trees: draftTrees() });
         },
         getSavedSettings: getSavedSettings,
-        update: function (fn, meta) {
-          return ctx.storage.update(fn, meta);
-        },
+        update: function (fn, meta) { return ctx.storage.update(fn, meta); },
         onApplied: function () {
           refreshFromStore();
           setStatus('已套用设置文件');
@@ -399,46 +387,23 @@
     page.appendChild(foot);
     root.appendChild(page);
     dom = Object.assign(dom, { name: nameInput, page: page });
-    nameInput.addEventListener(
-      'input',
-      ctx.safe(function () {
-        preview();
-      }, 'settings:name')
-    );
-    resetBtn.addEventListener(
-      'click',
-      ctx.safe(function () {
-        hideSaveError();
-        if (dom.reset) dom.reset.open();
-      }, 'settings:reset')
-    );
-    discardBtn.addEventListener(
-      'click',
-      ctx.safe(function () {
-        rollback();
-      }, 'settings:discard')
-    );
-    saveBtn.addEventListener(
-      'click',
-      ctx.safe(function () {
-        return save({
-          appearance: draftAppearance(),
-          name: S.normalizeName(nameInput.value),
-          preset: draftPreset(),
-          trees: draftTrees(),
-        });
-      }, 'settings:save')
-    );
+    nameInput.addEventListener('input', ctx.safe(function () { preview(); }, 'settings:name'));
+    resetBtn.addEventListener('click', ctx.safe(function () { hideSaveError(); if (dom.reset) dom.reset.open(); }, 'settings:reset'));
+    discardBtn.addEventListener('click', ctx.safe(function () { rollback(); }, 'settings:discard'));
+    saveBtn.addEventListener('click', ctx.safe(function () {
+      return save({ appearance: draftAppearance(), name: S.normalizeName(nameInput.value), preset: draftPreset(), trees: draftTrees() });
+    }, 'settings:save'));
   }
   function applyToForm(next) {
     var a = S.normalizeAppearance(next.appearance);
-    Object.keys(rows).forEach(function (key) {
-      rows[key].set(a[key]);
-    });
+    Object.keys(rows).forEach(function (key) { rows[key].set(a[key]); });
     if (dom.name) dom.name.value = next.name === undefined ? S.DEFAULT_NAME : next.name;
     if (dom.treeUI) dom.treeUI.set(next.trees !== undefined ? next.trees : savedTrees());
     if (dom.presetUI && NP) dom.presetUI.set(NP.normalizePreset(next.preset));
-    if (dom.template16949UI) dom.template16949UI.set(next.template16949 !== undefined ? next.template16949 : draftTemplate16949());
+    if (dom.template16949UI) {
+      var ntpl = next.template16949 !== undefined ? next.template16949 : draftTemplate16949();
+      dom.template16949UI.set(CFG ? CFG.cleanTemplatePaths(LM.normalizeTemplate16949(ntpl), draftTrees()) : ntpl);
+    }
     syncPresetDirs();
   }
   function refreshFromStore() {
@@ -461,6 +426,7 @@
         if (!st || !st.trees.length) return;
         dom.treeUI.set(st);
         syncPresetDirs();
+        syncTemplatePaths();
       },
       function () {}
     );
@@ -479,6 +445,15 @@
       renderPreview(cur.appearance);
       ensureTreesDraft();
       ctx.log('设置已挂载');
+    },
+    guardLeave: function (_mctx, nav) {
+      if (!LG) return true;
+      return LG.guard(nav, {
+        hasUnsaved: hasUnsaved,
+        save: function () {
+          return save({ appearance: draftAppearance(), name: S.normalizeName(dom.name.value), preset: draftPreset(), trees: draftTrees() });
+        },
+      });
     },
     unmount: function () {
       // 离开页面时把未保存的预览撤掉，回到已落盘的样子

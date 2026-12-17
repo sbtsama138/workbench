@@ -15,10 +15,12 @@
   'use strict';
   var dates = root && root.WBLifecycleDates ? root.WBLifecycleDates : null;
   if (!dates && typeof module !== 'undefined' && module.exports) dates = require('./lifecycle-dates.js');
-  var api = factory(dates);
+  var cfg = root && root.WBLifecycleConfig ? root.WBLifecycleConfig : null;
+  if (!cfg && typeof module !== 'undefined' && module.exports) cfg = require('./lifecycle-config.js');
+  var api = factory(dates, cfg);
   if (root) root.WBLifecycleModel = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-})(typeof window !== 'undefined' ? window : null, function (D) {
+})(typeof window !== 'undefined' ? window : null, function (D, Cfg) {
   'use strict';
   var PROGS = ['todo', 'doing', 'done'];
   var MAX_NAME = 40;
@@ -79,12 +81,8 @@
     ['E', '内/外部评审', '汇总内/外部问题报告及优化结果'],
   ];
 
-  var isValidDate = D.isValidDate;
-  var todayStr = D.todayStr;
-  var anchorDate = D.anchorDate;
-  var addDays = D.addDays;
-  var daysBetween = D.daysBetween;
-
+  var isValidDate = D.isValidDate, todayStr = D.todayStr, anchorDate = D.anchorDate;
+  var addDays = D.addDays, daysBetween = D.daysBetween;
   function str(v, max) {
     var s = v === undefined || v === null ? '' : String(v).trim();
     return max && s.length > max ? s.slice(0, max) : s;
@@ -176,7 +174,7 @@
     return {
       groups: GROUPS.map(function (g) { return { id: g.id, code: g.code, name: g.name }; }),
       items: ITEM_SPECS.map(function (spec, i) {
-        return { id: 'ti_' + (i + 1), groupId: gid[spec[0]], name: spec[1], desc: spec[2] };
+        return { id: 'ti_' + (i + 1), groupId: gid[spec[0]], name: spec[1], desc: spec[2], enabled: true, paths: {} };
       }),
     };
   }
@@ -206,8 +204,9 @@
       var id = str(it.id) || 'ti_' + (i + 1);
       if (seenI[id]) id = id + '_' + (i + 1);
       seenI[id] = true;
-      // 旧模板项的 req 数组直接剥离（不再按阶段设要求）
-      items.push({ id: id, groupId: it.groupId, name: str(it.name, MAX_NAME) || '未命名检查项', desc: str(it.desc, MAX_DESC) });
+      // 旧模板项的 req 数组直接剥离（不再按阶段设要求）；新字段 enabled/paths 补默认并稳定键序
+      var ext = Cfg.normalizeItemExtras(it);
+      items.push({ id: id, groupId: it.groupId, name: str(it.name, MAX_NAME) || '未命名检查项', desc: str(it.desc, MAX_DESC), enabled: ext.enabled, paths: ext.paths });
     });
     return { groups: groups, items: items };
   }
@@ -233,18 +232,21 @@
   }
 
   // ---------------- 项目生命周期 ----------------
-  function buildLifecycle(template, today) {
+  function buildLifecycle(template, today, activeTreeId) {
     var tpl = normalizeTemplate16949(template);
     var anchor = anchorDate(today);
     var stages = DEFAULT_STAGES.map(function (s, i) {
       var start = addDays(anchor, i * STAGE_DAYS);
       return { id: s.id, name: s.name, start: start, end: addDays(start, STAGE_DAYS - 1), color: defaultStageColor(i) };
     });
-    var groups = tpl.groups.map(function (g) { return { id: g.id, code: g.code, name: g.name }; });
     var groupIds = {};
-    groups.forEach(function (g) { groupIds[g.id] = g.id; });
-    var items = tpl.items.filter(function (it) { return groupIds[it.groupId]; }).map(function (it) {
-      return { id: it.id, groupId: it.groupId, name: it.name, desc: it.desc, start: stages[0].start, end: stages[0].end, status: 'todo' };
+    tpl.groups.forEach(function (g) { groupIds[g.id] = g.id; });
+    var picked = tpl.items.filter(function (it) { return it.enabled !== false && groupIds[it.groupId]; });
+    var used = {};
+    picked.forEach(function (it) { used[it.groupId] = true; });
+    var groups = tpl.groups.filter(function (g) { return used[g.id]; }).map(function (g) { return { id: g.id, code: g.code, name: g.name }; });
+    var items = picked.map(function (it) {
+      return { id: it.id, groupId: it.groupId, name: it.name, desc: it.desc, start: stages[0].start, end: stages[0].end, status: 'todo', path: Cfg.itemPath(it, activeTreeId) };
     });
     return { stages: stages, groups: groups, items: items };
   }
@@ -322,6 +324,7 @@
       items.push({
         id: id, groupId: groupId, name: str(it.name, MAX_NAME) || '未命名交付物',
         desc: str(it.desc, MAX_DESC), start: range.start, end: range.end, status: itemStatus(it, stages),
+        path: Cfg.cleanRelPath(it.path),
       });
     });
     // 不输出 currentStageId / req / progress：旧字段清理后 stable 比较会置一次 changed，之后幂等
@@ -419,8 +422,8 @@
   function itemDefaults(lifecycle, today) {
     var stages = sortStages(lifecycle && Array.isArray(lifecycle.stages) ? lifecycle.stages : []);
     var t = anchorDate(today);
-    if (stages.length && isValidDate(stages[0].start) && isValidDate(stages[0].end)) return { start: stages[0].start, end: stages[0].end, status: 'todo' };
-    return { start: t, end: addDays(t, STAGE_DAYS - 1), status: 'todo' };
+    if (stages.length && isValidDate(stages[0].start) && isValidDate(stages[0].end)) return { start: stages[0].start, end: stages[0].end, status: 'todo', path: '' };
+    return { start: t, end: addDays(t, STAGE_DAYS - 1), status: 'todo', path: '' };
   }
   /**
    * 拖拽改期纯计算：mode = 'move' 整体平移（保留跨度）| 'start' 改开始 | 'end' 改结束；

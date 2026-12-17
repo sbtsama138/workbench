@@ -137,6 +137,7 @@ function registerIpc() {
   );
   ipcMain.handle('wb-project:open-path', (_evt, dirPath) => projectFs.openPath(dirPath));
   ipcMain.handle('wb-project:path-info', (_evt, targetPath) => projectFs.pathInfo(targetPath));
+  ipcMain.handle('wb-project:dirs-have-files', (_evt, rootPath, relPaths) => projectFs.dirsHaveFiles(rootPath, relPaths));
 }
 
 // ---------- 窗口 ----------
