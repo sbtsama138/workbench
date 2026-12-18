@@ -506,31 +506,29 @@
   }
 
   function deleteTag(tag) {
-    var ok = window.confirm(
-      '删除标签「' +
-        (tag.name || '未命名') +
-        '」？\n\n只删除标签记录，磁盘上的 ' +
-        M.mdFileName(tag.index) +
-        ' 和已归档的文件都会保留；残留的索引会记进「清理失效索引」台账。'
-    );
-    if (!ok) return;
-    mutateProject(
-      function (proj) {
-        proj.tags = proj.tags.filter(function (t) {
-          return t.id !== tag.id;
-        });
-        var record = { path: tag.path, index: tag.index, removedAt: Date.now() };
-        // 与 dropOrphan 同一套口径（model.orphanKey），避免同一索引在台账里堆重复项
-        var key = M.orphanKey(record);
-        var same = proj.orphanIndexes.find(function (o) {
-          return o && M.orphanKey(o) === key;
-        });
-        if (same) same.removedAt = record.removedAt;
-        else proj.orphanIndexes.push(record);
-      },
-      { source: 'project:tag-delete' }
-    ).then(function (r) {
-      if (!r.ok) D.message({ title: '删除失败', text: r.error || '未知错误' });
+    D.confirm({
+      title: '删除标签', message: '删除标签「' + (tag.name || '未命名') + '」？', confirmLabel: '删除', danger: true,
+      detail: '只删除标签记录，磁盘上的 ' + M.mdFileName(tag.index) + ' 和已归档的文件都会保留；残留的索引会记进「清理失效索引」台账。',
+    }).then(function (ok) {
+      if (!ok) return;
+      mutateProject(
+        function (proj) {
+          proj.tags = proj.tags.filter(function (t) {
+            return t.id !== tag.id;
+          });
+          var record = { path: tag.path, index: tag.index, removedAt: Date.now() };
+          // 与 dropOrphan 同一套口径（model.orphanKey），避免同一索引在台账里堆重复项
+          var key = M.orphanKey(record);
+          var same = proj.orphanIndexes.find(function (o) {
+            return o && M.orphanKey(o) === key;
+          });
+          if (same) same.removedAt = record.removedAt;
+          else proj.orphanIndexes.push(record);
+        },
+        { source: 'project:tag-delete' }
+      ).then(function (r) {
+        if (!r.ok) D.message({ title: '删除失败', text: r.error || '未知错误' });
+      });
     });
   }
 

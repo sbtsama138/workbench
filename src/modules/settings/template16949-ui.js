@@ -169,7 +169,7 @@
     function deleteItemById(id, skipConfirm) {
       var it = findItem(id);
       if (!it) return;
-      if (!skipConfirm && !window.confirm('删除检查项「' + it.name + '」吗？')) return;
+      if (!skipConfirm) return O.ui.confirm({ title: '删除检查项', message: '删除检查项「' + it.name + '」吗？', confirmLabel: '确认删除', danger: true }).then(function (ok) { if (ok) deleteItemById(id, true); });
       var gid = it.groupId;
       draft.items = draft.items.filter(function (x) { return x.id !== id; });
       if (selected.kind === 'item' && selected.id === id && findGroup(gid)) selected = { kind: 'group', id: gid };
@@ -179,11 +179,11 @@
       notify();
     }
 
-    function deleteGroupById(id) {
+    function deleteGroupById(id, skipConfirm) {
       var g = findGroup(id);
       if (!g) return;
       var count = itemsOf(id).length;
-      if (!window.confirm('删除类别「' + g.name + '」会同时移除它下面的 ' + count + ' 个检查项，确定吗？')) return;
+      if (!skipConfirm) return O.ui.confirm({ title: '删除类别', message: '删除类别「' + g.name + '」会同时移除它下面的 ' + count + ' 个检查项，确定吗？', confirmLabel: '确认删除', danger: true }).then(function (ok) { if (ok) deleteGroupById(id, true); });
       draft.groups = draft.groups.filter(function (x) { return x.id !== id; });
       draft.items = draft.items.filter(function (it) { return it.groupId !== id; });
       normalizeDraft();

@@ -47,6 +47,43 @@
 
   var MAX_NAME = (LM && LM.MAX_NAME) || 40;
 
+  /**
+   * 弹窗内删除二次确认：把底部按钮临时换成「取消 / 确认删除」并把提问显示在提示区。
+   * 不用 window.confirm：Electron 在 Windows 上原生确认框关闭后窗口会失去键盘焦点，
+   * 之后弹出的输入框无法键入（直到窗口被切出再切回）；页面内确认不触碰原生对话框。
+   * buildFooter：正常状态底部按钮工厂；restoreFocus：取消确认后恢复焦点的输入框。
+   */
+  function armConfirm(dlg, err, message, onConfirm, buildFooter, restoreFocus) {
+    function setFooter(buttons) {
+      dlg.footer.innerHTML = '';
+      return buttons.map(function (opt) {
+        return dlg.addButton(opt);
+      });
+    }
+    err.textContent = message;
+    err.hidden = false;
+    var nodes = setFooter([
+      {
+        label: '取消',
+        onClick: function () {
+          err.hidden = true;
+          err.textContent = '';
+          setFooter(buildFooter());
+          if (restoreFocus && typeof restoreFocus.focus === 'function') restoreFocus.focus();
+        },
+      },
+      {
+        label: '确认删除',
+        danger: true,
+        onClick: function () {
+          dlg.close();
+          if (typeof onConfirm === 'function') onConfirm();
+        },
+      },
+    ]);
+    if (nodes[0] && typeof nodes[0].focus === 'function') nodes[0].focus();
+  }
+
   function openItem(opts) {
     var o = opts || {};
     var item = o.item || null;
@@ -89,46 +126,56 @@
       el('p', 'lc-form-hint', '交付物在时间轴上显示为一条连续进度条，起止日期独立于阶段；之后调整阶段日期不会联动交付物。')
     );
 
-    var footer = [];
-    if (item) {
+    function footerButtons() {
+      var footer = [];
+      if (item) {
+        footer.push({
+          label: '删除',
+          danger: true,
+          onClick: function () {
+            armConfirm(
+              dlg,
+              err,
+              '确定删除交付物「' + item.name + '」吗？',
+              function () {
+                if (typeof o.onDelete === 'function') o.onDelete();
+              },
+              footerButtons,
+              nameInput
+            );
+          },
+        });
+      }
+      footer.push({ label: '取消', onClick: function () { dlg.close(); } });
       footer.push({
-        label: '删除',
-        danger: true,
+        label: item ? '保存' : '添加',
+        primary: true,
         onClick: function () {
-          if (!window.confirm('确定删除交付物「' + item.name + '」吗？')) return;
+          var name = nameInput.value.trim();
+          if (!name) {
+            err.textContent = '请填写名称';
+            err.hidden = false;
+            nameInput.focus();
+            return;
+          }
+          var start = startInput.value.trim();
+          var end = endInput.value.trim();
+          var rangeErr = LM.itemRangeError(start, end);
+          if (rangeErr) {
+            err.textContent = rangeErr;
+            err.hidden = false;
+            startInput.focus();
+            return;
+          }
+          var data = { name: name, groupId: select.value, desc: descInput.value.trim(), start: start, end: end };
           dlg.close();
-          if (typeof o.onDelete === 'function') o.onDelete();
+          if (typeof o.onSave === 'function') o.onSave(data);
         },
       });
+      return footer;
     }
-    footer.push({ label: '取消', onClick: function () { dlg.close(); } });
-    footer.push({
-      label: item ? '保存' : '添加',
-      primary: true,
-      onClick: function () {
-        var name = nameInput.value.trim();
-        if (!name) {
-          err.textContent = '请填写名称';
-          err.hidden = false;
-          nameInput.focus();
-          return;
-        }
-        var start = startInput.value.trim();
-        var end = endInput.value.trim();
-        var rangeErr = LM.itemRangeError(start, end);
-        if (rangeErr) {
-          err.textContent = rangeErr;
-          err.hidden = false;
-          startInput.focus();
-          return;
-        }
-        var data = { name: name, groupId: select.value, desc: descInput.value.trim(), start: start, end: end };
-        dlg.close();
-        if (typeof o.onSave === 'function') o.onSave(data);
-      },
-    });
 
-    var dlg = O.ui.openDialog({ title: item ? '编辑交付物' : '添加交付物', body: body, width: 460, footer: footer });
+    var dlg = O.ui.openDialog({ title: item ? '编辑交付物' : '添加交付物', body: body, width: 460, footer: footerButtons() });
     nameInput.focus();
     nameInput.select();
   }
@@ -149,37 +196,47 @@
     body.appendChild(field('类别名称', nameInput));
     body.appendChild(err);
 
-    var footer = [];
-    if (group) {
+    function footerButtons() {
+      var footer = [];
+      if (group) {
+        footer.push({
+          label: '删除',
+          danger: true,
+          onClick: function () {
+            armConfirm(
+              dlg,
+              err,
+              '确定删除类别「' + group.name + '」吗？该类别下的交付物会一并删除。',
+              function () {
+                if (typeof o.onDelete === 'function') o.onDelete();
+              },
+              footerButtons,
+              nameInput
+            );
+          },
+        });
+      }
+      footer.push({ label: '取消', onClick: function () { dlg.close(); } });
       footer.push({
-        label: '删除',
-        danger: true,
+        label: group ? '保存' : '添加',
+        primary: true,
         onClick: function () {
-          if (!window.confirm('确定删除类别「' + group.name + '」吗？该类别下的交付物会一并删除。')) return;
+          var name = nameInput.value.trim();
+          if (!name) {
+            err.textContent = '请填写类别名称';
+            err.hidden = false;
+            nameInput.focus();
+            return;
+          }
+          var data = { code: codeInput.value.trim() || '?', name: name };
           dlg.close();
-          if (typeof o.onDelete === 'function') o.onDelete();
+          if (typeof o.onSave === 'function') o.onSave(data);
         },
       });
+      return footer;
     }
-    footer.push({ label: '取消', onClick: function () { dlg.close(); } });
-    footer.push({
-      label: group ? '保存' : '添加',
-      primary: true,
-      onClick: function () {
-        var name = nameInput.value.trim();
-        if (!name) {
-          err.textContent = '请填写类别名称';
-          err.hidden = false;
-          nameInput.focus();
-          return;
-        }
-        var data = { code: codeInput.value.trim() || '?', name: name };
-        dlg.close();
-        if (typeof o.onSave === 'function') o.onSave(data);
-      },
-    });
 
-    var dlg = O.ui.openDialog({ title: group ? '编辑类别' : '添加类别', body: body, width: 420, footer: footer });
+    var dlg = O.ui.openDialog({ title: group ? '编辑类别' : '添加类别', body: body, width: 420, footer: footerButtons() });
     nameInput.focus();
     nameInput.select();
   }
@@ -233,66 +290,76 @@
       );
     }
 
-    var footer = [];
-    if (stage) {
+    function footerButtons() {
+      var footer = [];
+      if (stage) {
+        footer.push({
+          label: '删除阶段',
+          danger: true,
+          onClick: function () {
+            if (o.canDelete === false) {
+              err.textContent = '至少保留一个阶段';
+              err.hidden = false;
+              return;
+            }
+            armConfirm(
+              dlg,
+              err,
+              '确定删除阶段「' + stage.name + '」吗？删除阶段不会改变交付物的起止日期与状态。',
+              function () {
+                if (typeof o.onDelete === 'function') o.onDelete();
+              },
+              footerButtons,
+              nameInput
+            );
+          },
+        });
+      }
+      footer.push({ label: '取消', onClick: function () { dlg.close(); } });
       footer.push({
-        label: '删除阶段',
-        danger: true,
+        label: stage ? '保存' : '添加',
+        primary: true,
         onClick: function () {
-          if (o.canDelete === false) {
-            err.textContent = '至少保留一个阶段';
+          var name = nameInput.value.trim();
+          if (!name) {
+            err.textContent = '请填写阶段名称';
             err.hidden = false;
+            nameInput.focus();
             return;
           }
-          if (!window.confirm('确定删除阶段「' + stage.name + '」吗？删除阶段不会改变交付物的起止日期与状态。')) return;
-          dlg.close();
-          if (typeof o.onDelete === 'function') o.onDelete();
-        },
-      });
-    }
-    footer.push({ label: '取消', onClick: function () { dlg.close(); } });
-    footer.push({
-      label: stage ? '保存' : '添加',
-      primary: true,
-      onClick: function () {
-        var name = nameInput.value.trim();
-        if (!name) {
-          err.textContent = '请填写阶段名称';
-          err.hidden = false;
-          nameInput.focus();
-          return;
-        }
-        var start = startInput.value.trim();
-        var end = endInput.value.trim();
-        var rangeErr = LM.stageRangeError(start, end);
-        if (rangeErr) {
-          err.textContent = rangeErr;
-          err.hidden = false;
-          startInput.focus();
-          return;
-        }
-        var colorRaw = colorText.value.trim();
-        if (!LM.isHexColor(colorRaw)) {
-          err.textContent = '颜色须为 #rrggbb 格式（如 #3b82f6）';
-          err.hidden = false;
-          colorText.focus();
-          return;
-        }
-        if (typeof o.validate === 'function') {
-          var chainErr = o.validate({ name: name, start: start, end: end, color: LM.normalizeColor(colorRaw, initColor) });
-          if (chainErr) {
-            err.textContent = chainErr;
+          var start = startInput.value.trim();
+          var end = endInput.value.trim();
+          var rangeErr = LM.stageRangeError(start, end);
+          if (rangeErr) {
+            err.textContent = rangeErr;
             err.hidden = false;
             startInput.focus();
             return;
           }
-        }
-        dlg.close();
-        if (typeof o.onSave === 'function') o.onSave({ name: name, start: start, end: end, color: LM.normalizeColor(colorRaw, initColor) });
-      },
-    });
+          var colorRaw = colorText.value.trim();
+          if (!LM.isHexColor(colorRaw)) {
+            err.textContent = '颜色须为 #rrggbb 格式（如 #3b82f6）';
+            err.hidden = false;
+            colorText.focus();
+            return;
+          }
+          if (typeof o.validate === 'function') {
+            var chainErr = o.validate({ name: name, start: start, end: end, color: LM.normalizeColor(colorRaw, initColor) });
+            if (chainErr) {
+              err.textContent = chainErr;
+              err.hidden = false;
+              startInput.focus();
+              return;
+            }
+          }
+          dlg.close();
+          if (typeof o.onSave === 'function') o.onSave({ name: name, start: start, end: end, color: LM.normalizeColor(colorRaw, initColor) });
+        },
+      });
+      return footer;
+    }
 
-    var dlg = O.ui.openDialog({ title: stage ? '编辑阶段' : '添加阶段', body: body, width: 420, footer: footer });
+    var dlg = O.ui.openDialog({ title: stage ? '编辑阶段' : '添加阶段', body: body, width: 420, footer: footerButtons() });
     nameInput.focus();
     nameInput.select();
   }
@@ -322,36 +389,46 @@
         : '标记显示在日期行下方的图钉轨上；今日晚于标记日期且未完成时会进入右侧超期报警。')
     );
 
-    var footer = [];
-    if (isEdit) {
+    function footerButtons() {
+      var footer = [];
+      if (isEdit) {
+        footer.push({
+          label: '删除',
+          danger: true,
+          onClick: function () {
+            armConfirm(
+              dlg,
+              err,
+              '确定删除标记「' + o.pin.name + '」吗？',
+              function () {
+                if (typeof o.onDelete === 'function') o.onDelete();
+              },
+              footerButtons,
+              nameInput
+            );
+          },
+        });
+      }
+      footer.push({ label: '取消', onClick: function () { dlg.close(); } });
       footer.push({
-        label: '删除',
-        danger: true,
+        label: isEdit ? '保存' : '添加',
+        primary: true,
         onClick: function () {
-          if (!window.confirm('确定删除标记「' + o.pin.name + '」吗？')) return;
+          var name = nameInput.value.trim();
+          if (!name) {
+            err.textContent = '请填写标记名称';
+            err.hidden = false;
+            nameInput.focus();
+            return;
+          }
           dlg.close();
-          if (typeof o.onDelete === 'function') o.onDelete();
+          if (typeof o.onSave === 'function') o.onSave({ name: name.slice(0, MAX_NAME), date: date });
         },
       });
+      return footer;
     }
-    footer.push({ label: '取消', onClick: function () { dlg.close(); } });
-    footer.push({
-      label: isEdit ? '保存' : '添加',
-      primary: true,
-      onClick: function () {
-        var name = nameInput.value.trim();
-        if (!name) {
-          err.textContent = '请填写标记名称';
-          err.hidden = false;
-          nameInput.focus();
-          return;
-        }
-        dlg.close();
-        if (typeof o.onSave === 'function') o.onSave({ name: name.slice(0, MAX_NAME), date: date });
-      },
-    });
 
-    var dlg = O.ui.openDialog({ title: isEdit ? '编辑标记' : '添加标记', body: body, width: 420, footer: footer });
+    var dlg = O.ui.openDialog({ title: isEdit ? '编辑标记' : '添加标记', body: body, width: 420, footer: footerButtons() });
     nameInput.focus();
     nameInput.select();
   }

@@ -103,8 +103,8 @@
 
 ## 8. 测试与门禁细节
 
-- `npm run check` = `lifecycle-model-check` + `home-insights-check` + `selfcheck` + `project-fs-check` + `standard-tree-check` + `tree-scan-check` + `project-index-check` + `project-index-import-check` + `project-model-check` + `new-project-preset-check` + `settings-io-check` + `appearance-check` + `store-empty-check` + `size-check` + `size-check-cases` + `pack-prune-check`（16 个纯 Node 脚本，约 4 秒）。
-- `npm run verify` = `check` + 八组 Electron 冒烟：`run-smoke`（首页阶段甘特图，67 项）+ `project-flow-smoke`（49 项）+ `new-project-preset-smoke`（40 项）+ `standard-tree-smoke`（78 项）+ `template16949-smoke`（64 项）+ `home-files-smoke`（23 项）+ `home-nav-smoke`（15 项）+ `home-insights-smoke`（首页增强，52 项）（`show:false`，约 25 秒）。
+- `npm run check` = `lifecycle-model-check` + `home-insights-check` + `selfcheck` + `project-fs-check` + `standard-tree-check` + `tree-scan-check` + `project-index-check` + `project-index-import-check` + `project-model-check` + `new-project-preset-check` + `settings-io-check` + `appearance-check` + `store-empty-check` + `size-check` + `size-check-cases` + `pack-prune-check` + `native-dialog-check`（17 个纯 Node 脚本，约 4 秒）。
+- `npm run verify` = `check` + 八组 Electron 冒烟：`run-smoke`（首页阶段甘特图，67 项）+ `project-flow-smoke`（49 项）+ `new-project-preset-smoke`（40 项）+ `standard-tree-smoke`（78 项）+ `template16949-smoke`（64 项）+ `home-files-smoke`（23 项）+ `home-nav-smoke`（15 项）+ `home-insights-smoke`（首页增强，53 项）（`show:false`，约 25 秒）。
 - `size-check` 基线抬高：按 `WB_BASELINE_REF` → `origin/<GITHUB_BASE_REF>` → `origin/main` → `HEAD` 取历史基线；本地 `origin/main` 是上次 fetch 的快照，久不 fetch 时判定只会更严不会更松。
 - 八组 Electron 冒烟只在本地 `pre-push` 跑，CI 只跑 `check`：`windows-latest` 无交互桌面，Electron 能否起窗口未验证；改跑 `ubuntu-latest` 需 `xvfb`，且冒烟脚本里的 Windows 路径假设未测过。
 - `scripts/selfcheck.js`（785 行）、`scripts/lifecycle-smoke.js`（799 行）、`scripts/project-flow-smoke.js`（797 行）、`scripts/standard-tree-smoke.js`（757 行）、`scripts/new-project-preset-smoke.js`（800 行）接近 800/上限，继续加用例前先拆；公共 DOM 辅助放 `scripts/smoke-dom.js`。

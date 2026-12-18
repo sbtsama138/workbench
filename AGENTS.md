@@ -53,17 +53,18 @@
 | 新图标描边/尺寸不一致或未同步图标库 | 界面图标粗细不一；必须 512×512 透明底、约 38px 描边、统一 20px 显示并同步 `workbench-icons-linear` |
 | 渲染层按目录树重新清洗预设 | 切树/改树后树外标签被悄悄删除；正确做法是保留标签、标红提示、保存阻止 |
 | 测试读写真实数据或弹原生框 | 必须 `WB_DATA_DIR` 指临时目录、dialog/fs/trash 注入替身或 IPC 桩（详见 `docs/dev-guide.md` §4） |
+| 渲染层调用原生 `window.confirm/alert/prompt` | Windows 上 Electron 原生框关闭后窗口失焦、之后输入框无法键入；统一改用 `WBOverlay.ui.confirm` / `WBOverlay.ui.message`（`scripts/native-dialog-check.js` 进 `npm run check` 拦截） |
 | 单文件超过上限不拆 | 500 行（`scripts/` 800）；存量见 `scripts/size-baseline.json`，只降不升 |
 
 ## 4. 命令速查
 
 | 命令 | 说明 | 耗时 / 窗口 |
 | --- | --- | --- |
-| `npm run check` | 纯 Node 快测（16 个脚本：生命周期模型与旧键迁移、首页增强纯逻辑、自检、文件层、目录树、扫描、索引、预设、设置文件、外观、空库、行数棘轮） | ~4 秒 / 否 |
+| `npm run check` | 纯 Node 快测（17 个脚本：生命周期模型与旧键迁移、首页增强纯逻辑、自检、文件层、目录树、扫描、索引、预设、设置文件、外观、空库、行数棘轮、原生对话框禁用） | ~4 秒 / 否 |
 | `npm run verify` | `check` + 八组 Electron 冒烟（首页甘特图 / 项目流程 / 新建预设 / 目录树与设置文件 / 16949 检查表 / 首页目录文件标识 / 首页项目导航栏 / 首页增强：冻结·自动进度·侧栏·待办·pin·阶段互换） | 约 25 秒 / 是，`show:false` |
 | `npm run smoke` | 只跑首页阶段甘特图冒烟 `scripts/lifecycle-smoke.js`（67 项） | 数秒 / 是 |
-| `npm run smoke:nav` / `smoke:insights` | 首页导航栏 15 项（含主机厂添加校验/移除拦截/空组） / 首页增强 52 项（含周数行/角落信息/侧栏日期/pin 朝向） | 数秒 / 是 |
-| `npm run smoke:project` / `smoke:preset` / `smoke:tree` / `smoke:16949` / `smoke:files` / `smoke:nav` / `smoke:insights` | 单独跑对应冒烟（49 / 40 / 78 / 64 / 23 / 15 / 52 项） | 数秒 / 是 |
+| `npm run smoke:nav` / `smoke:insights` | 首页导航栏 15 项（含主机厂添加校验/移除拦截/空组） / 首页增强 53 项（含周数行/角落信息/侧栏日期/pin 朝向/页面内确认） | 数秒 / 是 |
+| `npm run smoke:project` / `smoke:preset` / `smoke:tree` / `smoke:16949` / `smoke:files` / `smoke:nav` / `smoke:insights` | 单独跑对应冒烟（49 / 40 / 78 / 64 / 23 / 15 / 53 项） | 数秒 / 是 |
 | `npm run check:fs` / `check:size` | 只跑文件层或行数棘轮 | <1 秒 / 否 |
 | `npm run pack` | 打包到 `release/<时间戳>/Workbench-win32-x64/`；60 秒内重复拒绝（`-- --force` 绕过）；旧产物不自动删 | 数秒 / 否 |
 | `npm start` | 日常开发启动 | 秒级 / 是 |

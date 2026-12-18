@@ -193,7 +193,7 @@
     storage
       .update(function (draft) { draft.customers = CUST.removeCustomer(draft.customers, name); }, { source: 'home:customer-remove' })
       .then(function (res) {
-        if (res && !res.ok) window.alert('移除主机厂失败：' + (res.error || '未知错误'));
+        if (res && !res.ok) O.ui.message({ title: '移除主机厂失败', text: res.error || '未知错误' });
       });
   }
   WB.register({

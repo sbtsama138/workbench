@@ -50,7 +50,7 @@
           { source: source || 'home:lifecycle' }
         )
         .then(function (res) {
-          if (res && !res.ok) window.alert('保存失败：' + (res.error || '未知错误'));
+          if (res && !res.ok) O.ui.message({ title: '保存失败', text: res.error || '未知错误' });
           return res;
         });
     }
@@ -87,7 +87,7 @@
           { source: 'home:switch-project' }
         )
         .then(function (res) {
-          if (res && !res.ok) window.alert('切换项目失败：' + (res.error || '未知错误'));
+          if (res && !res.ok) O.ui.message({ title: '切换项目失败', text: res.error || '未知错误' });
         });
     }
     /** 二态完成切换：done ⇄ todo（进行中/未开始由日期自动判定，不持久化 doing） */
@@ -304,7 +304,7 @@
       var today = LM.todayStr();
       var next = !stage && CHAIN ? CHAIN.nextRange(lc.stages, today) : null;
       if (next && next.error) {
-        window.alert(next.error);
+        O.ui.message(next.error);
         return;
       }
       var defaultRange = stage ? null : next ? { start: next.start, end: next.end } : LM.nextStageRange(lc, today);
@@ -395,7 +395,7 @@
           draft.todos = Todos.normalizeTodos(draft.todos);
         }, { source: source })
         .then(function (res) {
-          if (res && !res.ok) window.alert('保存失败：' + (res.error || '未知错误'));
+          if (res && !res.ok) O.ui.message({ title: '保存失败', text: res.error || '未知错误' });
           return res;
         });
     }

@@ -432,8 +432,8 @@ app.whenReady().then(async () => {
   const pinGoneDom = await run("({ pins:document.querySelectorAll('.lc-pin').length, track:document.querySelectorAll('.lc-pins').length, alerts:(document.querySelector('[data-alert-count]')||{}).textContent||'' })");
   check('右键「删除」：pin 删除落盘、无 pin 时 pin 轨消失、超期报警回 2 条', !!pinGone && pinGoneDom.pins === 0 && pinGoneDom.track === 0 && pinGoneDom.alerts === '2', JSON.stringify(pinGoneDom));
 
-  // 编辑弹窗「删除」按钮：实际点击后 pin 消失且磁盘移除
-  await run("(function(){ window.__smokeConfirm = window.confirm; window.confirm = function(){ return true; }; return true; })()");
+  // 编辑弹窗「删除」按钮：页面内二次确认（不走 window.confirm，避免 Windows 原生框关闭后失焦无法键入）
+  await run("(function(){ window.__nativeConfirm = 0; window.__smokeConfirm = window.confirm; window.confirm = function(){ window.__nativeConfirm++; return false; }; return true; })()");
   const delDate = add(-8);
   await clickDay(delDate, 0.5);
   await waitFor(async () => (await dlgTitle()) === '添加标记', 4000);
@@ -446,13 +446,31 @@ app.whenReady().then(async () => {
   const delDlgOpened = await waitFor(async () => (await dlgTitle()) === '编辑标记', 4000);
   const delDlgHasBtn = await run("[].slice.call(document.querySelectorAll('.wb-dialog-foot button')).some(function(b){ return b.textContent.trim()==='删除'; })");
   await clickDlgBtn('删除');
+  await sleep(140);
+  const delArm = await run("(function(){ var btns=[].slice.call(document.querySelectorAll('.wb-dialog-foot button')).map(function(b){ return b.textContent.trim(); }); var err=(document.querySelector('.wb-dialog .lc-form-err:not([hidden])')||{}).textContent||''; return { btns:btns, err:err, open:!!document.querySelector('.wb-dialog'), native:window.__nativeConfirm, pins:document.querySelectorAll('.lc-pin').length }; })()");
+  await clickDlgBtn('取消');
+  await sleep(80);
+  const delRestore = await run("(function(){ var btns=[].slice.call(document.querySelectorAll('.wb-dialog-foot button')).map(function(b){ return b.textContent.trim(); }); return { btns:btns, errHidden:!document.querySelector('.wb-dialog .lc-form-err:not([hidden])'), focused:document.activeElement===document.querySelector('.wb-dialog .lc-pin-name') }; })()");
+  await clickDlgBtn('删除');
+  await sleep(80);
+  await clickDlgBtn('确认删除');
   await dialogClosed();
   const delGone = await waitFor(async () => diskLc().pins.length === 0, 4000);
   await sleep(160);
   const delAfter = await run("({ pins:document.querySelectorAll('.lc-pin').length, track:document.querySelectorAll('.lc-pins').length, alerts:(document.querySelector('[data-alert-count]')||{}).textContent||'' })");
-  await run("(function(){ if(window.__smokeConfirm) window.confirm = window.__smokeConfirm; delete window.__smokeConfirm; return true; })()");
-  check('编辑标记弹窗点「删除」：确认后弹窗关闭、pin 从磁盘移除、图钉轨消失、超期报警回 2 条',
-    !!delPinSaved && !!delPinDom && !!delDlgOpened && delDlgHasBtn === true && !!delGone && delAfter.pins === 0 && delAfter.track === 0 && delAfter.alerts === '2', JSON.stringify({ delPinSaved: !!delPinSaved, delDlgOpened: !!delDlgOpened, delDlgHasBtn, delGone: !!delGone, delAfter }));
+  // 回归：删除后立即新建 pin，添加标记弹窗名称输入框自动聚焦并能真实键入（原生 confirm 会让窗口失焦导致无法输入）
+  await clickDay(delDate, 0.5);
+  const addAgain = await waitFor(async () => (await dlgTitle()) === '添加标记' ? run("(function(){ var i=document.querySelector('.wb-dialog .lc-pin-name'); return { focused:document.activeElement===i, val:i && i.value, native:window.__nativeConfirm }; })()") : null, 4000);
+  for (const ch of 'OK') { win.webContents.sendInputEvent({ type: 'keyDown', keyCode: ch }); win.webContents.sendInputEvent({ type: 'char', keyCode: ch }); win.webContents.sendInputEvent({ type: 'keyUp', keyCode: ch }); await sleep(30); }
+  const addAgainTyped = await run("(function(){ var i=document.querySelector('.wb-dialog .lc-pin-name'); return { value:i && i.value, focused:document.activeElement===i, native:window.__nativeConfirm }; })()");
+  await clickDlgBtn('取消');
+  await dialogClosed();
+  await run("(function(){ if(window.__smokeConfirm) window.confirm = window.__smokeConfirm; delete window.__smokeConfirm; delete window.__nativeConfirm; return true; })()");
+  check('编辑标记弹窗点「删除」：页面内二次确认（取消/确认删除+提示、未调原生 confirm），取消可恢复底部按钮与焦点，确认后关闭、落盘移除、图钉轨消失、报警回 2 条',
+    !!delPinSaved && !!delPinDom && !!delDlgOpened && delDlgHasBtn === true && delArm.open === true && delArm.btns.join(',') === '取消,确认删除' && delArm.err.indexOf('确定删除标记「待删标记」吗？') !== -1 && delArm.native === 0 && delArm.pins === 1 && delRestore.btns.join(',') === '删除,取消,保存' && delRestore.errHidden === true && delRestore.focused === true && !!delGone && delAfter.pins === 0 && delAfter.track === 0 && delAfter.alerts === '2',
+    JSON.stringify({ delPinSaved: !!delPinSaved, delDlgOpened: !!delDlgOpened, delDlgHasBtn, delArm, delRestore, delGone: !!delGone, delAfter }));
+  check('删除后立即新建标记：打开添加弹窗、名称输入框自动聚焦并可真实键入（无原生 confirm）',
+    !!addAgain && addAgain.focused === true && addAgain.val === '' && addAgain.native === 0 && addAgainTyped.focused === true && addAgainTyped.value === 'OK' && addAgainTyped.native === 0, JSON.stringify({ addAgain, addAgainTyped }));
 
   // 6. 待办：全局清单
   const todoEmpty = await run("({ empty:(document.querySelector('.sd-todo-empty')||{}).textContent||'', rows:document.querySelectorAll('[data-todo-list] .sd-todo-row').length, doneBox:document.querySelector('[data-todo-done]').textContent })");
@@ -468,12 +486,16 @@ app.whenReady().then(async () => {
   const inputAfterEnter = await run("({ value:document.querySelector('.sd-todo-input').value, focused:document.activeElement===document.querySelector('.sd-todo-input') })");
   check('回车新增待办：trim 名称、done=false、清空输入框并保持焦点', !!todo1 && inputAfterEnter.value === '' && inputAfterEnter.focused === true, JSON.stringify({ todo1, inputAfterEnter }));
   // 新增失败保留输入、保存进行中防并发重复提交
-  await run("(function(){ window.__smokeAlert = window.alert; window.alert = function(){}; window.__smokeUpd = window.Workbench.storage.update; return true; })()");
+  await run("(function(){ window.__nativeAlertCalls = 0; window.__smokeAlert = window.alert; window.alert = function(){ window.__nativeAlertCalls++; }; window.__smokeUpd = window.Workbench.storage.update; return true; })()");
   await setVal('.sd-todo-input', '失败保留');
   await run("(function(){ var s=window.Workbench.storage; window.__smokeUpdCalls=0; s.update=function(){ window.__smokeUpdCalls++; return Promise.resolve({ ok:false, error:'模拟失败' }); }; document.querySelector('.sd-todo-add-btn').click(); return true; })()");
-  await sleep(140);
+  const failDlg = await waitFor(async () => run("(function(){ var d=document.querySelector('.wb-dialog'); if(!d) return null; var h=d.querySelector('.sf-hint'); if(!h) return null; return { title:(d.querySelector('.wb-dialog-title')||{}).textContent||'', text:h.textContent||'' }; })()"), 3000);
   const addFail = await run("({ value:document.querySelector('.sd-todo-input').value, calls:window.__smokeUpdCalls, todos:window.Workbench.storage.get().todos.length })");
-  check('待办新增保存失败：输入框保留原文、不落盘、不误清空', addFail.value === '失败保留' && addFail.calls === 1 && addFail.todos === 1, JSON.stringify(addFail));
+  await clickDlgBtn('我知道了');
+  await dialogClosed();
+  check('待办新增保存失败：页面内提示（无原生 alert）、输入框保留原文、不落盘、不误清空',
+    !!failDlg && failDlg.title === '保存失败' && failDlg.text === '模拟失败' && (await run('window.__nativeAlertCalls')) === 0 && addFail.value === '失败保留' && addFail.calls === 1 && addFail.todos === 1,
+    JSON.stringify({ failDlg, addFail }));
   await run("(function(){ var s=window.Workbench.storage; window.__smokeUpdCalls=0; s.update=function(){ window.__smokeUpdCalls++; return new Promise(function(res){ window.__smokeResolve=function(){ res({ ok:true }); }; }); }; var b=document.querySelector('.sd-todo-add-btn'); var i=document.querySelector('.sd-todo-input'); b.click(); i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true})); b.click(); return true; })()");
   await sleep(100);
   const addPending = await run("({ value:document.querySelector('.sd-todo-input').value, calls:window.__smokeUpdCalls })");

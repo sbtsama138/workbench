@@ -98,6 +98,12 @@ function clickDlgLabel(label) {
     if (!b) return false; b.click(); return true;
   })()`);
 }
+async function confirmDelete() {
+  const ok = await clickDlgLabel('确认删除');
+  await dialogClosed();
+  await sleep(120);
+  return ok;
+}
 function count(sel) {
   return run(`document.querySelectorAll(${JSON.stringify(sel)}).length`);
 }
@@ -341,17 +347,17 @@ app.whenReady().then(async () => {
     JSON.stringify(applied && [applied.appName, applied.template16949 && applied.template16949.groups.length])
   );
 
-  // 10. 删除检查项（详情入口 + confirm 桩）与删除类别
-  await run("(function(){ window.confirm = function(){ return true; }; return true; })()");
+  // 10. 删除检查项 / 类别改为页面内确认（不再用原生 confirm）
+  await run("window.__nativeDialog=0; window.confirm=function(){ window.__nativeDialog++; return false; }; window.alert=function(){ window.__nativeDialog++; }; true");
   // 导入后设置页刷新，重新选中新增的检查项（按名称找叶子节点）
   await press('.t16949-tree .ex-leaf[data-id="' + addedId + '"] .ex-node-main');
   await sleep(100);
   await press('.t16949-detail .t16949-detail-del');
-  await sleep(150);
-  check('删除检查项：32 → 31 项且树节点移除，退回类别详情', (await txt('.t16949-count')) === '6 类 · 31 项' && (await run("document.querySelectorAll('.t16949-tree .ex-leaf[data-id=\"" + addedId + "\"]').length")) === 0 && (await txt('.t16949-detail .t16949-detail-title')) === '新类别改', await txt('.t16949-count'));
+  await confirmDelete();
+  check('删除检查项：页面内确认（无原生 confirm），32 → 31 项且树节点移除，退回类别详情', (await run('window.__nativeDialog')) === 0 && (await txt('.t16949-count')) === '6 类 · 31 项' && (await run("document.querySelectorAll('.t16949-tree .ex-leaf[data-id=\"" + addedId + "\"]').length")) === 0 && (await txt('.t16949-detail .t16949-detail-title')) === '新类别改', await txt('.t16949-count'));
   // 删除「新类别改」（当前选中类别，工具栏 trash）
   await press('.t16949-del');
-  await sleep(150);
+  await confirmDelete();
   check('删除类别：6 类 31 项 → 5 类 31 项，树分组移除', (await txt('.t16949-count')) === '5 类 · 31 项' && (await count('.t16949-tree .ex-branch-node')) === 5 && (await count('.t16949-tree .ex-leaf')) === 31, await txt('.t16949-count'));
 
   // 11. 删光全部类别 → 合法空检查表保存并保留空表
@@ -359,7 +365,7 @@ app.whenReady().then(async () => {
   while ((await count('.t16949-tree .ex-branch-node')) > 0 && guard < 10) {
     guard++;
     await press('.t16949-del');
-    await sleep(120);
+    await confirmDelete();
   }
   const emptyState = await run("(function(){ return { count: (document.querySelector('.t16949-count')||{}).textContent, empty: !!document.querySelector('.t16949-tree .t16949-empty'), emptyDetail: !!document.querySelector('.t16949-detail .t16949-detail-empty'), detailTitle: (document.querySelector('.t16949-detail-title')||{}).textContent }; })()");
   check('删光类别后显示空状态（0 类 0 项 + 空态引导 + 详情空态）', emptyState.count === '0 类 · 0 项' && emptyState.empty && emptyState.emptyDetail, JSON.stringify(emptyState));
@@ -485,10 +491,9 @@ app.whenReady().then(async () => {
   await dialogClosed();
   await sleep(100);
   check(SX, '新增检查项弹窗默认勾选激活，落草稿带绿色标识', newDlgChecked === true && (await run("(function(){ var n=document.querySelector('.t16949-tree .ex-leaf.is-selected'); return n ? n.dataset.enabled + '|' + n.dataset.name : ''; })()")) === '1|新增默认激活' && (await txt('.t16949-count')) === '2 类 · 5 项');
-  await run("(function(){ window.confirm = function(){ return true; }; return true; })()");
   await press('.t16949-detail .t16949-detail-del');
-  await sleep(120);
-  check(SX, '删除临时新增项后回到 4 项', (await txt('.t16949-count')) === '2 类 · 4 项');
+  await confirmDelete();
+  check(SX, '删除临时新增项后回到 4 项（页面内确认）', (await txt('.t16949-count')) === '2 类 · 4 项' && (await run('window.__nativeDialog')) === 0);
 
   const diskBeforeBlock = JSON.stringify(diskData());
   await click('.set-foot .btn-primary');

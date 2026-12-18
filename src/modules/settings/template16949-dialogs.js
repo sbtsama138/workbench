@@ -79,9 +79,16 @@
         label: '删除',
         danger: true,
         onClick: function () {
-          if (!window.confirm('确定删除检查项「' + item.name + '」吗？')) return;
-          dlg.close();
-          if (typeof o.onDelete === 'function') o.onDelete();
+          O.ui.confirm({
+            title: '删除检查项',
+            message: '确定删除检查项「' + item.name + '」吗？',
+            confirmLabel: '确认删除',
+            danger: true,
+          }).then(function (ok) {
+            if (!ok) return;
+            dlg.close();
+            if (typeof o.onDelete === 'function') o.onDelete();
+          });
         },
       });
     }
@@ -126,9 +133,16 @@
         label: '删除',
         danger: true,
         onClick: function () {
-          if (!window.confirm('删除类别「' + group.name + '」会同时移除它下面的检查项，确定吗？')) return;
-          dlg.close();
-          if (typeof o.onDelete === 'function') o.onDelete();
+          O.ui.confirm({
+            title: '删除类别',
+            message: '删除类别「' + group.name + '」会同时移除它下面的检查项，确定吗？',
+            confirmLabel: '确认删除',
+            danger: true,
+          }).then(function (ok) {
+            if (!ok) return;
+            dlg.close();
+            if (typeof o.onDelete === 'function') o.onDelete();
+          });
         },
       });
     }

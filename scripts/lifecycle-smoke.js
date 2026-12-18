@@ -621,13 +621,15 @@ app.whenReady().then(async () => {
     addSpanErr.indexOf('交付物跨度不能超过 3660 天') !== -1 && newItem.name === '新交付物' && newItem.groupId === 'tg_a' && newItem.start === today && newItem.end === addDays(today, 13) && newItem.status === 'todo' && newItem.desc === '' && newItem.path === '' && Object.keys(newItem).sort().join(',') === 'desc,end,groupId,id,name,path,start,status' && (await count('.lc-item-bar')) === 32,
     JSON.stringify({ newItem, err: addSpanErr })
   );
-  await run("(function(){ window.confirm = function(){ return true; }; return true; })()");
+  await run("window.__nativeConfirm = 0; window.confirm = function(){ window.__nativeConfirm++; return false; }; true");
   await click('.lc-item-name[data-item="' + newItem.id + '"]');
   await sleep(160);
   await clickDlgBtn('删除');
+  const itemArm = await run("[].slice.call(document.querySelectorAll('.wb-dialog-foot button')).map(function(b){ return b.textContent.trim(); }).join(',') + '|' + ((document.querySelector('.wb-dialog .lc-form-err:not([hidden])')||{}).textContent||'')");
+  await clickDlgBtn('确认删除');
   await dialogClosed();
   await waitFor(async () => lcDisk().items.length === 31, 3000);
-  check('删除交付物弹窗确认后落盘并从甘特图移除', lcDisk().items.length === 31 && !itemDisk(newItem.id) && (await count('.lc-item-bar')) === 31 && (await count('.lc-item-row')) === 31);
+  check('删除交付物弹窗：页面内二次确认（取消/确认删除+提示，无原生 confirm）后落盘并从甘特图移除', itemArm === '取消,确认删除|确定删除交付物「新交付物」吗？' && (await run('window.__nativeConfirm')) === 0 && lcDisk().items.length === 31 && !itemDisk(newItem.id) && (await count('.lc-item-bar')) === 31 && (await count('.lc-item-row')) === 31, itemArm);
   await sleep(120);
 
   // 10. 折叠 / 展开类别
@@ -651,7 +653,7 @@ app.whenReady().then(async () => {
   check('添加类别落盘并出现在甘特左侧', lcDisk().groups.length === 6 && newGroup.code === 'F' && newGroup.name === '测试类' && (await count('.lc-group-row')) === 6, JSON.stringify(newGroup));
   await click('.lc-group-tools [data-act="group-edit"][data-group="' + newGroup.id + '"]');
   await sleep(160);
-  await clickDlgBtn('删除');
+  await clickDlgBtn('删除'); await clickDlgBtn('确认删除');
   await dialogClosed();
   await waitFor(async () => lcDisk().groups.length === 5, 3000);
   check('删除类别落盘并移除其分组行', lcDisk().groups.length === 5 && (await count('.lc-group-row')) === 5 && (await count('.lc-item-row')) === 31);
@@ -661,7 +663,7 @@ app.whenReady().then(async () => {
   const ti1BeforeDel = JSON.stringify(itemDisk('ti_1'));
   await click('.lc-stage-block[data-stage="' + pvtId + '"]');
   await sleep(160);
-  await clickDlgBtn('删除阶段');
+  await clickDlgBtn('删除阶段'); await clickDlgBtn('确认删除');
   await dialogClosed();
   await waitFor(async () => lcDisk().stages.length === 6, 3000);
   check('删除阶段 PVT 后色块移除，交付物日期/状态保持独立不变', lcDisk().stages.length === 6 && (await count('.lc-stage-block')) === 6 && JSON.stringify(itemDisk('ti_1')) === ti1BeforeDel && lcDisk().items.every((it) => !('req' in it) && !('progress' in it)));
@@ -670,7 +672,7 @@ app.whenReady().then(async () => {
     const id = lcDisk().stages[lcDisk().stages.length - 1].id;
     await click('.lc-stage-block[data-stage="' + id + '"]');
     await sleep(150);
-    if (!(await clickDlgBtn('删除阶段'))) return false;
+    if (!(await clickDlgBtn('删除阶段')) || !(await clickDlgBtn('确认删除'))) return false;
     await waitFor(async () => lcDisk().stages.length === before - 1, 3000);
     await waitFor(async () => (await count('.lc-stage-block')) === before - 1, 3000);
     await dialogClosed();

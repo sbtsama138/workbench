@@ -6,9 +6,12 @@
  * 把正在编辑的表单清掉；模块卸载时调用 closeTransient() 统一收口。
  *
  * 对外：
- *   WBOverlay.ui = { openDialog, dropdown, closeMenus, closeTransient }
+ *   WBOverlay.ui = { openDialog, confirm, message, dropdown, closeMenus, closeTransient }
  *   WBOverlay.pressClick(el, fn)       统一点击规则：mouseup 触发，按下超过 500ms 不触发
  *   WBOverlay.suppressNextClick(el, ms) 暂时屏蔽某元素的下一次 pressClick（拖放落点用）
+ *
+ * 确认 / 提示统一用 ui.confirm / ui.message，不在渲染层调用原生 window.confirm/alert：
+ * Electron 在 Windows 上原生对话框关闭后窗口会失去键盘焦点，之后输入框无法键入。
  */
 (function (root) {
   'use strict';
@@ -83,7 +86,8 @@
     }
 
     function onKey(e) {
-      if (e.key === 'Escape') {
+      // 只关闭最上层对话框：叠开的确认框按 Esc 不连带关掉下面的编辑弹窗
+      if (e.key === 'Escape' && openDialogs[openDialogs.length - 1] === handle) {
         e.stopPropagation();
         close();
       }
@@ -101,6 +105,86 @@
     document.body.appendChild(overlay);
     openDialogs.push(handle);
     return handle;
+  }
+
+  /** 关闭后把焦点还给触发前的元素（仍挂在文档上时） */
+  function restoreFocus(prev) {
+    if (prev && prev.isConnected && typeof prev.focus === 'function') prev.focus();
+  }
+
+  /**
+   * 页面内确认框（替代 window.confirm）
+   * @param {string|{title?:string,message?:string,text?:string,detail?:string,confirmLabel?:string,cancelLabel?:string,danger?:boolean,width?:number}} opts
+   * @returns {Promise<boolean>}
+   */
+  function confirmDialog(opts) {
+    var o = typeof opts === 'string' ? { message: opts } : opts || {};
+    var msg = o.message !== undefined ? o.message : o.text || '';
+    return new Promise(function (resolve) {
+      var settled = false;
+      var prev = document.activeElement;
+      function done(value) {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      }
+      var body = el('div', 'sf-body');
+      if (msg) body.appendChild(el('p', 'sf-hint proj-confirm-msg', msg));
+      if (o.detail) {
+        var pre = el('pre', 'proj-detail');
+        pre.textContent = o.detail;
+        body.appendChild(pre);
+      }
+      var dlg = openDialog({
+        title: o.title || '请确认',
+        body: body,
+        width: o.width || 460,
+        onClose: function () {
+          done(false);
+          restoreFocus(prev);
+        },
+        footer: [
+          { label: o.cancelLabel || '取消', onClick: function () { done(false); dlg.close(); } },
+          { label: o.confirmLabel || '确定', primary: !o.danger, danger: !!o.danger, onClick: function () { done(true); dlg.close(); } },
+        ],
+      });
+    });
+  }
+
+  /**
+   * 页面内提示框（替代 window.alert）
+   * @param {string|{title?:string,text?:string,message?:string,detail?:string,okLabel?:string,width?:number}} opts
+   * @returns {Promise<void>}
+   */
+  function messageDialog(opts) {
+    var o = typeof opts === 'string' ? { text: opts } : opts || {};
+    var text = o.text !== undefined ? o.text : o.message || '';
+    return new Promise(function (resolve) {
+      var settled = false;
+      var prev = document.activeElement;
+      function done() {
+        if (settled) return;
+        settled = true;
+        resolve();
+      }
+      var body = el('div', 'sf-body');
+      if (text) body.appendChild(el('p', 'sf-hint', text));
+      if (o.detail) {
+        var pre = el('pre', 'proj-detail');
+        pre.textContent = o.detail;
+        body.appendChild(pre);
+      }
+      var dlg = openDialog({
+        title: o.title || '提示',
+        body: body,
+        width: o.width || 420,
+        onClose: function () {
+          done();
+          restoreFocus(prev);
+        },
+        footer: [{ label: o.okLabel || '我知道了', primary: true, onClick: function () { done(); dlg.close(); } }],
+      });
+    });
   }
 
   /**
@@ -222,6 +306,8 @@
 
   O.ui = {
     openDialog: openDialog,
+    confirm: confirmDialog,
+    message: messageDialog,
     dropdown: dropdown,
     closeMenus: closeMenus,
     closeTransient: closeTransient,
