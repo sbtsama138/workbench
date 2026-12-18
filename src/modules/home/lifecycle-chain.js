@@ -2,8 +2,11 @@
  * 首页 · 阶段链式约束纯逻辑（UMD，Node 可 require，渲染层挂 window.WBLifecycleChain）
  * ---------------------------------------------------------------
  * 阶段按开始日期排序后始终首尾相连（下一阶段 start = 上一阶段 end + 1 天），
- * 所有阶段保持各自时长（除边缘把手改时长 / 右移补齐前一阶段外）：
- *   - 中段右移：前一阶段结束延长补齐空位，后缀整体右移、时长不变；
+ * 所有阶段保持各自时长（除边缘把手改时长外）：
+ *   - 中段右移：互换位置——按重叠超过下一阶段时长一半为阈值依次越过后续阶段（可连续越过多个）；
+ *     越过 c 个时 k 之前阶段（含前一阶段结尾）与 k+c 之后阶段位置完全不变，被越过的 k+1..k+c 按原顺序
+ *     前移占据原 k 区块前面的位置（各自时长不变），被拖阶段排到它们之后（时长不变），整链仍首尾相连、
+ *     总区块跨度不变；未越过阈值则预览/结果回弹原布局（不改变任何阶段、不落盘）；最后一阶段向右无下一阶段可换→不生效；
  *   - 中段左移：与前一阶段重叠超过其一半时长时磁吸交换（可连续越过多个），后缀日期不动；
  *   - 右缘改 end：后缀紧跟顺延 / 贴齐前移、时长不变；
  *   - 左缘改 start：第一阶段自由；其余提前则前缀整体等量前移，推迟则由前一阶段延长补位；
@@ -127,9 +130,10 @@
   }
 
   /**
-   * 拖动预览 / 提交计算：mode = move（中段平移）| start（左缘）| end（右缘）
+   * 拖动预览 / 提交计算：mode = move（中段互换位置）| start（左缘）| end（右缘）
    * 返回 { stages（最终提交布局）, preview（拖动中预览布局）, changed（相对原阶段是否有变化） }。
-   * delta=0 不重排不标记 changed；左移未达交换阈值时 preview 与 stages 统一为基准布局（不再出现预览/落盘错位）。
+   * delta=0 不重排不标记 changed；右移未越过阈值/末阶段右移回弹原布局且不落盘；
+   * 左移未达交换阈值时 preview 与 stages 统一为基准布局（不再出现预览/落盘错位）。
    */
   function dragStages(stages, stageId, mode, deltaDays) {
     var base = baseline(stages);
@@ -150,17 +154,34 @@
 
     if (mode === 'move') {
       if (delta > 0) {
-        // 右移：前一阶段开始不变、结束延长到新 start-1；被拖阶段与后缀整体右移，时长不变
-        var lastEnd = base[n - 1].e;
-        var maxD = LAST_IDX - lastEnd;
-        if (k > 0) maxD = Math.min(maxD, MAX_SPAN_DAYS - durIdx(base[k - 1]));
-        if (maxD < 0) maxD = 0;
-        var rd = Math.min(delta, maxD);
-        if (k > 0) result[k - 1].e = base[k - 1].e + rd;
-        for (var i = k; i < n; i++) {
-          result[i].s = base[i].s + rd;
-          result[i].e = base[i].e + rd;
+        // 右移互换：被拖阶段与下一阶段重叠超过下一阶段时长一半（2*(delta-passed) > dur(next)）即越过，可连续越过多个
+        var passed = 0;
+        var crossed = 0;
+        for (var r = k + 1; r < n; r++) {
+          var dr = durIdx(base[r]);
+          if (2 * (delta - passed) > dr) {
+            crossed++;
+            passed += dr;
+          } else {
+            break;
+          }
         }
+        if (crossed === 0) {
+          // 未越过阈值 / 最后一阶段无下一阶段可换：回弹原布局，不改变任何阶段、不落盘
+          var sameR = sameFlat(stages);
+          return { stages: sameR, preview: sameR, changed: false };
+        }
+        // 越过 c 个：k+1..k+c 按原顺序前移占据原 k 区块前面的位置，被拖阶段 k 排到它们之后；其余阶段完全不变
+        var cursorR = base[k].s;
+        for (var t2 = k + 1; t2 <= k + crossed; t2++) {
+          var dt2 = durIdx(base[t2]);
+          result[t2].s = cursorR;
+          result[t2].e = cursorR + dt2 - 1;
+          cursorR += dt2;
+        }
+        var durK = durIdx(base[k]);
+        result[k].s = cursorR;
+        result[k].e = cursorR + durK - 1;
       } else if (delta < 0) {
         var m = -delta;
         if (k === 0) {

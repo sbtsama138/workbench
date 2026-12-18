@@ -7,8 +7,12 @@
 
 - Electron 主进程 + 渲染层模块化外壳：`kernel` 按 `manifest.js` 加载模块，模块间只走 `bus`；渲染层直接 `<script>` 引入，改完刷新窗口生效。
 - 数据落盘在主进程 `lib/store.js`，渲染层唯一写入口是 `WB.storage.update()`。
-- 首页「项目阶段甘特图」（时间轴表头上方阶段色块 + 交付物连续进度条，原工作流画布与左侧阶段行/泳道分段/阶段拖拽重排已删除）与「项目管理」共用 `projects[]` 与 `activeProjectId`，切项目两边同步。
-- 生命周期口径唯一来源 `src/modules/home/lifecycle-model.js`、扩展配置 `lifecycle-config.js` 与日期工具 `home/lifecycle-dates.js`（UMD）：全局 16949 检查表 `settings.template16949`（项 `{id,groupId,name,desc,enabled,paths}`，默认 `enabled:true, paths:{}`；旧键 `deliverableTemplate` 启动迁移并删旧键、剥离旧 `req` 数组）→ 新项目复制为独立 `project.lifecycle`（`stages[{id,name,start,end,color}]` 按起止日期自然排序、当前阶段按今天自动判定；`items[{id,groupId,name,desc,start,end,status,path}]`，`status` ∈ todo|doing|done 整体进度，`path` 为相对目录默认 `''`；只复制 `enabled !== false` 的检查项，无激活项的类别整类不生成）。
+- 首页三栏：左侧按主机厂分组的项目导航栏（标题「主机厂 N 家」+「+」添加弹窗；有名分组悬停移除，有项目禁止移除、未分组不可删；搜索 / 全部·进行中·已完成·已归档筛选 / 折叠 / 点击切换项目，无新建项目入口、无主机厂图标，208px）+ 中间项目阶段甘特图（原顶栏已移除，项目名与「当前阶段 · 阶段进度」在表头左上角固定列；表头从上到下为阶段色块 + 月份 + 周数行 `WKxx`（ISO 周：含当年第一个周四的那周为第 1 周）+ 日期刻度（有 pin 时下方 pin 轨）；pin 图钉旋转 135° 尖端朝上指向日期、名称气泡在下方；底部一行左图例、右下角「添加类别」「添加阶段」；横向滚动左列冻结、交付物名称统一左端对齐）+ 右侧栏（232px，上下等高等宽卡片「超期报警」与全局「待办」，与导航卡片同圆角/边框/阴影、各自内部滚动、底边一起贴页面底部）；与「项目管理」共用 `projects[]` 与 `activeProjectId`，切项目两边同步。
+- 项目新增展示字段 `customer`（主机厂，空串归「未分组」）与 `status`（手动选择 `doing|done|archived`，默认 `doing`）；`store.migrate` 用 `lib/project-meta.js` 静默补齐旧项目（不进 `validateShape`）；「项目管理」顶部下拉「项目信息…」与新建项目弹窗可维护。
+- 生命周期口径唯一来源 `src/modules/home/lifecycle-model.js`、扩展配置 `lifecycle-config.js`、日期工具 `home/lifecycle-dates.js`、pin 纯逻辑 `lifecycle-pins.js` 与自动进度/超期 `lifecycle-alerts.js`（UMD）：全局 16949 检查表 `settings.template16949`（项 `{id,groupId,name,desc,enabled,paths}`，默认 `enabled:true, paths:{}`；旧键 `deliverableTemplate` 启动迁移并删旧键、剥离旧 `req` 数组）→ 新项目复制为独立 `project.lifecycle`（`stages[{id,name,start,end,color}]` 按起止日期自然排序、当前阶段按今天自动判定；`items[{id,groupId,name,desc,start,end,status,path}]`，持久化 `status` 仅 `todo`（未完成）/`done`（已完成），旧 `doing` 迁为 `todo`，展示进度（未开始/进行中/已完成）由 `lifecycle-alerts.progressOf` 按今天自动判定；`pins[{date,name,done}]` 每个日期最多一个、旧数据缺省补 `[]`；`path` 为相对目录默认 `''`；只复制 `enabled !== false` 的检查项，无激活项的类别整类不生成）。
+- 顶层 `data.todos = [{id,text,done}]` 为全工作台共用的待办清单（不随项目切换、不进 `validateShape`、不升 `DATA_VERSION`；`todos-model.js` 规范化，`store.migrate` 缺失补 `[]` 并置 `changed`）。
+- 顶层 `data.customers = ['北汽', ...]` 为显式主机厂顺序列表（含 0 项目空组；`customers-model.js` 规范化：trim、≤20 字、排除「未分组」、不区分大小写去重保序；`store.migrate` 缺失补 `[]` 并置 `changed`；导航分组顺序 = `customers` → 项目中未列入的新名称 → 未分组；无搜索且「全部」时保留空组显示「暂无项目」，搜索/状态筛选隐藏空组）；添加查重覆盖显式列表与项目里已使用的主机厂名。
+- 底栏（原 `.statusbar` 保存提示与总线消息）已删除；工作台日期由 `src/core/clock.js` 显示在左侧深色侧栏最底部 `#sidebar-date`（「今天 YYYY-MM-DD」，跨零点自动刷新）；`kernel.js` 不再有 busEl/save-state 定时器。
 - 新建项目默认 **0 版块**；版块/标签来自项目内自建或设置页「新建项目预设」，预设标签路径与建树目录来自 `settings.standardTrees` 当前生效树（默认单棵 `Default`）；项目 `item.path` 取模板 `paths[activeId]`；设置页保存校验启用项检查项在各树中的 `paths`，删树/导入/重置同步清理悬空配置。
 - 数据格式见 `README.md`「数据格式（v4）」。
 
@@ -16,18 +20,18 @@
 
 | 任务 / 改动区域 | 入口 | 细节 / 坑 |
 | --- | --- | --- |
-| 首页生命周期模型、默认 16949 检查表、阶段日期与颜色、条目迁移、拖期计算 | `src/modules/home/lifecycle-model.js`、`lifecycle-config.js`、`home/lifecycle-dates.js` | 唯一口径，Node 可 require（model 依赖 dates/config）；`store.migrate` 与首页共用；旧键迁移在 `ensureTemplate16949()`；改后跑 `selfcheck` + `scripts/lifecycle-model-check.js` + `scripts/lifecycle-smoke.js` |
-| 首页甘特渲染 / 拖拽 / 交互 / 弹窗 / 关联目录按钮 / 样式 | `home/{lifecycle-ui,module,lifecycle-drag,lifecycle-dialogs,item-files}.js`、`src/lifecycle.css` | 模板字符串必须过 `esc()`；事件委托；阶段色块与交付物条 pointer 拖动改期（预览在 `lifecycle-drag.js`，松手才一次 `storage.update`），拖后调 `suppressNextClick` + 时间戳抑制误点击；所有写盘走 `storage.update`；`item.path` 非空时左侧文件夹按钮与 `dirsHaveFiles` 状态/绿点逻辑在 `item-files.js`（不写 storage） |
-| 设置页「16949 检查表」 | `src/modules/settings/template16949-ui.js`、`template16949-dialogs.js`、`template16949-path.js`、`settings/module.js` | 左树右详情资源管理器；草稿交互，保存时一次写 5 键并清理/校验启用项关联目录路径；关联目录区与路径选择弹窗在 `template16949-path.js`；设置页离开未保存三按钮守卫在 `leave-guard.js`（`guardLeave` 由 `kernel.open` 调用，异步确认后才跳转） |
+| 首页生命周期模型、默认 16949 检查表、阶段日期与颜色、条目迁移、拖期计算、pin 与自动进度/超期、待办、主机厂列表 | `src/modules/home/{lifecycle-model,lifecycle-config,lifecycle-dates,lifecycle-pins,lifecycle-alerts,todos-model,customers-model}.js` | 唯一口径，Node 可 require（model 依赖 dates/config/pins，并透传 `isoWeek`）；`store.migrate` 与首页共用（store 直接 require `todos-model.js` / `customers-model.js`）；旧键迁移在 `ensureTemplate16949()`；改后跑 `selfcheck` + `scripts/lifecycle-model-check.js` + `scripts/home-insights-check.js` + `scripts/lifecycle-smoke.js` + `scripts/home-insights-smoke.js` |
+| 首页甘特渲染 / 左侧项目导航（含主机厂管理） / 右侧报警与待办 / 拖拽 / 交互 / 弹窗 / pin / 关联目录按钮 / 侧栏日期 / 样式 | `home/{lifecycle-ui,module,home-actions,pin-ui,side-panels,project-nav-model,project-nav,lifecycle-drag,lifecycle-dialogs,item-files}.js`、`src/core/clock.js`、`src/lifecycle.css`、`src/index.html`、`src/styles.css` | 模板字符串必须过 `esc()`；事件委托；阶段色块与交付物条 pointer 拖动改期（预览在 `lifecycle-drag.js`，松手才一次 `storage.update`），阶段中段右拖为「互换位置」（`lifecycle-chain.js`），拖后调 `suppressNextClick` + 时间戳抑制误点击；所有写盘走 `storage.update`（数据写操作与弹窗入口在 `home-actions.js`）；交付物状态点二态（未完成空心圆 ⇄ 已完成绿勾）；日期表头点击/图钉交互在 `pin-ui.js`（按点击 x 换算具体某天，右击图钉走 `WBOverlay.ui.dropdown` 坐标菜单）；右侧「超期报警 + 待办」在 `side-panels.js`（持久宿主、局部重绘、不写 storage）；`item.path` 非空时左侧文件夹按钮与 `dirsHaveFiles` 状态/绿点逻辑在 `item-files.js`（不写 storage）；主机厂添加/移除写 `data.customers`（`module.js` 接线，有项目的主机厂禁止移除并弹提示）；`lifecycle-ui.js` 表头含周数行（`buildTimeline.weeks`）、底部 `.lc-foot` 左图例右添加按钮；原 `.lc-top`/`.lc-add-line`/状态栏已删除 |
+| 设置页「16949 检查表」 | `src/modules/settings/template16949-ui.js`、`template16949-dialogs.js`、`template16949-path.js`、`settings/module.js` | 左树右详情资源管理器（左树独立纵向滚动，详情不再重复渲染同类别检查项列表）；检查项行：激活正常显示、未激活整行置灰且无「未激活」标签、绿点仅在配置了关联目录时显示；草稿交互，保存时一次写 5 键并清理/校验启用项关联目录路径；目录重命名时检查项路径自动跟随、删除目录时自动清空对应路径（预设标签路径在生效树重命名时同样跟随）；设置页离开未保存三按钮守卫在 `leave-guard.js` |
 | 设置页「标准目录树」资源管理器 | `src/modules/settings/{tree-ui,tree-view,tree-ui-dialogs}.js`、`src/preset.css` | 左树右详情 + 顶部图标工具条；视图拼装在 `tree-view.js`、草稿与操作在 `tree-ui.js` |
 | 新建项目（复制 16949 检查表） | `src/modules/project/create-flow.js` | 依赖 `lifecycle-model.js`（及 `lifecycle-config.js` / `lifecycle-dates.js`）先加载；复制 `settings.template16949` 中启用项为项目独立 `lifecycle`（条目默认首阶段区间、status=todo、path 取当前生效树 paths[activeId]） |
 | 数据迁移 / 校验 / 清洗 | `lib/store.js` | 新增字段在 `migrate()` 补默认并置 `changed`；不进 `validateShape` |
 | 项目管理 / 拖放 / 索引 | `src/modules/project/*`、`lib/project-fs.js`、`lib/dir-files.js` | 纯逻辑在 `model.js`（Node 可测）；文件操作可注入替身；`dirsHaveFiles` 批量探测相对目录是否有文件（只返回状态枚举，安全边界/限额/不跟随链接） |
 | 设置 / 目录树 / 设置文件 | `src/modules/settings/*`、`lib/tree-preset.js`、`lib/settings-io.js` | 树规则 `lib/tree-preset.js` 与 `settings/tree-model.js` 两边同步；导入合并见 `settings-tree-merge.js` |
-| 模块登记 / 脚本顺序 | `src/modules/manifest.js`、`src/index.html` | 辅助脚本在前、`module.js` 最后；首页顺序 `lifecycle-dates → lifecycle-config → lifecycle-chain → lifecycle-model → lifecycle-ui → lifecycle-dialogs → lifecycle-drag → item-files → module`；设置页 `template16949-path` 在 `template16949-ui` 前、`leave-guard` 在 `module` 前；新增/改名脚本必须登记；`src/core/*.js` 只在 `index.html` 加载 |
+| 模块登记 / 脚本顺序 | `src/modules/manifest.js`、`src/index.html` | 辅助脚本在前、`module.js` 最后；首页顺序 `lifecycle-dates → lifecycle-config → lifecycle-pins → lifecycle-chain → lifecycle-model → lifecycle-alerts → todos-model → customers-model → project-nav-model → project-nav → lifecycle-ui → lifecycle-dialogs → lifecycle-drag → pin-ui → side-panels → home-actions → item-files → module`（pins 在 model 前、alerts/todos-model/customers-model/pin-ui/side-panels/home-actions 在 module 前；`customers-model` 在 `project-nav-model` 前，保证浏览器加载无 undefined）；设置页 `template16949-path` 在 `template16949-ui` 前、`leave-guard` 在 `module` 前；新增/改名脚本必须登记；`src/core/*.js` 只在 `index.html` 加载 |
 | 样式 | `styles.css` 通用 / `appearance.css` 外观 / `preset.css` 设置页 / `lifecycle.css` 首页甘特图 / `project-title.css` 项目名 | `appearance.css` 接近 500 行，新增样式写 `preset.css`；`preset.css` 含资源管理器 `.ex-*` / `.st-*` / `.t16949-*`；`lifecycle.css` 的 `lc-form` 等共享表单类被 16949 弹窗复用，不要改类名 |
 | 图标 | `assets/icons/*.png`（同步本地库 `C:/Users/SU/Pictures/icon/workbench-icons-linear`） | 512×512 透明底、统一描边约 38px/512、界面统一 20px 显示；新图标必须同描边同尺寸并同步图标库；已统一重做集合见 `docs/dev-guide.md` §7 |
-| 测试与门禁 | `scripts/*`、`.githooks/`、`.github/workflows/` | 分组见 `docs/dev-guide.md` §8（含 `scripts/home-files-smoke.js`）；`scripts/smoke-dom.js` 为 Electron 冒烟共用 DOM 辅助 |
+| 测试与门禁 | `scripts/*`、`.githooks/`、`.github/workflows/` | 分组见 `docs/dev-guide.md` §8（含 `scripts/home-files-smoke.js`、`scripts/home-nav-smoke.js`）；`scripts/smoke-dom.js` 为 Electron 冒烟共用 DOM 辅助 |
 
 完整文件职责表、模块机制、脚本登记顺序见 `docs/dev-guide.md` §1–2。
 
@@ -42,7 +46,8 @@
 | 空 `projects` 不配 `activeProjectId: ''` | 空工作台只认「空数组 + 空 id」 |
 | 设置页保存整体替换 `settings` 或漏键 | 丢 `mindmap / project.dockOrder` 等；保存写 5 键（`appName / appearance / standardTrees / newProjectPreset / template16949`），设置文件导入仍只写前 4 键 |
 | 16949 检查表规范化把合法空检查表 `{groups:[],items:[]}` 补回默认 | 用户删光类别后被静默还原；仅缺省/非法才补默认 |
-| `lifecycle` 阶段漏 `start/end`/颜色，或条目漏独立 `start/end/status`/`path` | 阶段 `YYYY-MM-DD` 含端点、`end >= start`、跨度 ≤3660 天、`color` 为 `#rrggbb`（缺失/非法补色板默认色）；阶段按起止日期自然排序、当前阶段不持久化按今天自动判定；删阶段至少保留 1 个且不联动条目；条目 `start/end` 独立于阶段、跨度 ≤3660 天、`status` 为 todo|doing|done、`path` 为相对目录默认 `''`；旧 `req/progress` 迁移后剥离；16949 检查项 `enabled` 默认 true、`paths` 键排序稳定且保存前按当前草稿树清理/校验 |
+| 顶层 `customers` 缺失/未规范化，或删除仍有项目的主机厂 | `data.customers` 由 `customers-model.normalizeCustomers` 规范化、缺失补 `[]`；移除主机厂仅允许空组（组内有项目时提示先到项目管理「项目信息…」改主机厂，不删项目）；未分组不可移除 |
+| `lifecycle` 阶段漏 `start/end`/颜色，或条目漏独立 `start/end/status`/`path` | 阶段 `YYYY-MM-DD` 含端点、`end >= start`、跨度 ≤3660 天、`color` 为 `#rrggbb`（缺失/非法补色板默认色）；阶段按起止日期自然排序、当前阶段不持久化按今天自动判定；删阶段至少保留 1 个且不联动条目；条目 `start/end` 独立于阶段、跨度 ≤3660 天、持久化 `status` 仅 todo|done（旧 doing 迁 todo；展示进度未开始/进行中/已完成按今天自动判定，过了结束日仍未完成仍为进行中并触发超期）、`path` 为相对目录默认 `''`；`pins` 每个日期最多一个 `{date,name,done}`（非法日期/空名丢弃、重复保留第一个、按 date 排序）；顶层 `todos` 为 `{id,text,done}` 数组（缺失补 `[]`）；旧 `req/progress` 迁移后剥离；16949 检查项 `enabled` 默认 true、`paths` 键排序稳定且保存前按当前草稿树清理/校验 |
 | 设置页离开未保存：有草稿切走不确认直接卸载，或校验失败仍跳转 | 走 `leave-guard.js` 三按钮守卫；「保存并离开」必须保存成功才跳转，失败留在设置页显示错误；遮罩/×/Esc 等价继续编辑并释放锁 |
 | 阶段色块 / 交付物条拖拽结束后不抑制点击 | 拖完误触发阶段编辑弹窗 / 误切交付物状态；必须 `suppressNextClick` + 时间戳忽略 450ms 内误点击（拖动中只预览，松手才一次写盘） |
 | 新图标描边/尺寸不一致或未同步图标库 | 界面图标粗细不一；必须 512×512 透明底、约 38px 描边、统一 20px 显示并同步 `workbench-icons-linear` |
@@ -54,10 +59,11 @@
 
 | 命令 | 说明 | 耗时 / 窗口 |
 | --- | --- | --- |
-| `npm run check` | 纯 Node 快测（15 个脚本：生命周期模型与旧键迁移、自检、文件层、目录树、扫描、索引、预设、设置文件、外观、空库、行数棘轮） | ~4 秒 / 否 |
-| `npm run verify` | `check` + 六组 Electron 冒烟（首页甘特图 / 项目流程 / 新建预设 / 目录树与设置文件 / 16949 检查表 / 首页目录文件标识） | 约 20 余秒 / 是，`show:false` |
-| `npm run smoke` | 只跑首页阶段甘特图冒烟 `scripts/lifecycle-smoke.js`（64 项） | 数秒 / 是 |
-| `npm run smoke:project` / `smoke:preset` / `smoke:tree` / `smoke:16949` / `smoke:files` | 单独跑对应冒烟（47 / 40 / 76 / 62 / 22 项） | 数秒 / 是 |
+| `npm run check` | 纯 Node 快测（16 个脚本：生命周期模型与旧键迁移、首页增强纯逻辑、自检、文件层、目录树、扫描、索引、预设、设置文件、外观、空库、行数棘轮） | ~4 秒 / 否 |
+| `npm run verify` | `check` + 八组 Electron 冒烟（首页甘特图 / 项目流程 / 新建预设 / 目录树与设置文件 / 16949 检查表 / 首页目录文件标识 / 首页项目导航栏 / 首页增强：冻结·自动进度·侧栏·待办·pin·阶段互换） | 约 25 秒 / 是，`show:false` |
+| `npm run smoke` | 只跑首页阶段甘特图冒烟 `scripts/lifecycle-smoke.js`（67 项） | 数秒 / 是 |
+| `npm run smoke:nav` / `smoke:insights` | 首页导航栏 15 项（含主机厂添加校验/移除拦截/空组） / 首页增强 52 项（含周数行/角落信息/侧栏日期/pin 朝向） | 数秒 / 是 |
+| `npm run smoke:project` / `smoke:preset` / `smoke:tree` / `smoke:16949` / `smoke:files` / `smoke:nav` / `smoke:insights` | 单独跑对应冒烟（49 / 40 / 78 / 64 / 23 / 15 / 52 项） | 数秒 / 是 |
 | `npm run check:fs` / `check:size` | 只跑文件层或行数棘轮 | <1 秒 / 否 |
 | `npm run pack` | 打包到 `release/<时间戳>/Workbench-win32-x64/`；60 秒内重复拒绝（`-- --force` 绕过）；旧产物不自动删 | 数秒 / 否 |
 | `npm start` | 日常开发启动 | 秒级 / 是 |
@@ -65,11 +71,11 @@
 ## 5. 开发约定（oil-dev）
 
 - 快测：`npm run check`（纯 Node、无窗口，约 4 秒）
-- 重测：`npm run verify`（追加六组真实 Electron 冒烟，约 20 余秒）
+- 重测：`npm run verify`（追加八组真实 Electron 冒烟，约 25 秒）
 - 门禁：`pre-commit` 跑 check、`pre-push` 跑 verify（`.githooks/`，`npm install` 自动装）；CI 只跑 `check`；发布前另跑 `npm run pack`。逃生口 `--no-verify`（提交说明写明原因）。
 - 文件上限：500 行（`scripts/` 800），存量基线见 `scripts/size-baseline.json` 只降不升。
 - 基线：`size-check` 按 `WB_BASELINE_REF` → `origin/<GITHUB_BASE_REF>` → `origin/main` → `HEAD` 取历史基线。
 - 高风险：`lib/store.js`、`lib/project-fs.js`、`lib/settings-io.js`、`lib/tree-preset.js`、`main.js`、`preload.js`、`scripts/pack.js`、`assets/project-template.json`、`src/core/**`；改前补测试，改完至少跑快测，动 IPC 或交互加跑 verify。
 - 禁改：`node_modules/`、`release/` 内既有产物（测试只碰 `os.tmpdir()`）。
-- 规范：弹窗用 `WBOverlay`（`openDialog` / `dropdown`），点击用 `WBOverlay.pressClick`（首页阶段色块/交付物条拖拽落点用 `suppressNextClick`（pointer 拖动在 `home/lifecycle-drag.js`）），模块离开守卫用可选 `guardLeave(ctx, nav)`（返回 true / false / Promise<boolean>，`kernel.open` 同步返回并在确认后跳转），模块 IIFE + `var` + `'use strict'`，`lib/` / `scripts/` 用 `const`；细则见 `docs/dev-guide.md` §7。
+- 规范：弹窗用 `WBOverlay`（`openDialog` / `dropdown`，右击图钉用坐标菜单 `dropdown(null, items, {left, top})`），点击用 `WBOverlay.pressClick`（首页阶段色块/交付物条拖拽落点用 `suppressNextClick`（pointer 拖动在 `home/lifecycle-drag.js`）），模块离开守卫用可选 `guardLeave(ctx, nav)`（返回 true / false / Promise<boolean>，`kernel.open` 同步返回并在确认后跳转），模块 IIFE + `var` + `'use strict'`，`lib/` / `scripts/` 用 `const`；细则见 `docs/dev-guide.md` §7。
 - 打包双防线（运行锁 `.packing` + 完成标记 `.last-pack`）与既有技术债见 `docs/dev-guide.md` §5、§9。

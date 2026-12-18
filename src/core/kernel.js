@@ -18,8 +18,6 @@
   let viewEl = null;
   let navEl = null;
   let titleEl = null;
-  let saveEl = null;
-  let busEl = null;
   let activeId = null;
   let navBuilt = false;
   let booted = false;
@@ -316,45 +314,6 @@
     return false;
   }
 
-  // ---------------- 状态栏 ----------------
-
-  function setSaveState(text, kind) {
-    if (!saveEl) return;
-    saveEl.textContent = text;
-    saveEl.dataset.kind = kind || '';
-  }
-
-  function fmtTime(ts) {
-    if (!ts) return '--:--';
-    const d = new Date(ts);
-    const p = (n) => String(n).padStart(2, '0');
-    return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
-  }
-
-  function initStatusbar() {
-    bus.on('store:ready', (s) => {
-      setSaveState('数据已就绪 · ' + fmtTime(s.savedAt), 'ok');
-    });
-    bus.on('store:saving', (m) => {
-      if (m && m.on) setSaveState('正在保存…', 'busy');
-    });
-    bus.on('store:changed', (s) => {
-      setSaveState('已保存 · ' + fmtTime(s.savedAt), 'ok');
-    });
-    bus.on('store:error', (m) => {
-      setSaveState('保存失败：' + (m && m.message), 'error');
-    });
-    bus.on('store:recovered', (m) => {
-      setSaveState(m && m.created ? '已重建数据文件' : '已从备份恢复数据', 'warn');
-    });
-
-    setInterval(() => {
-      if (!busEl) return;
-      const m = bus.metrics();
-      busEl.textContent = '总线 ' + m.emitted + ' 条消息 · 订阅 ' + m.subscribed + ' 个';
-    }, 1000);
-  }
-
   // ---------------- 启动 ----------------
 
   function injectScript(src) {
@@ -375,14 +334,10 @@
     navEl = document.getElementById('nav');
     viewEl = document.getElementById('view');
     titleEl = document.getElementById('view-title');
-    saveEl = document.getElementById('save-state');
-    busEl = document.getElementById('bus-state');
 
     bus.setErrorSink(function (err, info) {
       console.error('[bus] 订阅者异常 @' + info.topic + ' owner=' + info.owner, err);
     });
-
-    initStatusbar();
 
     // 模块脚本逐条注入：单条失败不影响后续
     // 清单条目有两种写法：
@@ -447,7 +402,6 @@
       await WB.storage.init();
     } catch (err) {
       console.error('[kernel] 数据初始化失败', err);
-      busEl.textContent = '数据加载失败';
     }
 
     buildNav();
@@ -465,7 +419,6 @@
     'error',
     function (evt) {
       const msg = (evt && evt.message) || '未知错误';
-      if (busEl) busEl.dataset.hasError = '1';
       if (msg.indexOf('Script error') === -1) console.error('[kernel] 未捕获异常', evt.error || msg);
     },
     false

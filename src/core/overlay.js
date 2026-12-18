@@ -111,9 +111,18 @@
     closeMenus();
     var menu = el('div', 'wb-menu');
     items.forEach(function (item) {
-      var btn = el('button', 'wb-menu-item' + (item.danger ? ' is-danger' : ''), item.label);
+      var btn = el('button', 'wb-menu-item' + (item.danger ? ' is-danger' : '') + (item.current ? ' is-current' : ''), item.label);
       btn.type = 'button';
+      if (item.current) {
+        btn.disabled = true;
+        btn.setAttribute('aria-current', 'true');
+        btn.title = '当前状态';
+      } else if (item.disabled) {
+        btn.disabled = true;
+        btn.setAttribute('aria-disabled', 'true');
+      }
       btn.addEventListener('click', function () {
+        if (item.disabled) return;
         close();
         if (typeof item.onClick === 'function') item.onClick();
       });

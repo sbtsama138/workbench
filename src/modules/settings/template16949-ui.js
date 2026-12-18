@@ -264,6 +264,35 @@
       return draft.groups.length ? draft.groups[0].id : '';
     }
 
+    /** 是否至少在一棵树上配置了关联目录（列表绿点只在这时显示） */
+    function hasLinkedPath(it) {
+      var paths = CFG ? CFG.cleanPaths(it && it.paths) : (it && it.paths) || {};
+      return Object.keys(paths).length > 0;
+    }
+
+    /** 目录树草稿改目录后联动：重命名跟随新名字，删除清掉指向它的路径 */
+    function applyTreeChange(change) {
+      if (!CFG || !change || !change.treeId) return false;
+      var changed = false;
+      draft.items.forEach(function (it) {
+        var prev = CFG.cleanPaths(it.paths);
+        var next = it.paths;
+        if (change.type === 'rename-dir' && change.oldPath && change.newPath) next = CFG.remapItemPaths(prev, change.treeId, change.oldPath, change.newPath);
+        else if (change.type === 'remove-dir' && change.path) next = CFG.clearItemPathsUnder(prev, change.treeId, change.path);
+        else return;
+        if (JSON.stringify(next) !== JSON.stringify(prev)) {
+          it.paths = next;
+          changed = true;
+        }
+      });
+      if (changed) {
+        normalizeDraft();
+        render();
+        notify();
+      }
+      return changed;
+    }
+
     // ---------------- 渲染 ----------------
 
     function renderTree() {
@@ -296,12 +325,13 @@
           items.forEach(function (it) {
             var isel = selected.kind === 'item' && selected.id === it.id ? ' is-selected' : '';
             var isOff = it.enabled === false;
+            var linked = hasLinkedPath(it);
             out.push(
               '<div class="ex-node ex-leaf' + isel + (isOff ? ' is-inactive' : '') + '" data-kind="item" data-id="' + esc(it.id) + '" data-group="' + esc(g.id) + '" data-name="' + esc(it.name) + '" data-enabled="' + (isOff ? '0' : '1') + '">' +
                 '<span class="ex-toggle-gap"></span>' +
                 '<button class="ex-node-main" type="button" data-act="select" data-kind="item" data-id="' + esc(it.id) + '" title="查看检查项「' + esc(it.name) + '」">' +
                   iconHtml('file', 'ex-file') +
-                  (isOff ? '<span class="t16949-off-tag">未激活</span>' : '<span class="t16949-state-dot" title="已激活" aria-label="已激活"></span>') +
+                  (linked ? '<span class="t16949-state-dot" title="已关联目录" aria-label="已关联目录"></span>' : '') +
                   '<span class="ex-node-label">' + esc(it.name) + '</span>' +
                   '</button>' +
                 '</div>'
@@ -312,32 +342,6 @@
         out.push('</div>');
       });
       return out.join('');
-    }
-
-    function childRow(it, selectedId, withGroup) {
-      var sel = selectedId === it.id ? ' is-selected' : '';
-      var g = withGroup ? findGroup(it.groupId) : null;
-      var isOff = it.enabled === false;
-      return (
-        '<div class="ex-child t16949-child' + sel + (isOff ? ' is-inactive' : '') + '" data-kind="item" data-id="' + esc(it.id) + '" data-group="' + esc(it.groupId) + '" data-enabled="' + (isOff ? '0' : '1') + '">' +
-          '<button class="ex-child-main" type="button" data-act="select" data-kind="item" data-id="' + esc(it.id) + '" title="查看检查项「' + esc(it.name) + '」">' +
-            iconHtml('file') +
-            '<span class="ex-child-info">' +
-              '<span class="ex-child-name">' + esc(it.name) +
-                (isOff
-                  ? '<span class="t16949-off-tag">未激活</span>'
-                  : '<span class="t16949-state-dot" title="已激活" aria-label="已激活"></span>') +
-                (g ? '<span class="ex-child-group">' + esc(g.code + ' ' + g.name) + '</span>' : '') +
-              '</span>' +
-              '<span class="ex-child-desc">' + esc(it.desc || '（无描述）') + '</span>' +
-            '</span>' +
-          '</button>' +
-          '<span class="ex-child-tools">' +
-            '<button class="ex-mini t16949-edit-item" type="button" data-act="edit-item" data-id="' + esc(it.id) + '" title="编辑检查项" aria-label="编辑检查项">' + iconHtml('edit') + '</button>' +
-            '<button class="ex-mini is-danger t16949-del-item" type="button" data-act="del-item" data-id="' + esc(it.id) + '" title="删除检查项" aria-label="删除检查项">' + iconHtml('trash') + '</button>' +
-          '</span>' +
-        '</div>'
-      );
     }
 
     function renderDetail() {
@@ -377,7 +381,6 @@
       var item = findItem(selected.id);
       if (!item) return '<div class="ex-empty">请选择左侧的检查项。</div>';
       var group = findGroup(item.groupId);
-      var siblings = group ? itemsOf(group.id) : [];
       var isOff = item.enabled === false;
       var html = [];
       html.push('<div class="ex-detail-head">');
@@ -406,12 +409,6 @@
       html.push('<div class="ex-meta-row"><span class="ex-meta-label">状态</span><span class="ex-meta-value">' + (isOff ? '未激活（新建项目时不复制）' : '已激活（新建项目时复制）') + '</span></div>');
       html.push('</div>');
       if (pathUI) html.push(pathUI.renderAreaHtml(item));
-      html.push('<div class="ex-children-title">同类别检查项（' + siblings.length + '）</div>');
-      html.push('<div class="ex-child-list">');
-      siblings.forEach(function (it) {
-        html.push(childRow(it, item.id));
-      });
-      html.push('</div>');
       return html.join('');
     }
 
@@ -493,6 +490,7 @@
         render();
       },
       syncPaths: syncPaths,
+      applyTreeChange: applyTreeChange,
     };
   }
 

@@ -185,6 +185,15 @@ app.whenReady().then(async () => {
   check('16949 标题 / 计数文案为「16949 检查表」且 5 类 31 项', shape.title === '16949 检查表' && shape.count === '5 类 · 31 项' && shape.groups === 5 && shape.items === 31, JSON.stringify({ title: shape.title, count: shape.count, groups: shape.groups, items: shape.items }));
   check('顶部 4 个纯图标按钮（添加类别 / 添加检查项 / 编辑 / 删除）统一 20px 图标、无内联 SVG', shape.toolActs.join(',') === 'add-group,add-item,edit,del' && shape.toolIconsOk && shape.toolTextEmpty && shape.svg === 0 && shape.icoW === '20px' && shape.icoH === '20px', JSON.stringify({ acts: shape.toolActs, ico: shape.icoW + 'x' + shape.icoH, svg: shape.svg }));
   check('左树右详情双栏布局：默认选中 A 类并显示详情 / 信息块 / 添加编辑删除入口（不再渲染检查项列表）', shape.display === 'grid' && shape.cols === 2 && shape.selectedKind === 'group' && shape.detailTitle === '旧键类别' && shape.detailChildren === 0 && shape.detailChildLists === 0 && shape.detailMeta.indexOf('检查项') !== -1 && shape.detailMeta.indexOf('9 项') !== -1 && shape.detailActions.join(',') === '添加检查项,编辑类别,删除类别', JSON.stringify({ title: shape.detailTitle, children: shape.detailChildren, lists: shape.detailChildLists, meta: shape.detailMeta, actions: shape.detailActions }));
+  const tListScroll = await run(`(function(){
+    var tree = document.querySelector('.t16949-explorer .ex-tree');
+    var cs = getComputedStyle(tree);
+    tree.scrollTop = 60;
+    var top = tree.scrollTop;
+    tree.scrollTop = 0;
+    return { overflowY: cs.overflowY, scrollH: tree.scrollHeight, clientH: tree.clientHeight, top: top };
+  })()`);
+  check('16949 左侧检查项列表可独立纵向滚动（长列表不被裁切）', tListScroll.overflowY === 'auto' && tListScroll.scrollH > tListScroll.clientH + 40 && tListScroll.top > 0, JSON.stringify(tListScroll));
   const migratedTree = await run(`(function(){
     var leaf = document.querySelector('.t16949-tree .ex-leaf[data-name="旧键人机"]');
     return { leaf: !!leaf, listInGroup: document.querySelectorAll('.t16949-detail .ex-child-list, .t16949-detail .t16949-child').length };
@@ -221,7 +230,7 @@ app.whenReady().then(async () => {
     var meta = (document.querySelector('.t16949-detail .ex-meta') || {}).textContent || '';
     return { id: node ? node.dataset.id : '', title: title, meta: meta, actions: [].slice.call(document.querySelectorAll('.t16949-detail .ex-act')).map(function(b){ return b.textContent.trim(); }), siblings: document.querySelectorAll('.t16949-detail .t16949-child').length };
   })()`);
-  check('点左侧检查项：选中高亮，右侧显示名称 / 所属类别 / 描述、激活徽标、停用入口与编辑删除入口', itemSel.id === 'ti_2' && itemSel.title === '法规' && itemSel.meta.indexOf('旧键类别') !== -1 && itemSel.meta.indexOf('设计满足法规要求') !== -1 && itemSel.actions.join(',') === '停用,编辑检查项,删除检查项' && itemSel.siblings === 9, JSON.stringify(itemSel));
+  check('点左侧检查项：选中高亮，右侧显示名称 / 所属类别 / 描述、激活徽标、停用入口与编辑删除入口（不再渲染同类别检查项重复列表）', itemSel.id === 'ti_2' && itemSel.title === '法规' && itemSel.meta.indexOf('旧键类别') !== -1 && itemSel.meta.indexOf('设计满足法规要求') !== -1 && itemSel.actions.join(',') === '停用,编辑检查项,删除检查项' && itemSel.siblings === 0, JSON.stringify(itemSel));
 
   // 4. 添加类别（空名校验；弹窗复用 lc-form 系列类）
   await press('.t16949-add-group');
@@ -396,7 +405,7 @@ app.whenReady().then(async () => {
       { id: 'it_on', groupId: 'gA', name: '启用项', desc: '启用项描述', enabled: true, paths: { t_a: '2_WIP/01_2D', t_b: 'docs/sub' } },
       { id: 'it_off', groupId: 'gA', name: '停用项', desc: '停用项描述', enabled: false, paths: { t_a: '2_WIP/GoneOff' } },
       { id: 'it_bad', groupId: 'gA', name: '失效路径项', desc: '', enabled: true, paths: { t_a: '2_WIP/Gone' } },
-      { id: 'it_b_only', groupId: 'gB', name: '乙类项', desc: '', enabled: false, paths: { t_b: 'docs' } },
+      { id: 'it_b_only', groupId: 'gB', name: '乙类项', desc: '', enabled: false, paths: {} },
     ],
   };
   const setExtra = await run(
@@ -420,7 +429,8 @@ app.whenReady().then(async () => {
       groupCount: (document.querySelector('.t16949-count') || {}).textContent || '',
     };
   })()`);
-  check(SX, '已激活项带绿色小标识、未激活项置灰并有「未激活」空心标签', !!setExtra && !!extraReady && visual.total === 4 && visual.on === 2 && visual.off === 2 && visual.dots === 2 && visual.dotsVisible && visual.offTags.length === 2 && visual.offTags.every((t) => t === '未激活') && visual.inactiveClass === 2, JSON.stringify(visual));
+  const noPathLeaf = await run("(function(){ var leaf=document.querySelector('.t16949-tree .ex-leaf[data-id=\"it_b_only\"]'); return leaf ? leaf.querySelectorAll('.t16949-state-dot').length : -1; })()");
+  check(SX, '绿点只在有关联目录时显示（3 个有路径项带绿点、无路径项 0 个）；未激活项置灰且不再显示「未激活」标签', !!setExtra && !!extraReady && visual.total === 4 && visual.on === 2 && visual.off === 2 && visual.dots === 3 && visual.dotsVisible && noPathLeaf === 0 && visual.offTags.length === 0 && visual.inactiveClass === 2, JSON.stringify({ visual: visual, noPathLeaf: noPathLeaf }));
   check(SX, '类别信息块显示检查项数量与已激活数（甲类 3 项 / 已激活 2 项）', visual.countVal === '3 项' && visual.activeVal === '2 项' && visual.groupCount === '2 类 · 4 项', JSON.stringify(visual));
 
   await press('.t16949-tree .ex-leaf[data-id="it_off"] .ex-node-main');
@@ -624,29 +634,49 @@ app.whenReady().then(async () => {
 
   await run("window.Workbench.kernel.open('settings')");
   await waitFor(async () => run("!!document.querySelector('.t16949-sec') && !!document.querySelector('.st-tree')"), 8000);
-  const diskBeforeValFail = JSON.stringify(diskData());
   const delDirOk = await pressDirAction('2_WIP/01_2D', '.st-del-dir');
   await waitFor(async () => (await dialogTitle()) === '删除目录', 4000);
   await clickDialogPrimary();
   await dialogClosed();
-  await sleep(120);
+  await sleep(150);
   await press('.t16949-tree .ex-leaf[data-id="it_on"] .ex-node-main');
   await sleep(120);
-  const invalidAfterDirDel = await run("(function(){ var row=document.querySelector('.t16949-detail .t16949-path-row[data-tree-id=\"t_a\"]'); return { missing: row ? row.classList.contains('is-missing') : false, text: row ? row.textContent.replace(/\\s+/g, ' ') : '' }; })()");
-  check(SX, '树草稿删除目录后关联目录区自动刷新为失效红标', delDirOk && invalidAfterDirDel.missing && invalidAfterDirDel.text.indexOf('失效') !== -1, JSON.stringify(invalidAfterDirDel));
+  const afterDirDel = await run("(function(){ var row=document.querySelector('.t16949-detail .t16949-path-row[data-tree-id=\"t_a\"]'); var leaf=document.querySelector('.t16949-tree .ex-leaf[data-id=\"it_on\"]'); return { missing: row ? row.classList.contains('is-missing') : false, text: row ? row.textContent.replace(/\s+/g, ' ') : '', dots: leaf ? leaf.querySelectorAll('.t16949-state-dot').length : -1 }; })()");
+  check(SX, '目录树删除目录后，检查项指向它的关联路径自动清空（未设置、不标红），无路径项绿点消失', delDirOk && afterDirDel.missing === false && afterDirDel.text.indexOf('未设置') !== -1 && afterDirDel.dots === 0, JSON.stringify(afterDirDel));
+  // 给启用项重新选一个路径，再重命名该目录 → 路径跟随新名字，保存不再被拦
+  await press('.t16949-detail .t16949-path-edit');
+  await waitFor(async () => (await dialogTitle()) === '编辑关联目录', 4000);
+  await press('.wb-dialog .np-tree-item[data-path="2_WIP/02_3D"]');
+  await sleep(80);
+  await clickDialogPrimary();
+  await dialogClosed();
+  await sleep(120);
+  const beforeRename = await run("(function(){ var row=document.querySelector('.t16949-detail .t16949-path-row[data-tree-id=\"t_a\"]'); var leaf=document.querySelector('.t16949-tree .ex-leaf[data-id=\"it_on\"]'); return { text: row ? row.textContent.replace(/\s+/g, ' ') : '', dots: leaf ? leaf.querySelectorAll('.t16949-state-dot').length : -1 }; })()");
+  const selDir = await pressDirAction('2_WIP/02_3D', '.st-rename-dir');
+  await waitFor(async () => (await dialogTitle()) === '重命名目录', 4000);
+  await run("(function(){ var i=document.querySelector('.wb-dialog .fd-input'); if(!i) return false; i.value='02_3D_NEW'; return true; })()");
+  await sleep(80);
+  await clickDialogPrimary();
+  await dialogClosed();
+  await sleep(180);
+  const afterRename = await run("(function(){ var row=document.querySelector('.t16949-detail .t16949-path-row[data-tree-id=\"t_a\"]'); var leaf=document.querySelector('.t16949-tree .ex-leaf[data-id=\"it_on\"]'); return { missing: row ? row.classList.contains('is-missing') : true, text: row ? row.textContent.replace(/\s+/g, ' ') : '', dots: leaf ? leaf.querySelectorAll('.t16949-state-dot').length : -1 }; })()");
+  check(SX, '目录重命名后检查项关联路径自动跟随新目录名（不失效、绿点保留）', beforeRename.text.indexOf('2_WIP/02_3D') !== -1 && beforeRename.dots === 1 && selDir && afterRename.missing === false && afterRename.text.indexOf('2_WIP/02_3D_NEW') !== -1 && afterRename.text.indexOf('2_WIP/02_3D') === afterRename.text.indexOf('2_WIP/02_3D_NEW') && afterRename.dots === 1, JSON.stringify({ before: beforeRename, after: afterRename }));
+  await click('.set-foot .btn-primary');
+  const savedFollow = await waitFor(() => {
+    const s = diskSettings();
+    const it = (s.template16949.items || []).filter((x) => x.id === 'it_on')[0];
+    const dirs = (s.standardTrees.trees[0] || {}).dirs || [];
+    return it && JSON.stringify(it.paths) === JSON.stringify({ t_a: '2_WIP/02_3D_NEW' }) && dirs.indexOf('2_WIP/02_3D_NEW') !== -1 && dirs.indexOf('2_WIP/02_3D') === -1 ? s : null;
+  }, 6000);
+  check(SX, '改树（删除 + 重命名）后保存成功：目录与检查项路径一并落盘', !!savedFollow, JSON.stringify(savedFollow && savedFollow.template16949.items));
+  // 保存成功后改名称触发守卫并放弃修改，回滚到已保存状态
+  await setInput('input.set-input:not(.is-num)', '未保存乙');
   await run("window.Workbench.kernel.open('home')");
   await waitFor(hasLeaveDlg, 3000);
-  await clickAnyDlgBtn('保存并离开');
-  const valErr = await waitFor(async () => run("(function(){ var ns=document.querySelectorAll('.set-warn'); for(var i=0;i<ns.length;i++){ if(!ns[i].hidden && ns[i].textContent.indexOf('关联目录') !== -1) return ns[i].textContent; } return ''; })()"), 4000);
-  await sleep(150);
-  const valFailState = await run("({ active: window.Workbench.kernel.active(), status: (document.querySelector('.set-status') || {}).textContent || '', dlg: document.querySelectorAll('.wb-dialog').length })");
-  check(SX, '「保存并离开」校验失败：留在设置页并显示检查项/树/路径错误，磁盘未改', !!valErr && valErr.indexOf('启用项') !== -1 && valErr.indexOf('Alpha') !== -1 && valErr.indexOf('2_WIP/01_2D') !== -1 && valFailState.active === 'settings' && valFailState.status === '保存失败' && valFailState.dlg === 0 && JSON.stringify(diskData()) === diskBeforeValFail, JSON.stringify({ valErr, valFailState }));
-  await run("document.querySelectorAll('.set-foot button')[1].click()");
-  await sleep(150);
-  await run("window.Workbench.kernel.open('home')");
-  await waitFor(async () => (await run("window.Workbench.kernel.active()")) === 'home', 3000);
+  await clickAnyDlgBtn('不保存并离开');
+  await waitFor(async () => (await run("window.Workbench.kernel.active()")) === 'home' && (await run("document.querySelectorAll('.wb-dialog').length")) === 0, 4000);
   const afterRollback = await run("({ active: window.Workbench.kernel.active(), dlg: document.querySelectorAll('.wb-dialog').length })");
-  check(SX, '放弃修改回滚后离开设置页不再弹守卫', afterRollback.active === 'home' && afterRollback.dlg === 0, JSON.stringify(afterRollback));
+  check(SX, '「不保存并离开」放弃草稿后离开设置页不再弹守卫', afterRollback.active === 'home' && afterRollback.dlg === 0, JSON.stringify(afterRollback));
 
   // 设置文件导入移除目录树：清理关联目录草稿且不误判未保存；导出/导入仍只写 4 键
   await run("window.Workbench.kernel.open('settings')");
@@ -694,7 +724,7 @@ app.whenReady().then(async () => {
   const importRows = await run("(function(){ var rows=[].slice.call(document.querySelectorAll('.t16949-detail .t16949-path-row')); return { count: rows.length, names: rows.map(function(r){ var n=r.querySelector('.t16949-path-tree-name'); return n ? n.textContent : ''; }), allUnset: rows.every(function(r){ return r.textContent.indexOf('未设置') !== -1; }) }; })()");
   const diskAfterImport = diskSettings();
   const storedItOn = diskAfterImport.template16949.items.filter((x) => x.id === 'it_on')[0];
-  check(SX, '导入设置 3 选移除旧树：关联目录清理为只剩新树（未设置）；磁盘 16949 表仍未被导入覆写', !!importApplied && importRows.count === 3 && importRows.names.join(',').indexOf('Alpha') === -1 && importRows.names[0].indexOf('Gamma') !== -1 && importRows.allUnset && storedItOn && storedItOn.paths.t_a === '2_WIP/01_2D', JSON.stringify({ importRows, stored: storedItOn && storedItOn.paths }));
+  check(SX, '导入设置 3 选移除旧树：关联目录清理为只剩新树（未设置）；磁盘 16949 表仍未被导入覆写', !!importApplied && importRows.count === 3 && importRows.names.join(',').indexOf('Alpha') === -1 && importRows.names[0].indexOf('Gamma') !== -1 && importRows.allUnset && storedItOn && storedItOn.paths.t_a === '2_WIP/02_3D_NEW', JSON.stringify({ importRows, stored: storedItOn && storedItOn.paths }));
   await run("window.Workbench.kernel.open('home')");
   await waitFor(async () => (await run("window.Workbench.kernel.active()")) === 'home', 3000);
   const importLeave = await run("({ active: window.Workbench.kernel.active(), dlg: document.querySelectorAll('.wb-dialog').length })");

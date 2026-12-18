@@ -68,6 +68,18 @@
     return Math.round((Date.UTC(pb.y, pb.m - 1, pb.d) - Date.UTC(pa.y, pa.m - 1, pa.d)) / DAY_MS);
   }
 
+  /** ISO 8601 周：周一为一周开始，含当年第一个周四的那一周为第 1 周；返回 { year, week }，非法日期返回 null */
+  function isoWeek(ymd) {
+    var p = dateParts(ymd);
+    if (!p) return null;
+    var t = Date.UTC(p.y, p.m - 1, p.d);
+    var dow = (new Date(t).getUTCDay() + 6) % 7; // 周一=0 … 周日=6
+    var thu = t + (3 - dow) * DAY_MS; // 该周周四
+    var ty = new Date(thu).getUTCFullYear();
+    var week = Math.floor((thu - Date.UTC(ty, 0, 1)) / (7 * DAY_MS)) + 1;
+    return { year: ty, week: week };
+  }
+
   return {
     DAY_MS: DAY_MS,
     MIN_YEAR: MIN_YEAR,
@@ -82,5 +94,6 @@
     anchorDate: anchorDate,
     addDays: addDays,
     daysBetween: daysBetween,
+    isoWeek: isoWeek,
   };
 });

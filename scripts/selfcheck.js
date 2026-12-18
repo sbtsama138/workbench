@@ -58,6 +58,8 @@ function sampleProject(name, id) {
   return {
     id: id || 'p1',
     name: name || '项目一',
+    customer: '',
+    status: 'doing',
     createdAt: now,
     fields: [{ id: 'f1', name: '负责人', type: 'text' }],
     links: [],
@@ -85,6 +87,8 @@ function v4Data(opts) {
       template16949: LM.defaultTemplate16949(),
     },
     layout: { home: { panels: { mindmap: { span: 12, height: 600 }, overdue: { span: 12, height: 240 } } } },
+    todos: [],
+    customers: [],
     projects,
   };
 }
@@ -129,6 +133,23 @@ check('升级幂等：二次 migrate 不再产生变更', () => {
   const twice = store.migrate(JSON.parse(JSON.stringify(once)));
   assert.strictEqual(twice.changed, false);
   assert.deepStrictEqual(twice.data, once);
+});
+check('旧 v4 项目缺主机厂/状态 → 迁移补默认 customer 空串 + status doing，非法状态回退 doing', () => {
+  const p = sampleProject();
+  delete p.customer;
+  delete p.status;
+  const out = store.migrate(v4Data({ projects: [p] }));
+  assert.strictEqual(out.changed, true);
+  assert.strictEqual(out.data.projects[0].customer, '');
+  assert.strictEqual(out.data.projects[0].status, 'doing');
+  const p2 = sampleProject();
+  p2.customer = ' 北汽 ';
+  p2.status = 'whatever';
+  const out2 = store.migrate(v4Data({ projects: [p2] }));
+  assert.strictEqual(out2.data.projects[0].customer, '北汽');
+  assert.strictEqual(out2.data.projects[0].status, 'doing');
+  const again = store.migrate(JSON.parse(JSON.stringify(out2.data)));
+  assert.strictEqual(again.changed, false);
 });
 check('v4 项目原样保留；缺默认值的坏 settings 被补齐', () => {
   const data = v4Data();
@@ -282,13 +303,14 @@ check('检查表展开为项目副本（6 阶段带起止日期与色板色）/ 
   const lc = LM.buildLifecycle(t);
   assert.deepStrictEqual([lc.stages.length, lc.items.length, 'currentStageId' in lc, lc.stages.every((s) => LM.isValidDate(s.start) && LM.isValidDate(s.end) && LM.isHexColor(s.color))], [6, 31, false, true]);
   assert.deepStrictEqual([lc.items[0].start, lc.items[0].end, lc.items[0].status, 'req' in lc.items[0]], [lc.stages[0].start, lc.stages[0].end, 'todo', false]);
-  assert.strictEqual(LM.nextProg('todo'), 'doing');
-  assert.strictEqual(LM.nextProg('done'), 'todo');
+  assert.deepStrictEqual(LM.PROGS, ['todo', 'done']);
+  assert.strictEqual(LM.nextProg, undefined);
+  assert.deepStrictEqual(lc.pins, []);
   assert.strictEqual(LM.itemRangeError('2000-01-01', LM.addDays('2000-01-01', 3660)), '交付物跨度不能超过 3660 天');
   assert.strictEqual(LM.itemRangeError('2026-1-1', '2026-01-05'), '交付物起止日期须为 1970–2100 年间的 YYYY-MM-DD');
   assert.deepStrictEqual(LM.dragRange({ start: '2026-01-10', end: '2026-01-15' }, 'move', 3), { start: '2026-01-13', end: '2026-01-18', moved: true });
   const old = LM.normalizeLifecycle({ stages: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], groups: [{ id: 'g', code: 'A', name: 'G' }], items: [{ id: 'i', groupId: 'g', name: 'I', req: { a: 'must' }, progress: { a: 'doing' } }] }, t, '2026-03-01');
-  assert.deepStrictEqual([old.items[0].start, old.items[0].status, 'req' in old.items[0]], ['2026-03-01', 'doing', false]);
+  assert.deepStrictEqual([old.items[0].start, old.items[0].status, 'req' in old.items[0]], ['2026-03-01', 'todo', false]);
   const project = { lifecycle: lc };
   assert.strictEqual(LM.ensureLifecycle(project, LM.defaultTemplate16949()), false);
   const p2 = {};

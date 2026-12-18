@@ -4,13 +4,13 @@
  * 拖动对象：时间轴表头上的阶段色块（data-drag-kind="stage"）与交付物连续条（"item"）。
  * 模式由按下位置决定：按在 [data-edge="start"] 改开始、[data-edge="end"] 改结束，其余按中段整体平移。
  * 交付物纯计算由 WBLifecycleModel.dragRange 完成（按天吸附、最短 1 天、1970–2100、跨度 ≤3660 天）；
- * 阶段纯计算由 WBLifecycleChain.dragStages 完成（链式吸附：右移补齐前一阶段并后挤、左移越过阈值磁吸交换、
+ * 阶段纯计算由 WBLifecycleChain.dragStages 完成（链式互换：右移越过阈值与后续阶段互换、左移越过阈值磁吸交换、
  * 左右缘改期联动前序 / 后续阶段），预览时同步刷新所有受影响阶段色块的位置、宽度与 data-start/end。
  * 拖动过程中只改元素样式预览并加 is-dragging；pointerup 才回调 onCommit 让模块一次落盘（阶段一次提交多阶段）。
  * 一旦越过拖动阈值（everMoved）或日期变化，松手都回调 onSuppress 并调用 WBOverlay.suppressNextClick，
  * 让紧随其后的 click 被抑制（即使拖回原点或被 1970/2100 边界 clamp、日期未变也不误开编辑弹窗）；
  * 取消 / 未变时全部还原到按下前位置。记录 pointerId，其它指针的 move/up/cancel 一律忽略。
- * 状态点 .lc-prog 不进入拖拽，走点击循环。
+ * 状态点 .lc-prog 不进入拖拽，走点击二态切换（未完成 ⇄ 已完成）。
  * 对外：window.WBLifecycleDrag = { attach(rootEl, { onCommit, onSuppress }) → { detach() } }
  */
 (function (root) {
@@ -102,7 +102,7 @@
       if (e.pointerType === 'mouse' && e.button !== undefined && e.button !== 0) return;
       var target = e.target;
       if (!target || !target.closest) return;
-      if (target.closest('.lc-prog')) return; // 状态点走点击循环
+      if (target.closest('.lc-prog')) return; // 状态点走点击二态切换
       var block = target.closest('[data-drag-kind]');
       if (!block || !rootEl.contains(block)) return;
       var chart = chartOf();

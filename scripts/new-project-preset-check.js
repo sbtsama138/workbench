@@ -315,6 +315,8 @@ async function main() {
     eq('migrate 不凭空造项目（projects 仍为空）', [mig1.data.projects.length, mig1.data.activeProjectId], [0, '']);
 
     const kept = legacyData();
+    kept.todos = [];
+    kept.customers = [];
     kept.settings.newProjectPreset = samplePreset();
     const migKept = store.migrate(kept);
     eq('已有合法预设原样保留且不置 changed', [migKept.changed, migKept.data.settings.newProjectPreset], [false, samplePreset()]);

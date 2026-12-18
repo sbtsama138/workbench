@@ -1,21 +1,23 @@
 /**
  * 首页 · 阶段甘特图视图渲染（纯 DOM 字符串拼装，不读写 storage）
  * ---------------------------------------------------------------
- * 结构：顶栏（项目切换 / 当前阶段 / 阶段 x/N / 今天 / 添加阶段）
- *   → 甘特卡片：左侧固定列只放交付物类别与条目（名称 + 起止日期范围）；
- *     右侧时间轴表头从上到下是「阶段色块（按起止日期排布、按时间自然排序）」+ 月份 + 日期刻度。
- *     交付物每行只渲染一条连续横条（按 item.start/end 定位，圆角），整体状态 todo/doing/done 可辨，
- *     条上状态点循环整体进度；阶段色块与交付物条都可拖动改期（pointer 逻辑在 lifecycle-drag.js）。
- * 时间轴范围覆盖今天、全部阶段起止与全部条目起止；长跨度按天数自适应日宽与刻度步长，避免 DOM 爆炸。
- * 今天竖线贯穿全图，当前阶段色块高亮描边。
- * 交互全部走 data-act / data-drag-kind 标记，由 home/module.js 与 lifecycle-drag.js 处理。
- * 对外：window.WBLifecycleUI = { render(root, state), renderEmpty(root) }
+ * 结构：甘特卡片（项目名 / 当前阶段 / 阶段进度在表头左上角固定列内，底部一行图例 + 右下角添加类别/添加阶段）
+ *   → 左侧固定列只放交付物类别与条目（名称 + 起止日期范围）；
+ *     右侧时间轴表头从上到下是「阶段色块（按起止日期排布、按时间自然排序）」+ 月份 + 周数（WKxx，ISO 周）+ 日期刻度。
+ *     交付物每行只渲染一条连续横条（按 item.start/end 定位，圆角），展示进度按今天自动判定
+ *     （未开始灰虚线 / 进行中琥珀 / 已完成绿色），条上 .lc-prog 仅二态（未完成空心圆 / 已完成绿勾）；
+ *     阶段色块与交付物条都可拖动改期（pointer 逻辑在 lifecycle-drag.js）。
+ * 时间轴范围覆盖今天、全部阶段起止、全部条目起止与全部 pin 日期；日期行下方有 pin 时渲染图钉轨。
+ * 长跨度按天数自适应日宽与刻度步长，避免 DOM 爆炸；今天竖线贯穿全图，当前阶段色块高亮描边。
+ * 交互全部走 data-act / data-drag-kind / data-pin 标记，由 home/module.js、lifecycle-drag.js、pin-ui.js 处理。
+ * 对外：window.WBLifecycleUI = { render(root, state), renderEmpty(root), buildTimeline(lc, today) }
  */
 (function (root) {
   'use strict';
 
   var LM = root.WBLifecycleModel;
-  var PROG_LABEL = { todo: '未开始', doing: '进行中', done: '已交付' };
+  var ALERTS = root.WBLifecycleAlerts;
+  var PROG_LABEL = { todo: '未开始', doing: '进行中', done: '已完成' };
   var PAD_DAYS = 7;
   var MAX_TICKS = 720; // 日期刻度最多渲染的格数，长跨度自动加大步长
   var TICK_MIN_DAY_W = 14; // 单日数字标签（16px 常规日宽）可读的最小格宽
@@ -82,6 +84,9 @@
       push(it.start);
       push(it.end);
     });
+    (lc.pins || []).forEach(function (p) {
+      if (p) push(p.date);
+    });
     if (!dates.length) dates.push(LM.todayStr());
     var minD = dates[0];
     var maxD = dates[0];
@@ -122,6 +127,32 @@
         y++;
       }
     }
+    // 周数行：按 ISO 周（周一至周日）切分并裁到时间轴首尾；格宽 ≥34px 才显示 WKxx
+    var weeks = [];
+    var wCur = start;
+    while (wCur <= end) {
+      var wp = parseYmd(wCur);
+      var wDow = (new Date(wp.y, wp.m - 1, wp.d).getDay() + 6) % 7;
+      var wEnd = LM.addDays(wCur, 6 - wDow);
+      if (wEnd > end) wEnd = end;
+      var wCount = LM.daysBetween(wCur, wEnd) + 1;
+      var iw = LM.isoWeek ? LM.isoWeek(wCur) : null;
+      if (!iw) iw = { year: wp.y, week: 1 };
+      var wW = wCount * dayW;
+      weeks.push({
+        key: wCur,
+        week: iw.week,
+        year: iw.year,
+        label: wW >= 34 ? 'WK' + iw.week : '',
+        title: iw.year + ' 年第 ' + iw.week + ' 周（' + wCur + ' ~ ' + wEnd + '）',
+        width: wW,
+        days: wCount,
+      });
+      if (wEnd >= end) break;
+      var wNext = LM.addDays(wEnd, 1);
+      if (!wNext || wNext <= wCur) break;
+      wCur = wNext;
+    }
     var ticks = [];
     for (var off = 0; off < totalDays; off += step) {
       var td = LM.addDays(start, off);
@@ -149,6 +180,7 @@
       totalDays: totalDays,
       step: step,
       months: months,
+      weeks: weeks,
       ticks: ticks,
       today: today,
       dayW: dayW,
@@ -166,25 +198,15 @@
     return (isNaN(n) ? 1 : Math.max(1, n + 1)) * tl.dayW;
   }
 
-  function renderTop(project, summary, today) {
-    var out = [];
-    out.push('<header class="lc-top">');
-    out.push(
-      '<button class="lc-project" type="button" data-act="project-menu" title="切换项目">' +
-        '<span class="lc-project-name">' + esc(project.name) + '</span>' + icon('chevron-down', 'lc-caret') + '</button>'
+  /** 表头左上角固定列：精简后的项目名 + 当前阶段 / 阶段进度（原顶栏已移除） */
+  function renderCorner(project, summary) {
+    return (
+      '<div class="lc-label lc-corner">' +
+        '<h1 class="lc-project-name" title="' + esc(project.name) + '">' + esc(project.name) + '</h1>' +
+        '<div class="lc-meta"><span class="lc-chip-main">当前 <b>' + esc(summary.currentName) + '</b></span>' +
+          '<span> · </span><span>阶段 ' + (summary.currentIndex + 1) + ' / ' + summary.stageCount + '</span></div>' +
+      '</div>'
     );
-    out.push('<div class="lc-meta">');
-    out.push(
-      '<span class="lc-chip lc-chip-main">当前 <b>' + esc(summary.currentName) + '</b></span>' +
-        '<span class="lc-chip">阶段 ' + (summary.currentIndex + 1) + ' / ' + summary.stageCount + '</span>' +
-        '<span class="lc-chip">今天 ' + esc(today) + '</span>'
-    );
-    out.push('</div>');
-    out.push(
-      '<div class="lc-actions"><button class="btn lc-btn" type="button" data-act="stage-add">' + icon('plus') + '<span>添加阶段</span></button></div>'
-    );
-    out.push('</header>');
-    return out.join('');
   }
 
   function renderStageBlocks(stages, summary, tl) {
@@ -209,7 +231,23 @@
       .join('');
   }
 
-  function renderTimelineHead(tl, stages, summary) {
+  function renderPinTrack(tl, pins, today) {
+    if (!pins || !pins.length) return '';
+    var html = pins
+      .map(function (p) {
+        var cls = p.done === true ? ' is-done' : today > p.date ? ' is-overdue' : ' is-open';
+        var x = tl.xOf(p.date) + tl.dayW / 2;
+        var label = '标记：' + p.name + '（' + p.date + '）' + (p.done === true ? ' 已完成' : '');
+        return (
+          '<button class="lc-pin' + cls + '" type="button" data-pin="' + esc(p.date) + '" data-pin-date="' + esc(p.date) + '" style="left:' + px(x) + '" aria-label="' + esc(label) + '">' +
+            '<span class="lc-pin-dot" aria-hidden="true"></span><span class="lc-pin-tip" role="tooltip">' + esc(p.name) + '</span></button>'
+        );
+      })
+      .join('');
+    return '<div class="lc-pins" data-pin-track>' + html + '</div>';
+  }
+
+  function renderTimelineHead(tl, stages, summary, pins, today) {
     var months = tl.months
       .map(function (m) {
         return '<div class="lc-month' + m.cls + '" data-month="' + m.key + '" style="width:' + px(m.width) + '" title="' + esc(m.full) + '">' + esc(m.label) + '</div>';
@@ -218,12 +256,17 @@
     var days = tl.ticks
       .map(function (d) {
         var cls = 'lc-day' + (d.span > 1 ? ' is-step' : '') + (d.label ? '' : ' is-blank') + (d.isWeekend ? ' is-weekend' : '') + (d.isToday ? ' is-today' : '');
-        return '<div class="' + cls + '" data-date="' + d.date + '" style="width:' + px(d.width) + '" title="' + esc(d.title) + '">' + esc(d.label) + '</div>';
+        return '<div class="' + cls + '" data-date="' + d.date + '" data-span="' + d.span + '" style="width:' + px(d.width) + '" title="' + esc(d.title) + '">' + esc(d.label) + '</div>';
+      })
+      .join('');
+    var weeks = (tl.weeks || [])
+      .map(function (w) {
+        return '<div class="lc-week' + (w.label ? '' : ' is-blank') + '" data-week="WK' + w.week + '" style="width:' + px(w.width) + '" title="' + esc(w.title) + '">' + esc(w.label) + '</div>';
       })
       .join('');
     return (
       '<div class="lc-stage-track" data-stage-track>' + renderStageBlocks(stages, summary, tl) + '</div>' +
-      '<div class="lc-months">' + months + '</div><div class="lc-days">' + days + '</div>' +
+      '<div class="lc-months">' + months + '</div><div class="lc-weeks">' + weeks + '</div><div class="lc-days">' + days + '</div>' + renderPinTrack(tl, pins, today) +
       '<div class="lc-head-today" style="left:' + px(tl.todayX) + '" title="今天 ' + esc(tl.today) + '">' +
         '<span class="lc-today-tag">今天</span></div>'
     );
@@ -246,13 +289,14 @@
     );
   }
 
-  function renderItemRow(it, tl) {
-    var status = LM.PROGS.indexOf(it.status) !== -1 ? it.status : 'todo';
+  function renderItemRow(it, tl, today) {
+    var status = it.status === 'done' ? 'done' : 'todo';
+    var progress = ALERTS ? ALERTS.progressOf(it, today) : status;
     var left = tl.xOf(it.start);
     var width = spanWidth(tl, it.start, it.end);
-    var label = PROG_LABEL[status] || '未开始';
+    var label = PROG_LABEL[progress] || '未开始';
     var rangeText = shortDate(it.start) + ' ~ ' + shortDate(it.end);
-    var tip = it.name + '：' + label + '（点状态点切换进度；拖两端改起止，拖中段整体平移）';
+    var tip = it.name + '：' + label + '（点状态点切换完成；拖两端改起止，拖中段整体平移）';
     var out = [];
     var dirPath = typeof it.path === 'string' ? it.path.trim() : '';
     var dirBtn = dirPath
@@ -271,15 +315,15 @@
     );
     out.push('<div class="lc-tl lc-item-track">');
     out.push(
-      '<div class="lc-item-bar is-' + status + '" data-item-bar data-drag-kind="item" data-item="' + esc(it.id) + '" data-status="' + status +
+      '<div class="lc-item-bar is-' + progress + '" data-item-bar data-drag-kind="item" data-item="' + esc(it.id) + '" data-status="' + status +
         '" data-start="' + esc(it.start) + '" data-end="' + esc(it.end) + '" style="left:' + px(left) + ';width:' + px(width) + '" title="' + esc(tip) + '">'
     );
     out.push('<span class="lc-drag-edge is-left" data-edge="start" aria-hidden="true"></span>');
     out.push('<span class="lc-bar-fill" aria-hidden="true"></span>');
     out.push('<span class="lc-drag-edge is-right" data-edge="end" aria-hidden="true"></span>');
     out.push(
-      '<button class="lc-prog is-' + status + '" type="button" data-act="prog" data-item="' + esc(it.id) + '" data-status="' + status +
-        '" title="' + esc(it.name + '：' + label + '（点击切换整体进度）') + '"><i></i></button>'
+      '<button class="lc-prog ' + (status === 'done' ? 'is-done' : 'is-open') + '" type="button" data-act="prog" data-item="' + esc(it.id) + '" data-status="' + status +
+        '" data-done="' + (status === 'done' ? '1' : '0') + '" aria-pressed="' + (status === 'done' ? 'true' : 'false') + '" title="' + esc(it.name + '：' + label + '（点击切换完成/未完成）') + '"><i></i></button>'
     );
     out.push('</div>');
     out.push('</div>');
@@ -292,12 +336,22 @@
       '<div class="lc-legend">',
       '<span class="lc-legend-item"><span class="lc-legend-bar is-todo"></span>未开始</span>',
       '<span class="lc-legend-item"><span class="lc-legend-bar is-doing"></span>进行中</span>',
-      '<span class="lc-legend-item"><span class="lc-legend-bar is-done"></span>已交付</span>',
+      '<span class="lc-legend-item"><span class="lc-legend-bar is-done"></span>已完成</span>',
       '<span class="lc-legend-sep"></span>',
       '<span class="lc-legend-item"><span class="lc-legend-current"></span>当前阶段</span>',
       '<span class="lc-legend-item"><span class="lc-legend-today"></span>今天</span>',
       '</div>',
     ].join('');
+  }
+
+  /** 外壳只建一次：左项目导航 + 中甘特页 + 右侧栏（超期报警/待办）宿主；之后每次重渲染只替换 .lc-page 内容，导航与侧栏输入焦点/滚动不丢 */
+  function ensurePage(rootEl) {
+    var page = rootEl.querySelector('.lc-shell > .lc-page');
+    if (page) return page;
+    rootEl.innerHTML =
+      '<div class="lc-shell"><aside class="lc-nav" data-home-nav aria-label="项目导航"></aside>' +
+      '<div class="lc-page"></div><aside class="lc-side" data-home-side aria-label="超期报警与待办"></aside></div>';
+    return rootEl.querySelector('.lc-shell > .lc-page');
   }
 
   function render(rootEl, st) {
@@ -307,6 +361,7 @@
     var today = st.today || LM.todayStr();
     var collapsed = st.collapsed || {};
     var stages = LM.sortStages(lc.stages);
+    var pins = Array.isArray(lc.pins) ? lc.pins : [];
     var tl = buildTimeline(lc, today);
     var prevScroll = rootEl.querySelector('.lc-scroll');
     var scrollLeft = prevScroll ? prevScroll.scrollLeft : 0;
@@ -315,10 +370,9 @@
       return !!(it && typeof it.path === 'string' && it.path.trim());
     });
     var labelW = hasDirPaths ? 272 : 252;
+    var pageEl = ensurePage(rootEl);
     var html = [];
 
-    html.push('<div class="lc-page">');
-    html.push(renderTop(p, summary, today));
     html.push('<div class="lc-card">');
     html.push('<div class="lc-scroll">');
     html.push(
@@ -328,8 +382,8 @@
       '<div class="lc-today-line" data-today="' + esc(today) + '" style="left:calc(var(--lc-label-w) + ' + tl.todayX + 'px)" title="今天 ' + esc(today) + '"></div>'
     );
     html.push(
-      '<div class="lc-grow lc-header-row"><div class="lc-label lc-corner">交付物</div><div class="lc-tl lc-head-tl">' +
-        renderTimelineHead(tl, stages, summary) + '</div></div>'
+      '<div class="lc-grow lc-header-row">' + renderCorner(p, summary) + '<div class="lc-tl lc-head-tl">' +
+        renderTimelineHead(tl, stages, summary, pins, today) + '</div></div>'
     );
 
     lc.groups.forEach(function (g) {
@@ -348,7 +402,7 @@
           );
         }
         gItems.forEach(function (it) {
-          html.push(renderItemRow(it, tl));
+          html.push(renderItemRow(it, tl, today));
         });
       }
     });
@@ -358,13 +412,19 @@
     }
     html.push('</div>'); // lc-chart
     html.push('</div>'); // lc-scroll
-    html.push('<div class="lc-add-line"><button class="lc-add-group" type="button" data-act="group-add">' + icon('plus') + '<span>添加类别</span></button></div>');
+    html.push('<div class="lc-foot">');
     html.push(renderLegend());
+    html.push(
+      '<div class="lc-actions">' +
+        '<button class="lc-add-group" type="button" data-act="group-add">' + icon('plus') + '<span>添加类别</span></button>' +
+        '<button class="lc-add-group" type="button" data-act="stage-add">' + icon('plus') + '<span>添加阶段</span></button>' +
+      '</div>'
+    );
+    html.push('</div>');
     html.push('</div>'); // lc-card
-    html.push('</div>'); // lc-page
 
-    rootEl.innerHTML = html.join('');
-    var nextScroll = rootEl.querySelector('.lc-scroll');
+    pageEl.innerHTML = html.join('');
+    var nextScroll = pageEl.querySelector('.lc-scroll');
     if (nextScroll) {
       if (scrollLeft) nextScroll.scrollLeft = scrollLeft;
       if (scrollTop) nextScroll.scrollTop = scrollTop;

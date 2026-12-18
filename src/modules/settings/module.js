@@ -91,6 +91,15 @@
   function syncTemplatePaths() {
     if (dom.template16949UI && dom.template16949UI.syncPaths) dom.template16949UI.syncPaths();
   }
+  /** 目录重命名 / 删除联动：检查项各树路径跟随或清理；生效树重命名时预设标签路径一起跟随 */
+  function applyTreeChange(change, treeState) {
+    if (!change) return;
+    if (dom.template16949UI && dom.template16949UI.applyTreeChange) dom.template16949UI.applyTreeChange(change);
+    if (change.type === 'rename-dir' && dom.presetUI && dom.presetUI.renameDirPath) {
+      var active = TM ? TM.activeTree(treeState || draftTrees()) : null;
+      if (active && active.id === change.treeId) dom.presetUI.renameDirPath(change.oldPath, change.newPath);
+    }
+  }
   function hideSaveError() {
     if (dom.saveErr) {
       dom.saveErr.textContent = '';
@@ -181,6 +190,8 @@
           if (res && res.ok) {
             setStatus('已保存');
             if (dom && dom.warn) renderPreview(payload.appearance);
+            syncPresetDirs();
+            syncTemplatePaths();
             return { ok: true };
           }
           var msg = '保存失败：' + ((res && res.error) || '未知错误') + '（草稿已保留，可重试保存）';
@@ -324,9 +335,10 @@
     if (TU) {
       dom.treeUI = TU.create({
         uid: ctx.uid,
-        onChange: function () {
+        onChange: function (state, change) {
           setStatus('');
           hideSaveError();
+          applyTreeChange(change, state);
           syncPresetDirs();
           syncTemplatePaths();
         },

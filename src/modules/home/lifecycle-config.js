@@ -122,6 +122,43 @@
    * 保存前校验：只校验启用项；其 paths 中每棵树必须仍存在且保留的目录仍在树 dirs 里。
    * @returns {Array<{itemId,itemName,treeId,treeName,path}>}
    */
+  /** 目录重命名后的路径跟随：等于旧目录或位于其子目录（大小写不敏感）时替换为相对新目录，其余原样 */
+  function remapRelPath(rel, oldRel, newRel) {
+    var r = cleanRelPath(rel);
+    var o = cleanRelPath(oldRel);
+    var n = cleanRelPath(newRel);
+    if (!r || !o || !n) return r;
+    var kr = r.toLowerCase(), ko = o.toLowerCase();
+    if (kr === ko) return n;
+    if (kr.indexOf(ko + '/') === 0) {
+      var mapped = cleanRelPath(n + r.slice(o.length));
+      return mapped || r;
+    }
+    return r;
+  }
+  /** 检查项各树路径：某棵树下的路径跟随目录重命名 */
+  function remapItemPaths(paths, treeId, oldRel, newRel) {
+    var src = cleanPaths(paths);
+    var out = {};
+    Object.keys(src).forEach(function (id) {
+      out[id] = id === treeId ? remapRelPath(src[id], oldRel, newRel) || src[id] : src[id];
+    });
+    return cleanPaths(out);
+  }
+  /** 检查项各树路径：某棵树删除目录后，清掉等于该目录或位于其子目录下的路径 */
+  function clearItemPathsUnder(paths, treeId, rel) {
+    var src = cleanPaths(paths);
+    var out = {};
+    var key = pathKey(rel);
+    Object.keys(src).forEach(function (id) {
+      if (id === treeId && key) {
+        var k = pathKey(src[id]);
+        if (k === key || k.indexOf(key + '/') === 0) return;
+      }
+      out[id] = src[id];
+    });
+    return cleanPaths(out);
+  }
   function validateTemplatePaths(template, treesState) {
     var errors = [];
     var items = template && Array.isArray(template.items) ? template.items : [];
@@ -160,6 +197,9 @@
     activeTreeId: activeTreeId,
     itemPath: itemPath,
     dirInTree: dirInTree,
+    remapRelPath: remapRelPath,
+    remapItemPaths: remapItemPaths,
+    clearItemPathsUnder: clearItemPathsUnder,
     cleanTemplatePaths: cleanTemplatePaths,
     validateTemplatePaths: validateTemplatePaths,
     formatPathErrors: formatPathErrors,

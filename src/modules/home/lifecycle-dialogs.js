@@ -1,11 +1,12 @@
 /**
- * 首页 · 阶段甘特图页面弹窗（编辑交付物 / 类别 / 阶段）
+ * 首页 · 阶段甘特图页面弹窗（编辑交付物 / 类别 / 阶段 / 日期标记 pin）
  * ---------------------------------------------------------------
  * 弹窗一律走 WBOverlay.ui.openDialog（挂 body，模块卸载时 closeTransient 收口）。
  * 只收集表单并回调，不直接读写 storage；写盘由 home/module.js 统一 mutate。
  * 交付物弹窗：名称 / 所属类别 / 起止日期（独立于阶段）/ 描述，校验 itemRangeError。
  * 阶段弹窗：名称 / 起止日期 / 颜色（颜色选择器 + #rrggbb 文本输入），校验 stageRangeError 与颜色格式。
- * 对外：window.WBLifecycleDialogs = { openItem, openGroup, openStage }
+ * 标记弹窗：固定日期（只读）+ 名称（必填、trim、最长 40）；编辑时带删除按钮；不提供改日期（每个日期最多一个 pin）。
+ * 对外：window.WBLifecycleDialogs = { openItem, openGroup, openStage, openPin }
  */
 (function (root) {
   'use strict';
@@ -296,5 +297,64 @@
     nameInput.select();
   }
 
-  root.WBLifecycleDialogs = { openItem: openItem, openGroup: openGroup, openStage: openStage };
+  function openPin(opts) {
+    var o = opts || {};
+    var isEdit = o.mode === 'edit' && !!o.pin;
+    var date = o.date || (o.pin && o.pin.date) || '';
+    var dateInput = input(date, 10);
+    dateInput.className = 'lc-input lc-pin-date';
+    dateInput.readOnly = true;
+    dateInput.tabIndex = -1;
+    var nameInput = input(isEdit ? o.pin.name : '', MAX_NAME);
+    nameInput.className = 'lc-input lc-pin-name';
+    nameInput.placeholder = '例如：样件评审';
+    nameInput.style.userSelect = 'text';
+
+    var err = el('div', 'lc-form-err');
+    err.hidden = true;
+    var body = el('div', 'lc-form');
+    body.appendChild(field('日期', dateInput));
+    body.appendChild(field('标记名称', nameInput));
+    body.appendChild(err);
+    body.appendChild(
+      el('p', 'lc-form-hint', isEdit
+        ? '每个日期只有一个标记：可修改名称或删除；在时间轴图钉上右键可切换 已完成 / 未完成 / 删除。'
+        : '标记显示在日期行下方的图钉轨上；今日晚于标记日期且未完成时会进入右侧超期报警。')
+    );
+
+    var footer = [];
+    if (isEdit) {
+      footer.push({
+        label: '删除',
+        danger: true,
+        onClick: function () {
+          if (!window.confirm('确定删除标记「' + o.pin.name + '」吗？')) return;
+          dlg.close();
+          if (typeof o.onDelete === 'function') o.onDelete();
+        },
+      });
+    }
+    footer.push({ label: '取消', onClick: function () { dlg.close(); } });
+    footer.push({
+      label: isEdit ? '保存' : '添加',
+      primary: true,
+      onClick: function () {
+        var name = nameInput.value.trim();
+        if (!name) {
+          err.textContent = '请填写标记名称';
+          err.hidden = false;
+          nameInput.focus();
+          return;
+        }
+        dlg.close();
+        if (typeof o.onSave === 'function') o.onSave({ name: name.slice(0, MAX_NAME), date: date });
+      },
+    });
+
+    var dlg = O.ui.openDialog({ title: isEdit ? '编辑标记' : '添加标记', body: body, width: 420, footer: footer });
+    nameInput.focus();
+    nameInput.select();
+  }
+
+  root.WBLifecycleDialogs = { openItem: openItem, openGroup: openGroup, openStage: openStage, openPin: openPin };
 })(window);

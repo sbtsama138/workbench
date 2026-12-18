@@ -64,10 +64,10 @@
       D.message({ title: '文件接口未就绪', text: '未能调用系统文件操作，请重启应用后再试。' });
       return;
     }
-    askName(b, '');
+    askName(b, '', '');
   }
 
-  function askName(b, initialName) {
+  function askName(b, initialName, initialCustomer) {
     var existing =
       typeof deps.allProjects === 'function'
         ? deps.allProjects().map(function (p) {
@@ -77,7 +77,8 @@
     D.openNewProjectDialog({
       existing: existing,
       initialName: initialName,
-      onSubmit: function (name) {
+      initialCustomer: initialCustomer || '',
+      onSubmit: function (name, customer) {
         // 用 Promise.resolve().then 包一层：bridge 同步抛错也走失败回调，不在异步链里静默 rejected
         Promise.resolve()
           .then(function () {
@@ -87,7 +88,7 @@
             function (parent) {
               // 选目录时点取消 = 放弃新建（与改造前一致，不回到名称步骤硬留用户）
               if (!parent) return;
-              askConfirm(b, name, parent);
+              askConfirm(b, name, parent, customer);
             },
             function (err) {
               D.message({ title: '选择目录失败', text: (err && err.message) || '未知错误' });
@@ -99,12 +100,12 @@
 
   // ---------------- 步骤 2：确认项目目录 ----------------
 
-  function askConfirm(b, name, parent) {
+  function askConfirm(b, name, parent, customer) {
     var safeName = D.sanitizeProjectName(name);
     var nameErr = D.projectNameError(name);
     if (nameErr || !safeName) {
       D.message({ title: '项目名称不可用', text: nameErr || '请重新填写项目名称。' });
-      askName(b, name);
+      askName(b, name, customer);
       return;
     }
     var dirPath = M.joinPath(parent, safeName);
@@ -136,7 +137,7 @@
           text: '这个路径上已有一个同名文件，不能建项目目录。请换个项目名称或父目录。',
           detail: dirPath,
         });
-        askName(b, name);
+        askName(b, name, customer);
         return;
       }
       var plan = II.planImport(idx);
@@ -149,10 +150,10 @@
         cancelLabel: '返回上一步',
       }).then(function (ok) {
         if (!ok) {
-          askName(b, name); // 返回上一步：名称预填，不丢输入
+          askName(b, name, customer); // 返回上一步：名称与主机厂预填，不丢输入
           return;
         }
-        create(b, safeName, dirPath, plan);
+        create(b, safeName, dirPath, plan, customer);
       });
     });
   }
@@ -215,7 +216,7 @@
 
   // ---------------- 步骤 3：建树 + 落库 ----------------
 
-  function create(b, name, dirPath, plan) {
+  function create(b, name, dirPath, plan, customer) {
     // 用 Promise.resolve().then 包一层：createTree 同步抛错也走下面的失败回调，不静默 rejected
     Promise.resolve()
       .then(function () {
@@ -233,10 +234,10 @@
           }
           var imported = plan && plan.ok && plan.sectionCount ? plan : null;
           if (imported) {
-            save(res, name, dirPath, imported);
+            save(res, name, dirPath, imported, null, customer);
             return;
           }
-          applyPresetOrSave(b, res, name, dirPath);
+          applyPresetOrSave(b, res, name, dirPath, customer);
         },
         function (err) {
           D.message({ title: '目录创建失败', text: (err && err.message) || '未知错误', detail: dirPath });
@@ -276,10 +277,10 @@
    * 当前目录没有可用可导入索引条目时：有预设版块就按预设建好标签 md 再落库；
    * 预设为空 / 清洗后没有版块时保存 0 版块（sections: []）且不写索引。
    */
-  function applyPresetOrSave(b, tree, name, dirPath) {
+  function applyPresetOrSave(b, tree, name, dirPath, customer) {
     var raw = rawPreset();
     if (!raw.sections.length) {
-      save(tree, name, dirPath, null, null);
+      save(tree, name, dirPath, null, null, customer);
       return;
     }
     // 读模板目录 → 清洗展开 → 逐个补 md → 落库整条链统一兜底：
@@ -297,7 +298,7 @@
         var NP = root.WBNewProjectPresetModel;
         var preset = NP ? NP.normalizePreset(raw, dirs) : { sections: [] };
         if (!preset.sections.length) {
-          return save(tree, name, dirPath, null, null);
+          return save(tree, name, dirPath, null, null, customer);
         }
         var st = storage();
         if (!st) {
@@ -339,7 +340,7 @@
             sections: expanded.sections,
             tags: kept,
             skippedNames: skipped,
-          });
+          }, customer);
         });
       })
       .then(null, function (err) {
@@ -355,7 +356,7 @@
    * 落库并提示结果。同步抛错 / Promise 拒绝 / 返回 !ok 一律归为「项目保存失败」提示并 resolve(false)，
    * 返回的 Promise 永不拒绝，调用方不必再套 catch。
    */
-  function save(tree, name, dirPath, plan, preset) {
+  function save(tree, name, dirPath, plan, preset, customer) {
     var st = storage();
     if (!st) {
       D.message({ title: '项目保存失败', text: '数据层未就绪，请重启应用后再试。' });
@@ -378,6 +379,8 @@
               var proj = {
                 id: id,
                 name: name,
+                customer: typeof customer === 'string' ? customer.trim().slice(0, 20) : '',
+                status: 'doing',
                 createdAt: now,
                 fields: [],
                 stages: [],

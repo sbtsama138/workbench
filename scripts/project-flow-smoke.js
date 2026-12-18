@@ -325,7 +325,6 @@ async function mainFlow() {
     dockInfo.docks.join(',') === 'add-section,remove-section,open-root,settings',
     '实际 ' + JSON.stringify(dockInfo.docks)
   );
-
   // ---- 段 1：建项目 ----
   sec('1', '建项目');
   const projDir = path.join(tmpRoot, 'proj');
@@ -386,7 +385,6 @@ async function mainFlow() {
   const dirB = path.join(rootPath, '2_WIP', '02_3D');
   const projA = JSON.stringify(dirA);
   const projB = JSON.stringify(dirB);
-
   // ---- 段 2：建标签 ----
   sec('2', '建标签');
   const tagsWritten = await run(`window.Workbench.storage.update(function (d) {
@@ -432,7 +430,6 @@ async function mainFlow() {
     !!idxWithTags,
     '期望含二级节点与路径行，实际 ' + JSON.stringify(readIndex())
   );
-
   // ---- 段 3：界面反映 ----
   sec('3', '界面反映');
   await run("window.Workbench.kernel.open('project')");
@@ -495,7 +492,6 @@ async function mainFlow() {
     Array.isArray(cardNames) && ['零件 2D', '环境件', '交付物'].every((n) => cardNames.indexOf(n) !== -1),
     '期望含三张标签名，实际 ' + JSON.stringify(cardNames)
   );
-
   // ---- 段 4：移动文件 ----
   sec('4', '移动文件');
   const inbox = path.join(tmpRoot, 'inbox');
@@ -549,7 +545,6 @@ async function mainFlow() {
     !!histA && histA.ok === true && histA.entries.length === 2,
     '期望 2 条，实际 ' + (histA && histA.entries && histA.entries.length) + ' error=' + (histA && histA.error)
   );
-
   // ---- 段 5：查历史 ----
   sec('5', '查历史');
   const titles = histA && histA.entries ? histA.entries.map((e) => e.title) : [];
@@ -566,7 +561,6 @@ async function mainFlow() {
     dates.length === 2 && dates.every((d) => d === today()),
     '期望 ' + today() + '，实际 ' + JSON.stringify(dates)
   );
-
   // ---- 段 5 附：标签改名后 md 首行跟着改（走右键菜单 → 修改 → 保存） ----
   const renamedTo = '零件 2D 图';
   const menuOpened = await run(`(function(){
@@ -604,7 +598,6 @@ async function mainFlow() {
     !!editShown && !!renamedFirst,
     '实际首行 ' + JSON.stringify(firstLine(path.join(dirA, 'index-a.md'))) + '（对话框出现=' + !!editShown + '）'
   );
-
   // ---- 段 6：删标签 + 清理 ----
   sec('6', '删标签+清理');
   const deleted = await run(`window.Workbench.storage.update(function (d) {
@@ -717,6 +710,16 @@ async function mainFlow() {
   check(S7, '重启后标签只剩 2 个', cards2 === 2, '期望 2 张，实际 ' + cards2);
   const barName2 = await run("(function(){ var n = document.querySelector('.proj-bar-name'); return n ? n.textContent : ''; })()");
   check(S7, '重启后项目名仍在', barName2 === projName, '期望 ' + projName + '，实际 ' + barName2);
+  const metaBefore = diskProject();
+  check(S7, '新建项目默认主机厂为空、状态为进行中（doing）', !!metaBefore && metaBefore.customer === '' && metaBefore.status === 'doing', JSON.stringify(metaBefore && { c: metaBefore.customer, s: metaBefore.status }));
+  const barPress = "var b=document.querySelector('.proj-bar-btn'); var o={bubbles:true,cancelable:true,button:0}; b.dispatchEvent(new MouseEvent('mousedown',o)); b.dispatchEvent(new MouseEvent('mouseup',o)); return true;";
+  await run("(function(){" + barPress + "})()");
+  await waitFor(async () => run("[].slice.call(document.querySelectorAll('.wb-menu-item')).some(function(n){return n.textContent.indexOf('项目信息')!==-1;})"), 3000);
+  const infoClicked = await run("(function(){ var it=[].slice.call(document.querySelectorAll('.wb-menu-item')).filter(function(n){return n.textContent.indexOf('项目信息')!==-1;})[0]; if(!it) return false; it.click(); return true; })()");
+  const infoShown = await waitFor(async () => (await dialogTitle()) === '项目信息', 3000);
+  const infoFilled = await run("(function(){ var c=document.querySelector('.wb-dialog .proj-info-customer'); var s=document.querySelector('.wb-dialog .proj-info-status'); if(!c||!s) return false; c.value='北汽'; s.value='archived'; var b=document.querySelectorAll('.wb-dialog-foot button'); b[b.length-1].click(); return true; })()");
+  const infoSaved = await waitFor(() => { const p=diskProject(); return p && p.customer==='北汽' && p.status==='archived' ? p : null; }, 4000);
+  check(S7, '项目下拉「项目信息…」可修改主机厂与手动状态并落盘', !!infoClicked && infoShown && infoFilled && !!infoSaved, JSON.stringify({ clicked: infoClicked, shown: infoShown, saved: infoSaved && { c: infoSaved.customer, s: infoSaved.status } }));
   const after = diskProject();
   const idx = after && Array.isArray(after.tags) ? after.tags.map((t) => t.index) : [];
   check(

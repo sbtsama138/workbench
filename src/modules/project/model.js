@@ -203,6 +203,8 @@
     return {
       id: p.id || '',
       name: p.name || '',
+      customer: typeof p.customer === 'string' ? p.customer.trim() : '',
+      status: p.status === 'done' || p.status === 'archived' ? p.status : 'doing',
       rootPath: typeof p.rootPath === 'string' ? p.rootPath : '',
       tags: Array.isArray(p.tags)
         ? p.tags.filter(function (t) {

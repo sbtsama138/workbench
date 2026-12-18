@@ -6,7 +6,9 @@
  * project.lifecycle = { stages[{id,name,start,end,color}], groups[], items[] }
  *   start/end 本地日期 YYYY-MM-DD 含端点（end >= start、跨度 ≤3660 天）；当前阶段不持久化，由今天自动判定。
  *   stage.color 为 #rrggbb，缺失/非法按阶段自然顺序补色板默认色。
- *   item = { id, groupId, name, desc, start, end, status }；status ∈ todo|doing|done（整体进度）。
+ *   item = { id, groupId, name, desc, start, end, status }；持久化 status 仅 todo（未完成）|done（已完成），
+ *   旧 doing 迁为 todo；展示进度（未开始/进行中/已完成）由 lifecycle-alerts.js 按今天自动判定。
+ *   pins = [{ date, name, done }] 日期标记（lifecycle-pins.js 规范化，旧数据缺省补 []）。
  * 旧兼容：settings.deliverableTemplate 一次性迁到 template16949 并删旧键；
  *   lifecycle.currentStageId 规范化时清理；旧项目阶段缺日期按今天锚点顺序补齐；
  *   旧 item 的 req/progress 迁移为独立 start/end/status 后剥离，之后阶段改期不再联动条目。
@@ -17,12 +19,14 @@
   if (!dates && typeof module !== 'undefined' && module.exports) dates = require('./lifecycle-dates.js');
   var cfg = root && root.WBLifecycleConfig ? root.WBLifecycleConfig : null;
   if (!cfg && typeof module !== 'undefined' && module.exports) cfg = require('./lifecycle-config.js');
-  var api = factory(dates, cfg);
+  var pins = root && root.WBLifecyclePins ? root.WBLifecyclePins : null;
+  if (!pins && typeof module !== 'undefined' && module.exports) pins = require('./lifecycle-pins.js');
+  var api = factory(dates, cfg, pins);
   if (root) root.WBLifecycleModel = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-})(typeof window !== 'undefined' ? window : null, function (D, Cfg) {
+})(typeof window !== 'undefined' ? window : null, function (D, Cfg, Pins) {
   'use strict';
-  var PROGS = ['todo', 'doing', 'done'];
+  var PROGS = ['todo', 'done'];
   var MAX_NAME = 40;
   var MAX_DESC = 400;
   var STAGE_DAYS = 14;
@@ -82,13 +86,10 @@
   ];
 
   var isValidDate = D.isValidDate, todayStr = D.todayStr, anchorDate = D.anchorDate;
-  var addDays = D.addDays, daysBetween = D.daysBetween;
+  var addDays = D.addDays, daysBetween = D.daysBetween, isoWeek = D.isoWeek;
   function str(v, max) {
     var s = v === undefined || v === null ? '' : String(v).trim();
     return max && s.length > max ? s.slice(0, max) : s;
-  }
-  function has(arr, v) {
-    return arr.indexOf(v) !== -1;
   }
   function own(obj, key) {
     return !!obj && Object.prototype.hasOwnProperty.call(obj, key);
@@ -248,7 +249,7 @@
     var items = picked.map(function (it) {
       return { id: it.id, groupId: it.groupId, name: it.name, desc: it.desc, start: stages[0].start, end: stages[0].end, status: 'todo', path: Cfg.itemPath(it, activeTreeId) };
     });
-    return { stages: stages, groups: groups, items: items };
+    return { stages: stages, groups: groups, items: items, pins: [] };
   }
   /** 阶段日期补齐：缺/非法从今天锚点顺序每段 14 天；已有合法日期保留并收敛跨度；color 缺失/非法留空待排序后补默认色 */
   function normStages(list, today) {
@@ -293,12 +294,11 @@
     if (start && end && !itemRangeError(start, end)) return { start: start, end: end };
     return { start: stages[0].start, end: stages[0].end };
   }
-  /** 旧 item 状态：有 doing → doing；所有所需阶段 progress=done 且至少一个 required → done；否则 todo */
+  /** item 状态：done→done；todo/doing→todo；非法才按旧 progress 推导（所有所需阶段 done→done，其余含 doing 统一为 todo） */
   function itemStatus(it, stages) {
-    if (has(PROGS, it.status)) return it.status;
+    if (it.status === 'done') return 'done';
+    if (it.status === 'todo' || it.status === 'doing') return 'todo';
     var progSrc = it.progress && typeof it.progress === 'object' ? it.progress : {};
-    var anyDoing = stages.some(function (s) { return progSrc[s.id] === 'doing'; });
-    if (anyDoing) return 'doing';
     var reqSrc = it.req && typeof it.req === 'object' ? it.req : {};
     var required = stages.filter(function (s) { return reqSrc[s.id] === 'must' || reqSrc[s.id] === 'optional'; });
     if (required.length && required.every(function (s) { return progSrc[s.id] === 'done'; })) return 'done';
@@ -328,7 +328,7 @@
       });
     });
     // 不输出 currentStageId / req / progress：旧字段清理后 stable 比较会置一次 changed，之后幂等
-    return { stages: stages, groups: groups, items: items };
+    return { stages: stages, groups: groups, items: items, pins: Pins ? Pins.normalizePins(raw.pins) : [] };
   }
   /** project.lifecycle 缺失/不合法时补齐（原地写回 project）；返回是否改动 */
   function ensureLifecycle(project, template, today) {
@@ -405,9 +405,6 @@
     var start = maxEnd ? addDays(maxEnd, 1) : anchorDate(today);
     return { start: start, end: addDays(start, STAGE_DAYS - 1) };
   }
-  function nextProg(v) {
-    return PROGS[(PROGS.indexOf(v) + 1) % PROGS.length];
-  }
   /** 顶栏汇总：按今天自动判定的当前阶段（阶段序号按自然日期排序） */
   function summary(lifecycle, today) {
     var cur = currentOf(lifecycle, today);
@@ -479,6 +476,7 @@
     isValidDate: isValidDate,
     addDays: addDays,
     daysBetween: daysBetween,
+    isoWeek: isoWeek,
     durationDays: durationDays,
     stageRangeError: stageRangeError,
     itemRangeError: itemRangeError,
@@ -491,7 +489,6 @@
     sortStages: sortStages,
     nextStageRange: nextStageRange,
     currentStage: currentStage,
-    nextProg: nextProg,
     summary: summary,
     itemDefaults: itemDefaults,
     dragRange: dragRange,

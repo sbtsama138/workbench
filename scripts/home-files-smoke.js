@@ -7,7 +7,8 @@
  *       dirsHaveFiles 批量状态（files/empty/missing/error）→ 绿点 / 无点 / 置灰 + title 说明；
  *       点击文件夹按钮走 wbProject.openPath(root+path)，目录缺失 / 调用失败给友好提示且不触发编辑/状态切换；
  *       缓存按 projectId+rootPath+路径集合命中、focus 强制刷新并节流、切项目丢弃旧请求；
- *       不写 storage、拖拽状态与交付物条三态颜色不受影响；bridge 缺失静默降级。
+ *       不写 storage、拖拽状态与交付物条自动进度颜色（未开始/进行中/已完成）不受影响；
+ *       有/无文件夹图标的交付物名称左端对齐（固定图标槽）；二态状态点点击落盘 done 并变绿；bridge 缺失静默降级。
  * 隔离：WB_DATA_DIR 临时目录；实际目录建在 os.tmpdir()；IPC 全部桩化，绝不弹原生框/不碰真实数据。
  * 运行：npm run smoke:files
  */
@@ -72,6 +73,10 @@ const statusMap = { it_files: 'doing', it_nested: 'todo', it_empty: 'done', it_i
 lc1.items.forEach((it) => {
   if (statusMap[it.id]) it.status = statusMap[it.id];
 });
+// 自动进度夹具：it_nested 开始日在明天（未开始 todo）；it_files 未完成且今天>=开始日（进行中 doing）；it_empty 已完成
+const itNested = lc1.items.find((it) => it.id === 'it_nested');
+itNested.start = LM.addDays(LM.todayStr(), 1);
+itNested.end = LM.addDays(LM.todayStr(), 5);
 const tpl2 = {
   groups: [{ id: 'gP', code: 'P', name: '丙' }],
   items: [{ id: 'p2_it', groupId: 'gP', name: '项目二项', desc: '', enabled: true, paths: { t_a: 'only' } }],
@@ -241,7 +246,13 @@ app.whenReady().then(async () => {
     var name = row('it_files').querySelector('.lc-item-name');
     var range = row('it_files').querySelector('.lc-item-range');
     var fr = folder.getBoundingClientRect(), nr = name.getBoundingClientRect(), rr = range.getBoundingClientRect(), lr = label.getBoundingClientRect();
+    var nopathName = row('it_nopath').querySelector('.lc-item-name');
+    var nopathRange = row('it_nopath').querySelector('.lc-item-range');
+    var nnr = nopathName.getBoundingClientRect(), nrr = nopathRange.getBoundingClientRect();
     return {
+      namePad: parseFloat(getComputedStyle(name).paddingLeft),
+      nopathPad: parseFloat(getComputedStyle(nopathName).paddingLeft),
+      nopathLayout: { nameLeft: nnr.left, rangeLeft: nrr.left, rangeRight: nrr.right, labelLeft: row('it_nopath').querySelector('.lc-item-label').getBoundingClientRect().left, labelRight: row('it_nopath').querySelector('.lc-item-label').getBoundingClientRect().right },
       statuses: { files: btn('it_files'), nested: btn('it_nested'), empty: btn('it_empty'), ignored: btn('it_ignored'), missing: btn('it_missing'), error: btn('it_error') },
       nopathBtn: !!row('it_nopath').querySelector('.lc-dir-btn'),
       hasDirClass: label.classList.contains('has-dir'),
@@ -260,7 +271,18 @@ app.whenReady().then(async () => {
   check('title 同时显示相对路径与绝对路径', st.files.title.indexOf('2_WIP/01_2D') !== -1 && st.files.title.indexOf(absFiles) !== -1, st.files.title);
   check('无 path 的条目不渲染文件夹按钮', dom1.nopathBtn === false && dom1.hasDirClass === true && dom1.labelW === '272px', JSON.stringify({ nopath: dom1.nopathBtn, labelW: dom1.labelW }));
   check('文件夹按钮位于左侧缩进内且不重叠名称/日期（名称/日期保持不重叠）', dom1.layout.folderLeft >= dom1.layout.labelLeft && dom1.layout.folderRight <= dom1.layout.nameLeft + 0.5 && dom1.layout.nameRight <= dom1.layout.rangeLeft + 0.5 && dom1.layout.labelRight > dom1.layout.rangeLeft, JSON.stringify(dom1.layout));
-  check('交付物条 todo/doing/done 颜色与状态类不受目录按钮影响', dom1.bars.it_files.cls.indexOf('is-doing') !== -1 && dom1.bars.it_files.bg === 'rgb(254, 243, 199)' && dom1.bars.it_empty.cls.indexOf('is-done') !== -1 && dom1.bars.it_empty.bg === 'rgb(220, 252, 231)' && dom1.bars.it_nested.cls.indexOf('is-todo') !== -1 && dom1.bars.it_nested.bg === 'rgb(241, 245, 251)', JSON.stringify(dom1.bars));
+  check('交付物条自动进度 todo/doing/done 颜色与状态类不受目录按钮影响', dom1.bars.it_files.cls.indexOf('is-doing') !== -1 && dom1.bars.it_files.bg === 'rgb(254, 243, 199)' && dom1.bars.it_empty.cls.indexOf('is-done') !== -1 && dom1.bars.it_empty.bg === 'rgb(220, 252, 231)' && dom1.bars.it_nested.cls.indexOf('is-todo') !== -1 && dom1.bars.it_nested.bg === 'rgb(241, 245, 251)', JSON.stringify(dom1.bars));
+  const dirTextLeft = dom1.layout.nameLeft + dom1.namePad;
+  const nopathTextLeft = dom1.nopathLayout.nameLeft + dom1.nopathPad;
+  check('有/无文件夹图标的交付物名称文字左端对齐（固定图标槽 44px），日期范围右对齐，文件夹不压文字',
+    Math.abs(dirTextLeft - nopathTextLeft) <= 0.5 &&
+      Math.abs(dom1.layout.folderLeft - dom1.nopathLayout.labelLeft - 16) <= 0.5 &&
+      dom1.layout.folderRight - dom1.layout.folderLeft === 20 &&
+      dirTextLeft - dom1.layout.folderRight >= 7 &&
+      Math.abs(dom1.layout.rangeLeft - dom1.nopathLayout.rangeLeft) <= 0.5 &&
+      Math.abs(dom1.layout.labelRight - dom1.layout.rangeLeft - (dom1.nopathLayout.labelRight - dom1.nopathLayout.rangeLeft)) <= 0.5 &&
+      Math.abs(dom1.layout.labelRight - dom1.nopathLayout.labelRight) <= 0.5,
+    JSON.stringify({ dir: dom1.layout, nopath: dom1.nopathLayout, dirTextLeft, nopathTextLeft }));
   check('贴状态过程不写 storage', saveCalls === 0, 'saveCalls=' + saveCalls);
 
   // 2. 点击文件夹按钮：打开目录 / 失败友好提示 / 不误触发编辑或状态切换
@@ -303,12 +325,12 @@ app.whenReady().then(async () => {
   const statusSaved = await waitMain(() => {
     const p = inst.load().data.projects.filter((x) => x.id === 'p1')[0];
     const it = p.lifecycle.items.filter((x) => x.id === 'it_nested')[0];
-    return it && it.status === 'doing' ? it : null;
+    return it && it.status === 'done' ? it : null;
   }, 5000);
-  await waitDom("document.querySelector('.lc-item-row[data-item=\"it_nested\"] .lc-item-bar').className.indexOf('is-doing') !== -1", 4000);
+  await waitDom("document.querySelector('.lc-item-row[data-item=\"it_nested\"] .lc-item-bar').className.indexOf('is-done') !== -1", 4000);
   await sleep(150);
-  const afterStatus = await run("(function(){ var b=document.querySelector('.lc-item-row[data-item=\"it_files\"] .lc-dir-btn'); var nb=document.querySelector('.lc-item-row[data-item=\"it_nested\"] .lc-dir-btn'); return { files: b.dataset.status, nested: nb.dataset.status, dot: getComputedStyle(b.querySelector('.lc-dir-dot')).display, bar: document.querySelector('.lc-item-row[data-item=\"it_nested\"] .lc-item-bar').className }; })()");
-  check('状态点切状态后重渲染：目录按钮状态保留且命中缓存（不重复请求 IPC）', !!statusSaved && afterStatus.files === 'files' && afterStatus.nested === 'files' && afterStatus.dot !== 'none' && afterStatus.bar.indexOf('is-doing') !== -1 && dirCalls.length === callsBeforeStatus, JSON.stringify({ calls: dirCalls.length, before: callsBeforeStatus, afterStatus }));
+  const afterStatus = await run("(function(){ var b=document.querySelector('.lc-item-row[data-item=\"it_files\"] .lc-dir-btn'); var nb=document.querySelector('.lc-item-row[data-item=\"it_nested\"] .lc-dir-btn'); var p=document.querySelector('.lc-item-row[data-item=\"it_nested\"] .lc-prog'); return { files: b.dataset.status, nested: nb.dataset.status, dot: getComputedStyle(b.querySelector('.lc-dir-dot')).display, bar: document.querySelector('.lc-item-row[data-item=\"it_nested\"] .lc-item-bar').className, prog: p.className, done: p.dataset.done }; })()");
+  check('二态状态点点击后重渲染：it_nested 落盘 done、条变绿、状态点 is-done/data-done=1，目录按钮状态保留且命中缓存（不重复请求 IPC）', !!statusSaved && afterStatus.files === 'files' && afterStatus.nested === 'files' && afterStatus.dot !== 'none' && afterStatus.bar.indexOf('is-done') !== -1 && afterStatus.prog.indexOf('is-done') !== -1 && afterStatus.done === '1' && dirCalls.length === callsBeforeStatus, JSON.stringify({ calls: dirCalls.length, before: callsBeforeStatus, afterStatus }));
 
   // 4. focus 强制刷新（节流 ≥1s）
   await sleep(1150);

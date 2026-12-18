@@ -458,6 +458,24 @@
       render();
     }
 
+    /** 当前生效树的目录重命名后，预设标签里指向该目录（含子目录）的路径自动跟随 */
+    function renameDirPath(oldRel, newRel) {
+      var CFG = root.WBLifecycleConfig;
+      if (!CFG || !oldRel || !newRel) return false;
+      var changed = false;
+      draft.sections.forEach(function (sec) {
+        sec.tags.forEach(function (tag) {
+          var next = CFG.remapRelPath(tag.path, oldRel, newRel);
+          if (next && next !== tag.path) {
+            tag.path = next;
+            changed = true;
+          }
+        });
+      });
+      if (changed) render();
+      return changed;
+    }
+
     function getPreset() {
       return NP.clonePreset(draft);
     }
@@ -469,6 +487,7 @@
       set: setPreset,
       setDirs: setDirs,
       get: getPreset,
+      renameDirPath: renameDirPath,
       countTags: totalTags,
       missingTags: missingTagList,
     };

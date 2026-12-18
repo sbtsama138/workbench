@@ -65,10 +65,14 @@ function projectData(name) {
       template16949: LM.defaultTemplate16949(),
     },
     layout: { home: { panels: { mindmap: { span: 12, height: 600 }, overdue: { span: 12, height: 240 } } } },
+    todos: [],
+    customers: [],
     projects: [
       {
         id: 'p1',
         name: name || '项目一',
+        customer: '',
+        status: 'doing',
         createdAt: now,
         fields: [],
         links: [],

@@ -78,8 +78,14 @@
           if (typeof options.onNewProject === 'function') options.onNewProject();
         },
       });
-      // 删除入口只对「有当前项目」时出现：没有项目就没什么可删的
+      // 项目信息 / 删除入口只对「有当前项目」时出现：没有项目就没什么可改可删的
       if (activeId) {
+        items.push({
+          label: '项目信息…',
+          onClick: function () {
+            if (root.WBProjectInfo && typeof root.WBProjectInfo.open === 'function') root.WBProjectInfo.open();
+          },
+        });
         items.push({
           label: '删除当前项目…',
           danger: true,

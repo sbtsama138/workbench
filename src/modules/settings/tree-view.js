@@ -127,21 +127,6 @@
     return out.join('');
   }
 
-  function childDirRow(tree, node) {
-    return (
-      '<div class="ex-child st-child" data-path="' + esc(node.path) + '" data-tree="' + esc(tree.id) + '">' +
-        '<button class="ex-child-main st-select" type="button" data-act="st-select" data-kind="dir" data-tree="' + esc(tree.id) + '" data-path="' + esc(node.path) + '">' +
-          iconHtml('folder') +
-          '<span class="ex-child-info"><span class="ex-child-name">' + esc(node.name) + '</span><span class="ex-child-desc">' + esc(node.path) + '</span></span>' +
-        '</button>' +
-        '<span class="ex-child-tools">' +
-          '<button class="ex-mini st-rename-dir" type="button" data-act="st-rename-dir" data-tree="' + esc(tree.id) + '" data-path="' + esc(node.path) + '" title="重命名目录" aria-label="重命名目录">' + iconHtml('edit') + '</button>' +
-          '<button class="ex-mini is-danger st-del-dir" type="button" data-act="st-del-dir" data-tree="' + esc(tree.id) + '" data-path="' + esc(node.path) + '" title="删除目录" aria-label="删除目录">' + iconHtml('trash') + '</button>' +
-        '</span>' +
-      '</div>'
-    );
-  }
-
   function renderDetailHtml(trees, activeId, selected) {
     var tree = findTree(trees, selected.treeId);
     if (!tree) return '<div class="ex-empty st-detail-empty">左侧选择一棵目录树或目录查看详情与子项。</div>';
@@ -169,13 +154,6 @@
       out.push('<div class="ex-meta-row"><span class="ex-meta-label">所属目录树</span><span class="ex-meta-value">' + esc(tree.name) + (isActive ? '（当前生效）' : '') + '</span></div>');
       out.push('<div class="ex-meta-row"><span class="ex-meta-label">目录路径</span><span class="ex-meta-value">' + esc(node.path) + '</span></div>');
       out.push('<div class="ex-meta-row"><span class="ex-meta-label">子目录</span><span class="ex-meta-value">' + node.children.length + ' 个</span></div>');
-      out.push('</div>');
-      out.push('<div class="ex-children-title">子目录（' + node.children.length + '）</div>');
-      out.push('<div class="ex-child-list">');
-      if (!node.children.length) out.push('<div class="ex-empty-inline">该目录下没有子目录，点上方「添加子目录」继续。</div>');
-      node.children.forEach(function (ch) {
-        out.push(childDirRow(tree, ch));
-      });
       out.push('</div>');
       return out.join('');
     }

@@ -333,7 +333,17 @@ async function mainFlow() {
     var meta = (document.querySelector('.st-detail .ex-meta') || {}).textContent || '';
     return { path: n ? n.dataset.path : '', title: title, meta: meta, children: document.querySelectorAll('.st-detail .ex-child').length, hasAddSub: !!document.querySelector('.st-detail .st-add-sub') };
   })()`);
-  check(S0, '点左侧目录节点：选中高亮，右侧显示目录详情 / 路径 / 子目录列表 / 添加子目录入口', dirSel.path === '2_WIP' && dirSel.title === '2_WIP' && dirSel.meta.indexOf('2_WIP') !== -1 && dirSel.children > 0 && dirSel.hasAddSub, JSON.stringify(dirSel));
+  check(S0, '点左侧目录节点：选中高亮，右侧显示目录详情 / 路径 / 子目录数量 / 添加子目录入口（不再渲染与左侧重复的子目录列表）', dirSel.path === '2_WIP' && dirSel.title === '2_WIP' && dirSel.meta.indexOf('2_WIP') !== -1 && dirSel.meta.indexOf('子目录') !== -1 && dirSel.meta.indexOf('7 个') !== -1 && dirSel.children === 0 && dirSel.hasAddSub, JSON.stringify(dirSel));
+  const listScroll = await run(`(function(){
+    var body = document.querySelector('.st-explorer .ex-body');
+    var list = document.querySelector('.st-explorer .ex-list');
+    var tree = document.querySelector('.st-explorer .ex-tree');
+    var cs = getComputedStyle(tree);
+    tree.scrollTop = 80;
+    return { rows: getComputedStyle(body).gridTemplateRows, listMinH: getComputedStyle(list).minHeight, overflowY: cs.overflowY, scrollH: tree.scrollHeight, clientH: tree.clientHeight, top: tree.scrollTop };
+  })()`);
+  check(S0, '左侧目录树独立滚动：外框定高后左树可纵向滚动（不被裁切），滚动生效', listScroll.rows !== 'none' && listScroll.overflowY === 'auto' && listScroll.scrollH > listScroll.clientH + 40 && listScroll.top > 0, JSON.stringify(listScroll));
+  await run("document.querySelector('.st-explorer .ex-tree').scrollTop = 0; true");
   await press('.st-tree .st-tree-node .ex-node-main');
   await waitFor(async () => (await selectedDirPath()) === '', 3000);
   // 折叠 / 展开树根
@@ -355,6 +365,14 @@ async function mainFlow() {
   const renamed = await renameDir('2_WIP/TestSub', 'RenamedSub');
   const afterRename = await dirPaths();
   check(S1, '重命名目录：子孙前缀自动联动', renamed && afterRename.indexOf('2_WIP/RenamedSub') !== -1 && afterRename.indexOf('2_WIP/RenamedSub/Deep') !== -1 && afterRename.indexOf('2_WIP/TestSub') === -1 && afterRename.indexOf('2_WIP/TestSub/Deep') === -1, JSON.stringify(afterRename.filter((p) => p.indexOf('Renamed') !== -1)));
+  // 目录重命名时当前生效树的预设标签路径自动跟随（再改回原名，不影响后续用例）
+  const tagPathText = () => run("(function(){ var r=document.querySelector('.np-tag-row[data-tag=\"设计2D\"] .np-tag-path'); return r ? r.textContent : ''; })()");
+  const renamedRef = await renameDir('2_WIP/01_2D', '01_2D_FOLLOW');
+  const followText = await tagPathText();
+  const followMissing = await run("document.querySelectorAll('.np-tag-row.is-missing').length");
+  const renamedBack = await renameDir('2_WIP/01_2D_FOLLOW', '01_2D');
+  const backText = await tagPathText();
+  check(S1, '重命名当前生效树目录时预设标签路径自动跟随新目录名（不标红缺路径），再改回原名同样跟随', !!renamedRef && followText === '2_WIP/01_2D_FOLLOW' && followMissing === 0 && !!renamedBack && backText === '2_WIP/01_2D', JSON.stringify({ followText, followMissing, backText }));
   const badRename = await (async function () {
     if (!(await pressDirAction('2_WIP/RenamedSub', '.st-rename-dir'))) return '';
     await waitFor(async () => (await dialogTitle()) === '重命名目录', 4000);

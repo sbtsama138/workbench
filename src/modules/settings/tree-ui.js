@@ -116,9 +116,9 @@
       message = { text: text || '', kind: kind || '' };
     }
 
-    function emitChange() {
+    function emitChange(change) {
       render();
-      if (typeof options.onChange === 'function') options.onChange(getState());
+      if (typeof options.onChange === 'function') options.onChange(getState(), change || null);
     }
 
     function ensureSelection() {
@@ -363,7 +363,7 @@
             else if (selected.path.indexOf(rel + '/') === 0) selected.path = res.path + selected.path.slice(rel.length);
           }
           setMessage('已将目录「' + rel + '」重命名为「' + res.path + '」', 'ok');
-          emitChange();
+          emitChange(res.path !== res.oldPath ? { type: 'rename-dir', treeId: tree.id, oldPath: res.oldPath, newPath: res.path } : null);
         },
       });
     }
@@ -397,7 +397,7 @@
             selected = parent ? { kind: 'dir', treeId: tree.id, path: parent } : { kind: 'tree', treeId: tree.id, path: '' };
           }
           setMessage('已删除目录「' + rel + '」' + (res.removed > 1 ? '及其子目录' : ''), 'ok');
-          emitChange();
+          emitChange({ type: 'remove-dir', treeId: tree.id, path: rel });
         },
       });
     }
