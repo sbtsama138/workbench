@@ -483,8 +483,8 @@ async function mainFlow() {
     !!idxKept,
     '期望索引含「# ' + newSecName + '」，实际 ' + JSON.stringify(readIndex())
   );
-  const barName = await run("(function(){ var n = document.querySelector('.proj-bar-name'); return n ? n.textContent : ''; })()");
-  check(S3, '顶部项目标签显示项目名', barName === projName, '期望 ' + projName + '，实际 ' + barName);
+  const barInfo = await run("(function(){ var n=document.querySelector('.proj-bar-name'); var br=document.querySelector('.proj-bar-btn').getBoundingClientRect(); var mod=document.querySelector('.mod-project').getBoundingClientRect(); return { name:n?n.textContent:'', dx:Math.abs((br.left+br.width/2)-(mod.left+mod.width/2)) }; })()");
+  check(S3, '顶部项目标签显示项目名且水平中心对齐版块内容区', barInfo.name === projName && barInfo.dx <= 1, '期望 ' + projName + '，实际 ' + JSON.stringify(barInfo));
   const cardNames = await run("[].map.call(document.querySelectorAll('.proj-card-name'), function(n){ return n.textContent; })");
   check(
     S3,

@@ -1,14 +1,14 @@
 {
   "name": "workbench",
   "productName": "Workbench",
-  "version": "0.0.9",
+  "version": "0.0.10",
   "description": "中文个人工作台 - 模块化桌面应用",
   "main": "main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
     "prepare": "node scripts/install-hooks.js",
-    "check": "node scripts/lifecycle-model-check.js && node scripts/home-insights-check.js && node scripts/selfcheck.js && node scripts/project-fs-check.js && node scripts/standard-tree-check.js && node scripts/tree-scan-check.js && node scripts/project-index-check.js && node scripts/project-index-import-check.js && node scripts/project-model-check.js && node scripts/new-project-preset-check.js && node scripts/settings-io-check.js && node scripts/appearance-check.js && node scripts/store-empty-check.js && node scripts/size-check.js && node scripts/size-check-cases.js && node scripts/pack-prune-check.js && node scripts/native-dialog-check.js",
+    "check": "node scripts/lifecycle-model-check.js && node scripts/home-insights-check.js && node scripts/selfcheck.js && node scripts/project-fs-check.js && node scripts/standard-tree-check.js && node scripts/tree-scan-check.js && node scripts/project-index-check.js && node scripts/project-index-import-check.js && node scripts/project-model-check.js && node scripts/new-project-preset-check.js && node scripts/settings-io-check.js && node scripts/appearance-check.js && node scripts/store-empty-check.js && node scripts/size-check.js && node scripts/size-check-cases.js && node scripts/pack-prune-check.js && node scripts/native-dialog-check.js && node scripts/tray-check.js",
     "check:fs": "node scripts/project-fs-check.js",
     "check:size": "node scripts/size-check.js",
     "verify": "npm run check && node scripts/run-smoke.js && node scripts/project-flow-smoke.js && node scripts/new-project-preset-smoke.js && node scripts/standard-tree-smoke.js && node scripts/template16949-smoke.js && node scripts/home-files-smoke.js && node scripts/home-nav-smoke.js && node scripts/home-insights-smoke.js",

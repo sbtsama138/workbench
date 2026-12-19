@@ -106,6 +106,33 @@
 
     document.body.appendChild(wrap);
 
+    // 标题条水平中心对齐下方项目内容区真实中心（含侧栏、居中限宽与滚动条变化）
+    var viewEl = null;
+    var resizeObs = null;
+    function centerBar() {
+      if (!wrap.parentNode) return;
+      var target = document.querySelector('.mod-project') || document.querySelector('#view');
+      if (!target) return;
+      var r = target.getBoundingClientRect();
+      if (!(r.width > 0)) return;
+      wrap.style.left = r.left + r.width / 2 + 'px';
+    }
+    function onViewResize() {
+      centerBar();
+    }
+    function bindCenterWatch() {
+      window.addEventListener('resize', onViewResize);
+      viewEl = document.querySelector('#view');
+      if (viewEl && typeof ResizeObserver === 'function') {
+        resizeObs = new ResizeObserver(centerBar);
+        resizeObs.observe(viewEl);
+        var mod = viewEl.querySelector('.mod-project');
+        if (mod) resizeObs.observe(mod);
+      }
+    }
+    bindCenterWatch();
+    centerBar();
+
     /** @param {{project:object|null}} state */
     function render(state) {
       var project = (state && state.project) || null;
@@ -116,10 +143,17 @@
       warn.hidden = !unbound;
       if (project && project.rootPath) btn.title = project.rootPath;
       else btn.title = '点击切换项目或新建项目';
+      centerBar();
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(centerBar);
     }
 
     function destroy() {
       closeMenu();
+      window.removeEventListener('resize', onViewResize);
+      if (resizeObs) {
+        resizeObs.disconnect();
+        resizeObs = null;
+      }
       if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
     }
 

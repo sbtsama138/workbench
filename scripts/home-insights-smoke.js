@@ -220,24 +220,31 @@ app.whenReady().then(async () => {
     var kids=[].slice.call(shell.children).map(function(c){ return c.className.split(' ')[0]; });
     var navEl=document.querySelector('.lc-nav'), sideEl=document.querySelector('.lc-side');
     var nav=navEl.getBoundingClientRect(), side=sideEl.getBoundingClientRect();
-    var view=document.querySelector('#view').getBoundingClientRect();
+    var viewEl=document.querySelector('#view'), view=viewEl.getBoundingClientRect();
     var gantt=document.querySelector('.lc-card').getBoundingClientRect();
     var cards=[].slice.call(document.querySelectorAll('.sd-card'));
     var cr=cards.map(function(c){ return c.getBoundingClientRect(); });
     var cs=cards.map(function(c){ var s=getComputedStyle(c); return s.borderRadius+'|'+s.borderTopWidth+'|'+s.boxShadow; });
     var ns=getComputedStyle(navEl);
-    return { kids:kids, navW:nav.width, navBottom:nav.bottom, sideW:side.width, sideLeft:side.left, sideBottom:side.bottom, viewBottom:view.bottom, ganttBottom:gantt.bottom,
-      cards:cr.map(function(r){ return { w:r.width, h:r.height, bottom:r.bottom, left:r.left }; }),
+    return { kids:kids, navW:nav.width, navLeft:nav.left, navRight:nav.right, navTop:nav.top, navBottom:nav.bottom, sideW:side.width, sideLeft:side.left, sideRight:side.right, sideTop:side.top, sideBottom:side.bottom, viewLeft:view.left, viewRight:view.right, viewTop:view.top, viewBottom:view.bottom, ganttLeft:gantt.left, ganttRight:gantt.right, ganttTop:gantt.top, ganttBottom:gantt.bottom,
+      cards:cr.map(function(r){ return { w:r.width, h:r.height, top:r.top, bottom:r.bottom, left:r.left }; }),
       navStyle: ns.borderRadius+'|'+ns.borderTopWidth+'|'+ns.boxShadow, cardStyle: cs,
+      viewOverflow:getComputedStyle(viewEl).overflow,
       alertOverflow:getComputedStyle(document.querySelector('.sd-alert-list')).overflowY, todoOverflow:getComputedStyle(document.querySelector('.sd-todo-list')).overflowY,
       titles:[].slice.call(document.querySelectorAll('.sd-card-title')).map(function(x){ return x.textContent; }) };
   })()`);
   check('三栏顺序：导航 → 甘特页 → 右侧栏；导航 208px、右栏 232px（略宽于导航）',
     layout.kids.join(',') === 'lc-nav,lc-page,lc-side' && Math.abs(layout.navW - 208) <= 1 && layout.sideW >= 225 && layout.sideW <= 240 && layout.sideW > layout.navW, JSON.stringify(layout));
-  check('右栏上下两张卡片：标题「超期报警」「待办」、等宽等高、与导航同圆角/边框/阴影、底边与导航/甘特一起贴页面底部',
+  function near(a, b) { return Math.abs(a - b) <= 1.5; }
+  check('首页四框等距 16px：外圈四边留白与导航↔甘特↔右栏、右栏上下卡片之间间距一致，外层无滚动条',
+    layout.viewOverflow === 'hidden' &&
+      near(layout.navLeft - layout.viewLeft, 16) && near(layout.ganttTop - layout.viewTop, 16) && near(layout.viewRight - layout.sideRight, 16) && near(layout.viewBottom - layout.ganttBottom, 16) &&
+      near(layout.ganttLeft - layout.navRight, 16) && near(layout.sideLeft - layout.ganttRight, 16) && near(layout.cards[1].top - layout.cards[0].bottom, 16),
+    JSON.stringify({ navLeft: layout.navLeft - layout.viewLeft, top: layout.ganttTop - layout.viewTop, right: layout.viewRight - layout.sideRight, bottom: layout.viewBottom - layout.ganttBottom, g1: layout.ganttLeft - layout.navRight, g2: layout.sideLeft - layout.ganttRight, vgap: layout.cards[1].top - layout.cards[0].bottom, overflow: layout.viewOverflow }));
+  check('右栏上下两张卡片：标题「超期报警」「待办」、等宽等高、与导航同圆角/边框/阴影、底边与导航/甘特一起距页面底边 16px',
     layout.titles.join(',') === '超期报警,待办' && layout.cards.length === 2 && Math.abs(layout.cards[0].w - layout.cards[1].w) <= 1 && Math.abs(layout.cards[0].h - layout.cards[1].h) <= 1 &&
       layout.cardStyle.every(function(s){ return s === layout.navStyle; }) && layout.cardStyle[0].indexOf('none') !== 0 &&
-      Math.abs(layout.sideBottom - layout.viewBottom) <= 2 && Math.abs(layout.navBottom - layout.viewBottom) <= 2 && Math.abs(layout.ganttBottom - layout.viewBottom) <= 2 && Math.abs(layout.cards[1].bottom - layout.sideBottom) <= 2,
+      near(layout.viewBottom - layout.sideBottom, 16) && near(layout.viewBottom - layout.navBottom, 16) && near(layout.viewBottom - layout.ganttBottom, 16) && near(layout.cards[1].bottom - layout.sideBottom, 0),
     JSON.stringify(layout));
   check('超期报警列表与待办列表各自内部滚动（overflow-y: auto）', layout.alertOverflow === 'auto' && layout.todoOverflow === 'auto', JSON.stringify({ a: layout.alertOverflow, t: layout.todoOverflow }));
 
@@ -331,13 +338,13 @@ app.whenReady().then(async () => {
       badProg:document.querySelectorAll('.lc-prog.is-doing, .lc-prog.is-todo').length,
       legendBars:[].slice.call(document.querySelectorAll('.lc-legend-bar')).map(function(x){ return x.className; }).join(',') };
   })()`);
-  check('自动进度：未完成且今天<开始=未开始灰虚线；今天>=开始=进行中琥珀（含已过结束日仍未完成）；已完成=绿色',
-    prog.todo.bar.indexOf('is-todo') !== -1 && prog.todo.bg === 'rgb(241, 245, 251)' && prog.todo.prog.indexOf('is-open') !== -1 && prog.todo.done === '0' && prog.todo.status === 'todo' &&
+  check('自动进度：未完成且今天<开始=未开始浅蓝虚线；今天>=开始=进行中琥珀；已过结束日仍未完成=超期红；已完成=绿色',
+    prog.todo.bar.indexOf('is-todo') !== -1 && prog.todo.bg === 'rgb(239, 246, 255)' && prog.todo.prog.indexOf('is-open') !== -1 && prog.todo.done === '0' && prog.todo.status === 'todo' &&
       prog.doing.bar.indexOf('is-doing') !== -1 && prog.doing.bg === 'rgb(254, 243, 199)' && prog.doing.prog.indexOf('is-open') !== -1 &&
-      prog.over.bar.indexOf('is-doing') !== -1 && prog.over.prog.indexOf('is-open') !== -1 &&
+      prog.over.bar.indexOf('is-overdue') !== -1 && prog.over.bg === 'rgb(254, 226, 226)' && prog.over.prog.indexOf('is-open') !== -1 &&
       prog.done.bar.indexOf('is-done') !== -1 && prog.done.bg === 'rgb(220, 252, 231)' && prog.done.prog.indexOf('is-done') !== -1 && prog.done.done === '1' && prog.done.status === 'done',
     JSON.stringify(prog));
-  check('图例为 未开始/进行中/已完成（无「已交付」），状态点无 doing/todo 半圆样式', prog.legend.indexOf('未开始') !== -1 && prog.legend.indexOf('进行中') !== -1 && prog.legend.indexOf('已完成') !== -1 && prog.legend.indexOf('已交付') === -1 && prog.badProg === 0 && prog.legendBars === 'lc-legend-bar is-todo,lc-legend-bar is-doing,lc-legend-bar is-done', JSON.stringify({ legend: prog.legend, bad: prog.badProg, bars: prog.legendBars }));
+  check('图例为 未开始/进行中/超期/已完成（无「已交付」），状态点无 doing/todo 半圆样式', prog.legend.indexOf('未开始') !== -1 && prog.legend.indexOf('进行中') !== -1 && prog.legend.indexOf('超期') !== -1 && prog.legend.indexOf('已完成') !== -1 && prog.legend.indexOf('已交付') === -1 && prog.badProg === 0 && prog.legendBars === 'lc-legend-bar is-todo,lc-legend-bar is-doing,lc-legend-bar is-overdue,lc-legend-bar is-done', JSON.stringify({ legend: prog.legend, bad: prog.badProg, bars: prog.legendBars }));
   await click('.lc-prog[data-item="it_doing"]');
   const toDone = await waitFor(async () => diskLc().items.find((x) => x.id === 'it_doing').status === 'done' && (await run("(function(){ var b=document.querySelector('.lc-item-bar[data-item=\"it_doing\"]'); var p=document.querySelector('.lc-prog[data-item=\"it_doing\"]'); return b.classList.contains('is-done') && p.classList.contains('is-done') && p.dataset.done==='1'; })()")) === true, 4000);
   await click('.lc-prog[data-item="it_doing"]');

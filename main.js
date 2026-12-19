@@ -6,7 +6,7 @@
  * 不承载任何业务逻辑；业务全部在渲染层由模块 + 总线完成。
  */
 
-const { app, BrowserWindow, ipcMain, Menu, screen, dialog } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, dialog } = require('electron');
 const path = require('node:path');
 const createStore = require('./lib/store');
 const projectFs = require('./lib/project-fs');
@@ -14,6 +14,7 @@ const projectIndex = require('./lib/project-index');
 const treePreset = require('./lib/tree-preset');
 const treeScan = require('./lib/tree-scan');
 const settingsIo = require('./lib/settings-io');
+const trayManager = require('./lib/tray-manager');
 
 const APP_TITLE = '工作台';
 
@@ -28,6 +29,8 @@ if (!gotLock) {
 
 let mainWindow = null;
 let store = null;
+let trayMgr = null;
+let isQuitting = false;
 // 当前生效标准目录树 dirs：只在 store:load / store:save 成功或启动初始化时更新，
 // 供建树与目录清单读取使用；store 数据损坏回退或读不到时兜底到默认种子。
 let activeTreeDirs = treePreset.defaultTreeSeed().dirs;
@@ -60,6 +63,23 @@ function revealWindow(win) {
   if (!target || target.isDestroyed()) return;
   if (target.isVisible()) return;
   target.show();
+}
+
+/** 托盘/二次启动恢复主窗口：隐藏的窗口直接显示，已销毁则重建；同时收起悬浮球 */
+function showMainWindow() {
+  if (trayMgr) trayMgr.hideBall();
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  revealWindow(mainWindow);
+  mainWindow.focus();
+}
+
+function requestQuit() {
+  isQuitting = true;
+  app.quit();
 }
 
 function registerIpc() {
@@ -196,6 +216,21 @@ function createWindow() {
     }
   });
 
+  win.on('show', () => {
+    if (trayMgr) trayMgr.hideBall();
+  });
+
+  // 关闭窗口 -> 隐藏到托盘并显示悬浮球；真正退出走托盘「退出」/系统关机（isQuitting）
+  win.on('close', (event) => {
+    if (isQuitting) return;
+    event.preventDefault();
+    win.hide();
+    if (trayMgr) trayMgr.showBall();
+  });
+  win.on('session-end', () => {
+    isQuitting = true;
+  });
+
   win.on('closed', () => {
     clearTimeout(fallbackTimer);
     if (mainWindow === win) mainWindow = null;
@@ -203,26 +238,43 @@ function createWindow() {
 }
 
 app.on('second-instance', () => {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    createWindow();
-    return;
-  }
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  // 隐藏窗口（从未显示过或被隐藏）focus 无效，必须显式 show 才能被找回
-  revealWindow(mainWindow);
-  mainWindow.focus();
+  showMainWindow();
 });
 
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   registerIpc();
+  trayMgr = trayManager.createTrayManager({
+    app,
+    BrowserWindow,
+    Tray,
+    Menu,
+    nativeImage,
+    ipcMain,
+    screen,
+    iconPath: path.join(__dirname, 'assets', 'emblem.png'),
+    preloadPath: path.join(__dirname, 'src', 'tray', 'preload.js'),
+    htmlPath: path.join(__dirname, 'src', 'tray', 'index.html'),
+    prefsPath: path.join(store.dir, 'tray-prefs.json'),
+    getMainWindow: () => mainWindow,
+    onShowMain: showMainWindow,
+    onQuit: requestQuit,
+  });
+  trayMgr.registerIpc();
+  trayMgr.createTray();
   createWindow();
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+    else showMainWindow();
   });
 });
 
+app.on('before-quit', () => {
+  isQuitting = true;
+  if (trayMgr) trayMgr.dispose();
+});
+
 app.on('window-all-closed', () => {
-  app.quit();
+  if (isQuitting) app.quit();
 });

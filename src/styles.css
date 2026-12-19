@@ -943,12 +943,11 @@ button {
 .proj-bar {
   position: fixed;
   top: 74px;
-  left: calc(50% + 116px);
+  left: calc(50% + var(--sidebar-w, 176px) / 2);
   transform: translateX(-50%);
   z-index: 900;
   display: flex;
   align-items: center;
-  gap: 8px;
 }
 
 .proj-bar-btn {
@@ -985,6 +984,12 @@ button {
 }
 
 .proj-bar-warn {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  margin-left: 8px;
+  white-space: nowrap;
   padding: 4px 10px;
   border: 1px solid #f0d6a8;
   border-radius: 8px;

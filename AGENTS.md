@@ -7,12 +7,13 @@
 
 - Electron 主进程 + 渲染层模块化外壳：`kernel` 按 `manifest.js` 加载模块，模块间只走 `bus`；渲染层直接 `<script>` 引入，改完刷新窗口生效。
 - 数据落盘在主进程 `lib/store.js`，渲染层唯一写入口是 `WB.storage.update()`。
-- 首页三栏：左侧按主机厂分组的项目导航栏（标题「主机厂 N 家」+「+」添加弹窗；有名分组悬停移除，有项目禁止移除、未分组不可删；搜索 / 全部·进行中·已完成·已归档筛选 / 折叠 / 点击切换项目，无新建项目入口、无主机厂图标，208px）+ 中间项目阶段甘特图（原顶栏已移除，项目名与「当前阶段 · 阶段进度」在表头左上角固定列；表头从上到下为阶段色块 + 月份 + 周数行 `WKxx`（ISO 周：含当年第一个周四的那周为第 1 周）+ 日期刻度（有 pin 时下方 pin 轨）；pin 图钉旋转 135° 尖端朝上指向日期、名称气泡在下方；底部一行左图例、右下角「添加类别」「添加阶段」；横向滚动左列冻结、交付物名称统一左端对齐）+ 右侧栏（232px，上下等高等宽卡片「超期报警」与全局「待办」，与导航卡片同圆角/边框/阴影、各自内部滚动、底边一起贴页面底部）；与「项目管理」共用 `projects[]` 与 `activeProjectId`，切项目两边同步。
+- 首页三栏：左侧按主机厂分组的项目导航栏（标题「主机厂 N 家」+「+」添加弹窗；有名分组悬停移除，有项目禁止移除、未分组不可删；搜索 / 全部·进行中·已完成·已归档筛选 / 折叠 / 点击切换项目，无新建项目入口、无主机厂图标，208px）+ 中间项目阶段甘特图（原顶栏已移除，项目名与「当前阶段 · 阶段进度」在表头左上角固定列；表头从上到下为阶段色块 + 月份 + 周数行 `WKxx`（ISO 周：含当年第一个周四的那周为第 1 周）+ 日期刻度（有 pin 时下方 pin 轨）；pin 图钉旋转 135° 尖端朝上指向日期、名称气泡在下方；底部一行左图例、右下角「添加类别」「添加阶段」；横向滚动左列冻结、交付物名称统一左端对齐；交付物进度条未开始浅蓝虚线 / 进行中琥珀 / 超期红 / 已完成绿）+ 右侧栏（232px，上下等高等宽卡片「超期报警」与全局「待办」，与导航卡片同圆角/边框/阴影、各自内部滚动）；**四框彼此间距与四边距界面留白统一 16px**（首页外层不滚动）；与「项目管理」共用 `projects[]` 与 `activeProjectId`，切项目两边同步。项目管理悬浮标题条水平中心对齐项目内容区真实中心（含滚动条/「未设置目录」标签偏移修正）。
 - 项目新增展示字段 `customer`（主机厂，空串归「未分组」）与 `status`（手动选择 `doing|done|archived`，默认 `doing`）；`store.migrate` 用 `lib/project-meta.js` 静默补齐旧项目（不进 `validateShape`）；「项目管理」顶部下拉「项目信息…」与新建项目弹窗可维护。
 - 生命周期口径唯一来源 `src/modules/home/lifecycle-model.js`、扩展配置 `lifecycle-config.js`、日期工具 `home/lifecycle-dates.js`、pin 纯逻辑 `lifecycle-pins.js` 与自动进度/超期 `lifecycle-alerts.js`（UMD）：全局 16949 检查表 `settings.template16949`（项 `{id,groupId,name,desc,enabled,paths}`，默认 `enabled:true, paths:{}`；旧键 `deliverableTemplate` 启动迁移并删旧键、剥离旧 `req` 数组）→ 新项目复制为独立 `project.lifecycle`（`stages[{id,name,start,end,color}]` 按起止日期自然排序、当前阶段按今天自动判定；`items[{id,groupId,name,desc,start,end,status,path}]`，持久化 `status` 仅 `todo`（未完成）/`done`（已完成），旧 `doing` 迁为 `todo`，展示进度（未开始/进行中/已完成）由 `lifecycle-alerts.progressOf` 按今天自动判定；`pins[{date,name,done}]` 每个日期最多一个、旧数据缺省补 `[]`；`path` 为相对目录默认 `''`；只复制 `enabled !== false` 的检查项，无激活项的类别整类不生成）。
 - 顶层 `data.todos = [{id,text,done}]` 为全工作台共用的待办清单（不随项目切换、不进 `validateShape`、不升 `DATA_VERSION`；`todos-model.js` 规范化，`store.migrate` 缺失补 `[]` 并置 `changed`）。
 - 顶层 `data.customers = ['北汽', ...]` 为显式主机厂顺序列表（含 0 项目空组；`customers-model.js` 规范化：trim、≤20 字、排除「未分组」、不区分大小写去重保序；`store.migrate` 缺失补 `[]` 并置 `changed`；导航分组顺序 = `customers` → 项目中未列入的新名称 → 未分组；无搜索且「全部」时保留空组显示「暂无项目」，搜索/状态筛选隐藏空组）；添加查重覆盖显式列表与项目里已使用的主机厂名。
 - 底栏（原 `.statusbar` 保存提示与总线消息）已删除；工作台日期由 `src/core/clock.js` 显示在左侧深色侧栏最底部 `#sidebar-date`（「今天 YYYY-MM-DD」，跨零点自动刷新）；`kernel.js` 不再有 busEl/save-state 定时器。
+- 后台驻留：关闭主窗口隐藏到托盘不退出（主窗口字符串保留，恢复瞬时），托盘菜单「打开工作台 / 退出」；恢复/二次启动/activate 恢复主窗口并销毁悬浮球；悬浮球为独立置顶透明小窗（默认右侧中部、可拖动并记忆到数据目录 `tray-prefs.json`），悬停显示未完成待办（只读），左键就地弹输入框快捷新增（回车保存 / Esc / 失焦收起），数据仍由主窗口渲染层 `tray-bridge.js` 走 `storage.update()` + `todos-model`，独立于首页模块；系统关机/注销与托盘退出置 `isQuitting` 正常退出。仅关闭按钮走托盘，最小化按钮保持原行为。
 - 新建项目默认 **0 版块**；版块/标签来自项目内自建或设置页「新建项目预设」，预设标签路径与建树目录来自 `settings.standardTrees` 当前生效树（默认单棵 `Default`）；项目 `item.path` 取模板 `paths[activeId]`；设置页保存校验启用项检查项在各树中的 `paths`，删树/导入/重置同步清理悬空配置。
 - 数据格式见 `README.md`「数据格式（v4）」。
 
@@ -31,7 +32,8 @@
 | 模块登记 / 脚本顺序 | `src/modules/manifest.js`、`src/index.html` | 辅助脚本在前、`module.js` 最后；首页顺序 `lifecycle-dates → lifecycle-config → lifecycle-pins → lifecycle-chain → lifecycle-model → lifecycle-alerts → todos-model → customers-model → project-nav-model → project-nav → lifecycle-ui → lifecycle-dialogs → lifecycle-drag → pin-ui → side-panels → home-actions → item-files → module`（pins 在 model 前、alerts/todos-model/customers-model/pin-ui/side-panels/home-actions 在 module 前；`customers-model` 在 `project-nav-model` 前，保证浏览器加载无 undefined）；设置页 `template16949-path` 在 `template16949-ui` 前、`leave-guard` 在 `module` 前；新增/改名脚本必须登记；`src/core/*.js` 只在 `index.html` 加载 |
 | 样式 | `styles.css` 通用 / `appearance.css` 外观 / `preset.css` 设置页 / `lifecycle.css` 首页甘特图 / `project-title.css` 项目名 | `appearance.css` 接近 500 行，新增样式写 `preset.css`；`preset.css` 含资源管理器 `.ex-*` / `.st-*` / `.t16949-*`；`lifecycle.css` 的 `lc-form` 等共享表单类被 16949 弹窗复用，不要改类名 |
 | 图标 | `assets/icons/*.png`（同步本地库 `C:/Users/SU/Pictures/icon/workbench-icons-linear`） | 512×512 透明底、统一描边约 38px/512、界面统一 20px 显示；新图标必须同描边同尺寸并同步图标库；已统一重做集合见 `docs/dev-guide.md` §7 |
-| 测试与门禁 | `scripts/*`、`.githooks/`、`.github/workflows/` | 分组见 `docs/dev-guide.md` §8（含 `scripts/home-files-smoke.js`、`scripts/home-nav-smoke.js`）；`scripts/smoke-dom.js` 为 Electron 冒烟共用 DOM 辅助 |
+| 后台驻留 / 托盘 / 悬浮球 | `main.js`、`preload.js`、`lib/tray-manager.js`、`lib/tray-model.js`、`src/tray/{index.html,tray.css,ball.js,preload.js}`、`src/core/tray-bridge.js`、`src/index.html` | `tray-manager` 纯几何/偏好/快照规范化在 `lib/tray-model.js`；球单窗折叠 64×64 / 悬停展开 332×300，球锚点不跳；主进程校验 sender，渲染层仅通过 `wbTray` 推快照/应答新增；悬浮球 preload 仅暴露 `ready/expand/collapse/dragStart/dragEnd/addTodo/onTodos`；`tray-prefs.json` 存在数据目录，不进 `workbench-data.json` / `validateShape`；托盘图标复用随包 `assets/emblem.png`（勿引用被 pack 排除的 `build/`）；改后跑 `node scripts/tray-check.js` + `npm run verify` |
+| 测试与门禁 | `scripts/*`、`.githooks/`、`.github/workflows/` | 分组见 `docs/dev-guide.md` §8（含 `scripts/tray-check.js`、`scripts/home-files-smoke.js`、`scripts/home-nav-smoke.js`）；`scripts/smoke-dom.js` 为 Electron 冒烟共用 DOM 辅助 |
 
 完整文件职责表、模块机制、脚本登记顺序见 `docs/dev-guide.md` §1–2。
 
@@ -60,11 +62,11 @@
 
 | 命令 | 说明 | 耗时 / 窗口 |
 | --- | --- | --- |
-| `npm run check` | 纯 Node 快测（17 个脚本：生命周期模型与旧键迁移、首页增强纯逻辑、自检、文件层、目录树、扫描、索引、预设、设置文件、外观、空库、行数棘轮、原生对话框禁用） | ~4 秒 / 否 |
+| `npm run check` | 纯 Node 快测（18 个脚本：生命周期模型与旧键迁移、首页增强纯逻辑、自检、文件层、目录树、扫描、索引、预设、设置文件、外观、空库、行数棘轮、原生对话框禁用、托盘悬浮球） | ~4 秒 / 否 |
 | `npm run verify` | `check` + 八组 Electron 冒烟（首页甘特图 / 项目流程 / 新建预设 / 目录树与设置文件 / 16949 检查表 / 首页目录文件标识 / 首页项目导航栏 / 首页增强：冻结·自动进度·侧栏·待办·pin·阶段互换） | 约 25 秒 / 是，`show:false` |
 | `npm run smoke` | 只跑首页阶段甘特图冒烟 `scripts/lifecycle-smoke.js`（67 项） | 数秒 / 是 |
-| `npm run smoke:nav` / `smoke:insights` | 首页导航栏 15 项（含主机厂添加校验/移除拦截/空组） / 首页增强 53 项（含周数行/角落信息/侧栏日期/pin 朝向/页面内确认） | 数秒 / 是 |
-| `npm run smoke:project` / `smoke:preset` / `smoke:tree` / `smoke:16949` / `smoke:files` / `smoke:nav` / `smoke:insights` | 单独跑对应冒烟（49 / 40 / 78 / 64 / 23 / 15 / 53 项） | 数秒 / 是 |
+| `npm run smoke:nav` / `smoke:insights` | 首页导航栏 15 项（含主机厂添加校验/移除拦截/空组） / 首页增强 54 项（含 16px 等距/周数行/角落信息/侧栏日期/pin 朝向/页面内确认） | 数秒 / 是 |
+| `npm run smoke:project` / `smoke:preset` / `smoke:tree` / `smoke:16949` / `smoke:files` / `smoke:nav` / `smoke:insights` | 单独跑对应冒烟（49 / 40 / 78 / 64 / 23 / 15 / 54 项） | 数秒 / 是 |
 | `npm run check:fs` / `check:size` | 只跑文件层或行数棘轮 | <1 秒 / 否 |
 | `npm run pack` | 打包到 `release/<时间戳>/Workbench-win32-x64/`；60 秒内重复拒绝（`-- --force` 绕过）；旧产物不自动删 | 数秒 / 否 |
 | `npm start` | 日常开发启动 | 秒级 / 是 |

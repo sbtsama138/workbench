@@ -59,3 +59,22 @@ contextBridge.exposeInMainWorld('wbSettings', {
   exportFile: (text) => ipcRenderer.invoke('wb-settings:export', text),
   importFile: () => ipcRenderer.invoke('wb-settings:import'),
 });
+
+/**
+ * 托盘 / 悬浮球桥接（主进程实现见 lib/tray-manager.js）。
+ * 只暴露待办快照上行与新增请求应答，不暴露任何文件或任意 IPC 能力。
+ */
+contextBridge.exposeInMainWorld('wbTray', {
+  pushTodos: (todos) => ipcRenderer.send('tray:renderer-todos', todos),
+  respondAdd: (payload) => ipcRenderer.send('tray:add-response', payload),
+  onAddRequest: (cb) => {
+    if (typeof cb !== 'function') return;
+    ipcRenderer.on('tray:add-request', (_evt, payload) => {
+      try {
+        cb(payload);
+      } catch (err) {
+        console.error('[tray] 新增待办处理异常', err);
+      }
+    });
+  },
+});

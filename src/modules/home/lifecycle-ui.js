@@ -5,7 +5,7 @@
  *   → 左侧固定列只放交付物类别与条目（名称 + 起止日期范围）；
  *     右侧时间轴表头从上到下是「阶段色块（按起止日期排布、按时间自然排序）」+ 月份 + 周数（WKxx，ISO 周）+ 日期刻度。
  *     交付物每行只渲染一条连续横条（按 item.start/end 定位，圆角），展示进度按今天自动判定
- *     （未开始灰虚线 / 进行中琥珀 / 已完成绿色），条上 .lc-prog 仅二态（未完成空心圆 / 已完成绿勾）；
+ *     （未开始浅蓝虚线 / 进行中琥珀 / 超期红色 / 已完成绿色），条上 .lc-prog 仅二态（未完成空心圆 / 已完成绿勾）；
  *     阶段色块与交付物条都可拖动改期（pointer 逻辑在 lifecycle-drag.js）。
  * 时间轴范围覆盖今天、全部阶段起止、全部条目起止与全部 pin 日期；日期行下方有 pin 时渲染图钉轨。
  * 长跨度按天数自适应日宽与刻度步长，避免 DOM 爆炸；今天竖线贯穿全图，当前阶段色块高亮描边。
@@ -17,7 +17,7 @@
 
   var LM = root.WBLifecycleModel;
   var ALERTS = root.WBLifecycleAlerts;
-  var PROG_LABEL = { todo: '未开始', doing: '进行中', done: '已完成' };
+  var PROG_LABEL = { todo: '未开始', doing: '进行中', overdue: '已超期', done: '已完成' };
   var PAD_DAYS = 7;
   var MAX_TICKS = 720; // 日期刻度最多渲染的格数，长跨度自动加大步长
   var TICK_MIN_DAY_W = 14; // 单日数字标签（16px 常规日宽）可读的最小格宽
@@ -291,7 +291,10 @@
 
   function renderItemRow(it, tl, today) {
     var status = it.status === 'done' ? 'done' : 'todo';
-    var progress = ALERTS ? ALERTS.progressOf(it, today) : status;
+    var baseProgress = ALERTS ? ALERTS.progressOf(it, today) : status;
+    // 超期仅用于展示层配色（未完成且今天已晚于结束日），不改 progressOf 与持久化状态
+    var overdue = status !== 'done' && baseProgress !== 'done' && !!it.end && today > it.end;
+    var progress = overdue ? 'overdue' : baseProgress;
     var left = tl.xOf(it.start);
     var width = spanWidth(tl, it.start, it.end);
     var label = PROG_LABEL[progress] || '未开始';
@@ -336,6 +339,7 @@
       '<div class="lc-legend">',
       '<span class="lc-legend-item"><span class="lc-legend-bar is-todo"></span>未开始</span>',
       '<span class="lc-legend-item"><span class="lc-legend-bar is-doing"></span>进行中</span>',
+      '<span class="lc-legend-item"><span class="lc-legend-bar is-overdue"></span>超期</span>',
       '<span class="lc-legend-item"><span class="lc-legend-bar is-done"></span>已完成</span>',
       '<span class="lc-legend-sep"></span>',
       '<span class="lc-legend-item"><span class="lc-legend-current"></span>当前阶段</span>',
