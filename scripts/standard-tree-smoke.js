@@ -12,6 +12,7 @@
  *       dialog/fs），绝不弹原生对话框、绝不碰真实数据。
  * 运行：npm run smoke:tree
  */
+require('./smoke-stdio');
 if (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE) {
   const { spawn } = require('node:child_process');
   const pathMod = require('node:path');

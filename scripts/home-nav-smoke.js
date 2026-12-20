@@ -11,6 +11,7 @@
  * 隔离：WB_DATA_DIR 临时目录；IPC 全部桩化，绝不弹原生框/不碰真实数据。
  * 运行：npm run smoke:nav
  */
+require('./smoke-stdio');
 if (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE) {
   const { spawn } = require('node:child_process');
   const pathMod = require('node:path');

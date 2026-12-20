@@ -15,6 +15,7 @@
  *       阶段右拖互换：越过阈值与后续阶段互换（前阶段结尾不变、时长与首尾相连守恒、只写一次）、未过阈值回弹不落盘、末阶段无效。
  * 运行：npm run smoke:insights
  */
+require('./smoke-stdio');
 if (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE) {
   const { spawn } = require('node:child_process');
   const pathMod = require('node:path');

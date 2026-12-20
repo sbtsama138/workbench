@@ -14,7 +14,7 @@
  * 运行：npm run smoke
  */
 
-const { app, BrowserWindow, ipcMain } = require('electron');
+require('./smoke-stdio'); const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');

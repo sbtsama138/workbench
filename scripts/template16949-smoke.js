@@ -11,6 +11,7 @@
  * 隔离：WB_DATA_DIR 临时目录；settings export/import 走注入 fs/dialog 的替身，绝不弹原生框。
  * 运行：npm run smoke:16949
  */
+require('./smoke-stdio');
 if (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE) {
   const { spawn } = require('node:child_process');
   const pathMod = require('node:path');

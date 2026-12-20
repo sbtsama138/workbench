@@ -8,6 +8,7 @@
  * IPC 用真实 knowledge-manager + 临时 obsidian.json / 假 shell，不弹原生框、不启动 Obsidian。
  * 运行：node scripts/knowledge-smoke.js
  */
+require('./smoke-stdio');
 if (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE) {
   const { spawn } = require('node:child_process');
   const pathMod = require('node:path');
