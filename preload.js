@@ -60,6 +60,35 @@ contextBridge.exposeInMainWorld('wbSettings', {
   importFile: () => ipcRenderer.invoke('wb-settings:import'),
 });
 
+/*
+ * 知识库 / Obsidian 桥接（主进程实现见 lib/knowledge-manager.js）。
+ * 渲染层只传数据快照与知识库内的笔记路径；路径校验、写盘与打开都在主进程完成。
+ * main.js 创建主窗口时用 --wb-knowledge 标记开启；测试/冒烟自建窗口不带标记时不暴露，
+ * knowledge-bridge 会静默跳过，避免向未注册该通道的测试主进程发 IPC。
+ */
+if (process.argv.indexOf('--wb-knowledge') !== -1) {
+  contextBridge.exposeInMainWorld('wbKnowledge', {
+    getConfig: () => ipcRenderer.invoke('wb-knowledge:get-config'),
+    pickVault: () => ipcRenderer.invoke('wb-knowledge:pick-vault'),
+    setConfig: (patch) => ipcRenderer.invoke('wb-knowledge:set-config', patch),
+    registerVault: () => ipcRenderer.invoke('wb-knowledge:register-vault'),
+    detect: () => ipcRenderer.invoke('wb-knowledge:detect'),
+    sync: (data) => ipcRenderer.invoke('wb-knowledge:sync', data),
+    openNote: (notePath) => ipcRenderer.invoke('wb-knowledge:open-note', notePath),
+    getOpenTarget: () => ipcRenderer.invoke('wb-knowledge:get-open-target'),
+    onOpenTarget: (cb) => {
+      if (typeof cb !== 'function') return;
+      ipcRenderer.on('wb-knowledge:open-target', (_evt, target) => {
+        try {
+          cb(target);
+        } catch (err) {
+          console.error('[knowledge] 回跳处理异常', err);
+        }
+      });
+    },
+  });
+}
+
 /**
  * 托盘 / 悬浮球桥接（主进程实现见 lib/tray-manager.js）。
  * 只暴露待办快照上行与新增请求应答，不暴露任何文件或任意 IPC 能力。

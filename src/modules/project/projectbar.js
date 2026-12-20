@@ -87,6 +87,14 @@
           },
         });
         items.push({
+          label: '参考项目…',
+          onClick: function () {
+            if (root.WBKnowledgeDialogs && typeof root.WBKnowledgeDialogs.openRefsForProject === 'function') {
+              root.WBKnowledgeDialogs.openRefsForProject(activeId);
+            }
+          },
+        });
+        items.push({
           label: '删除当前项目…',
           danger: true,
           onClick: function () {

@@ -298,6 +298,15 @@ async function managerFlow() {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
+// ---------------- 5. 悬浮球悬停延时（源码约束） ----------------
+{
+  const ballSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'tray', 'ball.js'), 'utf8');
+  const m = /HOVER_OPEN_DELAY\s*=\s*(\d+)/.exec(ballSrc);
+  check('悬停展开有停留延时（≥250ms）', !!m && Number(m[1]) >= 250, m ? m[1] : 'missing');
+  check('延时到期才调用 openHover', /hoverTimer\s*=\s*setTimeout\(function \(\) \{[\s\S]{0,240}?openHover\(\);[\s\S]{0,40}?\}, HOVER_OPEN_DELAY\);/.test(ballSrc));
+  check('按下鼠标/离开/收起都会取消悬停定时器', /ball\.addEventListener\('pointerdown'[\s\S]{0,220}?clearHoverTimer\(\);/.test(ballSrc) && /root\.addEventListener\('pointerleave'[\s\S]{0,120}?clearHoverTimer\(\);/.test(ballSrc) && /function collapseLocal[\s\S]{0,80}?clearHoverTimer\(\);/.test(ballSrc));
+}
+
 (async function () {
   console.log('[1] 悬浮球几何与位置记忆');
   await managerFlow();

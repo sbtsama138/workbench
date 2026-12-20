@@ -73,6 +73,7 @@ function projectData(name) {
         name: name || '项目一',
         customer: '',
         status: 'doing',
+        refs: [],
         createdAt: now,
         fields: [],
         links: [],

@@ -60,6 +60,7 @@ function sampleProject(name, id) {
     name: name || '项目一',
     customer: '',
     status: 'doing',
+    refs: [],
     createdAt: now,
     fields: [{ id: 'f1', name: '负责人', type: 'text' }],
     links: [],
@@ -142,6 +143,7 @@ check('旧 v4 项目缺主机厂/状态 → 迁移补默认 customer 空串 + st
   assert.strictEqual(out.changed, true);
   assert.strictEqual(out.data.projects[0].customer, '');
   assert.strictEqual(out.data.projects[0].status, 'doing');
+  assert.deepStrictEqual(out.data.projects[0].refs, []);
   const p2 = sampleProject();
   p2.customer = ' 北汽 ';
   p2.status = 'whatever';

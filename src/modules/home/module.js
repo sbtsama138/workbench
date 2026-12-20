@@ -24,6 +24,8 @@
   var ctx = null;
   var root = null;
   var handlers = null;
+  var topBtn = null;
+  var topHandler = null;
   var dragCtl = null, filesCtl = null, navCtl = null, pinCtl = null, sideCtl = null, actions = null;
   var collapsed = {}; // projectId:groupId -> true（仅会话内记忆）
   var suppressClickUntil = 0;
@@ -188,6 +190,45 @@
         return { ok: true };
       });
   }
+  function openProjectInObsidian() {
+    var p = storage.activeProject && storage.activeProject();
+    if (!p) {
+      O.ui.message({ title: '请先选择项目', text: '当前没有可打开的项目。' });
+      return;
+    }
+    var b = window.WBKnowledgeBridge;
+    if (!b || !b.available) {
+      O.ui.message({ title: '知识库不可用', text: '当前环境未提供知识库桥接。' });
+      return;
+    }
+    b.openProject(p.id).then(function (res) {
+      if (res && res.ok) return;
+      var text = (res && res.error) || '无法打开项目笔记';
+      if (text === '请先设置知识库文件夹') text = '请先到左侧「知识库」页选择知识库文件夹。';
+      O.ui.message({ title: '无法在 Obsidian 打开', text: text });
+    });
+  }
+  function mountTopbarAction() {
+    var host = document.getElementById('topbar-actions');
+    if (!host || !ctx) return;
+    topBtn = document.createElement('button');
+    topBtn.type = 'button';
+    topBtn.className = 'btn btn-sm';
+    topBtn.id = 'home-open-obsidian';
+    topBtn.textContent = '在 Obsidian 打开';
+    topBtn.title = '打开当前项目的知识库笔记';
+    topHandler = ctx.safe(openProjectInObsidian, 'home:open-obsidian');
+    topBtn.addEventListener('click', topHandler);
+    host.appendChild(topBtn);
+  }
+  function unmountTopbarAction() {
+    if (topBtn) {
+      if (topHandler) topBtn.removeEventListener('click', topHandler);
+      if (topBtn.parentNode) topBtn.parentNode.removeChild(topBtn);
+    }
+    topBtn = null;
+    topHandler = null;
+  }
   function removeCustomer(name) {
     if (!CUST) return;
     storage
@@ -241,10 +282,12 @@
         }, 'home:entered'),
         { owner: ctx.id }
       );
+      mountTopbarAction();
       render();
       ctx.log('首页已挂载');
     },
     unmount: function () {
+      unmountTopbarAction();
       if (dragCtl) {
         dragCtl.detach();
         dragCtl = null;

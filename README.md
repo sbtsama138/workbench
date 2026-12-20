@@ -32,8 +32,8 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 
 ## 目录
 
-- `main.js`：主进程，窗口生命周期与 `store:*` / `wb-project:*` / `wb-tree:*` / `wb-settings:*` IPC
-- `preload.js`：contextBridge 暴露 `wbHost`（数据读写）、`wbProject`（文件层能力 + `pickTreeFolder` / `defaultTreeSeed` + `dirsHaveFiles` + `getDroppedPath`）与 `wbSettings`（`exportFile` / `importFile`）
+- `main.js`：主进程，窗口生命周期、`store:*` / `wb-project:*` / `wb-tree:*` / `wb-settings:*` / `wb-knowledge:*` IPC 与 `workbench://` 协议
+- `preload.js`：contextBridge 暴露 `wbHost`（数据读写）、`wbProject`（文件层能力 + `pickTreeFolder` / `defaultTreeSeed` + `dirsHaveFiles` + `getDroppedPath`）、`wbSettings`（`exportFile` / `importFile`）、`wbTray`（悬浮球）与 `wbKnowledge`（知识库）
 - `lib/store.js`：本地数据读写（v4）、校验、旧版（v1/v2/v3 → v4）清旧项目仅留设置、画布坐标清洗
 - `lib/project-fs.js`：主进程文件能力（建树、索引 md、批量移动、回收站，均可注入替身）
 - `lib/dir-files.js`：目录文件状态批量探测 `dirsHaveFiles(rootPath, relPaths)`（files/empty/missing/error，安全边界、忽略隐藏与 Thumbs.db/desktop.ini、不跟随符号链接、异步限额）
@@ -44,7 +44,10 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 - `src/core/kernel.js`：模块加载、导航、崩溃隔离
 - `src/core/storage.js`：渲染进程唯一数据写入口
 - `src/core/overlay.js`：弹窗与下拉菜单（`openDialog` / `dropdown` / `closeTransient` / `pressClick`）
+- `src/core/knowledge-bridge.js`：知识库自动同步与 `workbench://project/<id>` 回跳（独立于知识库页面）
 - `src/modules/manifest.js`：模块与模块内部脚本清单
+- `src/modules/knowledge/`：知识库模块（Obsidian 集成）：一个统一仓库，自动生成项目总览 / 检查表 / 参考资料 / 经验总结模板与主页 / 主机厂 / 参考关系总览；项目参考关系存 `project.refs`，自动同步为双向链接；只覆盖带生成标记的笔记，手写笔记与经验总结永不覆盖；工作台按钮经 `obsidian://open?path=` 打开具体笔记，笔记内链接经 `workbench://` 回到工作台切到项目
+- `lib/knowledge-vault.js` / `lib/knowledge-obsidian.js` / `lib/knowledge-manager.js`：知识库主进程文件层、Obsidian 检测/仓库登记/URI、IPC 管理器（路径校验、同步串行队列）
 - `src/modules/home/`：首页模块（左侧项目导航栏 + 阶段甘特图 + 交付物单条进度条）
   - `lifecycle-dates.js`：纯日期帮助（`dateParts / formatDate / todayStr / addDays / daysBetween` 等，UMD，Node 可 require；`manifest.js` 登记在 `lifecycle-model.js` 之前）
   - `lifecycle-config.js`：16949 检查项 `enabled/paths` 与条目 `path` 规范化 / 生效树解析 / 按当前树清理与校验 paths（UMD，Node 可 require；`manifest.js` 登记在 `lifecycle-model.js` 之前）
@@ -164,7 +167,7 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm run pack
 `%APPDATA%\Workbench\data\workbench-data.json`，原子写入并保留 `.bak` 备份。旧版本的文件在
 `%APPDATA%\Workbench\`（与 Electron 缓存同目录），首次启动自动搬到 `data\` 子目录。
 
-- 项目：`{ id, name, customer, status, createdAt, fields[], stages[], links[], lifecycle, rootPath, tags[], sections[], sectionOrder[], hiddenSections[], orphanIndexes[] }`（`sections` 缺省为 `[]`，即 **0 版块**；`customer` 为主机厂字符串（空串归「未分组」），`status` 为手动状态 `doing|done|archived` 默认 `doing`，旧项目缺省由迁移静默补齐；`fields/stages/links` 为已下线旧画布的遗留字段，保留不丢数据）
+- 项目：`{ id, name, customer, status, refs[], createdAt, fields[], stages[], links[], lifecycle, rootPath, tags[], sections[], sectionOrder[], hiddenSections[], orphanIndexes[] }`（`sections` 缺省为 `[]`，即 **0 版块**；`customer` 为主机厂字符串（空串归「未分组」），`status` 为手动状态 `doing|done|archived` 默认 `doing`，`refs` 为项目间参考关系 `[{ id, targetId, part, note, createdAt }]`（目标项目 + 可选零件/结构≤40 字 + 说明≤200 字，缺省 `[]`），旧项目缺省由迁移静默补齐；`fields/stages/links` 为已下线旧画布的遗留字段，保留不丢数据）
 - 字段：`{ id, name, type, options? }`（全项目共用）
 - 旧画布阶段/连线（遗留字段，不再展示）：`stages[{ id, name, status, deadline, isCurrent, values{}, x, y, w, h }]`、`links[{ id, from, to, label }]`
 - 资料树：`rootPath` 为项目根目录（空串＝未绑定）；`tags[]` 为 `{ id, section, name, index, path, createdAt }`，`section` 是版块 id，`index` 只允许 `[A-Za-z0-9_-]` 且对应目录下的 `<index>.md`
@@ -176,7 +179,8 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm run pack
 旧数据启动时自动迁移，结果立即落盘，原文件先备份为 `.bak`：
 
 - **v1/v2/v3 → v4**：旧版内置三版块与旧项目结构整体退场。只保留用户设置（`appName / appearance / newProjectPreset / mindmap / settings.project.dockOrder / layout` 等）并补 v4 默认值（空预设、`standardTrees` 默认种子），`projects` 清空为 `[]`、`activeProjectId` 置 `''`；旧全局版块排序/显隐字段清除
-- **v4 数据**：只做防御性清洗（设置默认值、画布坐标/尺寸/连线静默修正、`settings.template16949` 旧键迁移与补齐并剥离 `req`、每个项目补 `customer`/`status` 默认并迁移 `lifecycle` 阶段日期/颜色、条目 `start/end/status` 与 `pins`、顶层 `todos` 与 `customers` 缺失补 `[]` 并规范化），不丢项目；`standardTrees` / 预设结构损坏时由 `migrate` 兜底补齐
+- **v4 数据**：只做防御性清洗（设置默认值、画布坐标/尺寸/连线静默修正、`settings.template16949` 旧键迁移与补齐并剥离 `req`、每个项目补 `customer`/`status`/`refs` 默认并迁移 `lifecycle` 阶段日期/颜色、条目 `start/end/status` 与 `pins`、顶层 `todos` 与 `customers` 缺失补 `[]` 并规范化），不丢项目；`standardTrees` / 预设结构损坏时由 `migrate` 兜底补齐
+- **知识库配置（独立文件）**：数据目录下 `knowledge-prefs.json`，`{ vaultPath, autoSync, lastSyncAt, projectFolders }`（不进 `workbench-data.json`、不进 `validateShape`）；知识库笔记默认生成在用户选择的仓库目录，`.obsidian/app.json` 仅在缺失时创建，不覆盖用户已有 Obsidian 配置
 - **项目 `lifecycle`**：`{ stages:[{ id, name, start, end, color }], groups:[{id,code,name}], items:[{ id, groupId, name, desc, start, end, status, path }], pins:[{ date, name, done }] }`（`path` 为相对目录，旧项目缺省补 `''`；`pins` 旧项目缺省补 `[]`，每个日期最多一个，非法日期/空名丢弃、重复保留第一个、按 `date` 排序、`done` 仅严格 true 为真）
   - `stages[].start/end` 为 `YYYY-MM-DD` 本地日期（含端点、`end >= start`、跨度 ≤3660 天），`color` 为 `#rrggbb`（缺失/非法按阶段自然顺序补色板默认色）；阶段按起止日期自然排序，旧项目缺日期时按今天为锚补齐默认 6 段 × 14 天并落盘（幂等）；当前阶段不持久化，由今天自动判定
   - `items[].start/end` 为独立于阶段的起止日期（1970–2100、`end >= start`、跨度 ≤3660 天），持久化 `status` 仅 `todo`（未完成）/`done`（已完成）；展示进度按今天自动判定：未完成且今天<开始=未开始（灰虚线）、今天>=开始=进行中（琥珀，过了结束日仍未完成仍显示进行中并触发超期）、已完成=绿色；旧 `doing` 迁为 `todo`；旧 `req` / `progress` 字段在迁移时剥离：缺 `start/end` 的旧条目按旧 `req` 非 none 阶段的最早 start / 最晚 end 推导（无 req / 全 none / 推导非法则回退首阶段区间），`status` 非法时由旧 `progress` 推导（所有所要求阶段 done 且至少一个 required→done；其余含 doing 统一为 todo；无旧 progress→todo），已有合法 `todo`/`done` 原样保留；之后阶段改期不再联动条目

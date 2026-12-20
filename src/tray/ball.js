@@ -19,11 +19,15 @@
   var countEl = document.getElementById('count');
   var errEl = document.getElementById('err');
 
+  var HOVER_OPEN_DELAY = 350; // 悬停停留多久才展开待办：避免划过或想拖动时闪一下面板
+
   var expanded = false;
   var mode = ''; // '' | hover | add
   var hoverActive = false;
+  var hoverArmed = true; // 离开球后才重新允许悬停展开，拖完/收起后不原地弹出
   var dragging = false;
   var saving = false;
+  var hoverTimer = null;
   var leaveTimer = null;
   var todos = [];
 
@@ -105,8 +109,14 @@
     root.classList.add('is-expanding');
   }
 
+  function clearHoverTimer() {
+    clearTimeout(hoverTimer);
+    hoverTimer = null;
+  }
+
   function collapseLocal(clearInput) {
     clearTimeout(leaveTimer);
+    clearHoverTimer();
     expanded = false;
     mode = '';
     hoverActive = false;
@@ -200,13 +210,20 @@
 
   // ---------------- 悬停展开 / 收起 ----------------
   ball.addEventListener('pointerenter', function () {
-    if (dragging || mode === 'add' || expanded) return;
+    if (dragging || mode === 'add' || expanded || !hoverArmed) return;
     hoverActive = true;
     clearTimeout(leaveTimer);
-    openHover();
+    clearHoverTimer();
+    hoverTimer = setTimeout(function () {
+      hoverTimer = null;
+      if (!hoverActive || dragging || mode === 'add' || expanded) return;
+      openHover();
+    }, HOVER_OPEN_DELAY);
   });
   root.addEventListener('pointerleave', function () {
+    hoverArmed = true;
     hoverActive = false;
+    clearHoverTimer();
     if (mode === 'hover') scheduleHoverClose();
   });
   root.addEventListener('pointerenter', function () {
@@ -216,6 +233,7 @@
     }
   });
   window.addEventListener('blur', function () {
+    clearHoverTimer();
     if (saving) return;
     if (mode === 'add') {
       clearTimeout(leaveTimer);
@@ -233,6 +251,8 @@
     if (e.button !== 0) return;
     e.preventDefault();
     clearTimeout(leaveTimer);
+    clearHoverTimer();
+    hoverArmed = false;
     dragging = true;
     hoverActive = false;
     var startX = e.screenX;

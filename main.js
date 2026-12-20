@@ -6,7 +6,7 @@
  * 不承载任何业务逻辑；业务全部在渲染层由模块 + 总线完成。
  */
 
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, dialog } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, dialog, shell } = require('electron');
 const path = require('node:path');
 const createStore = require('./lib/store');
 const projectFs = require('./lib/project-fs');
@@ -15,6 +15,8 @@ const treePreset = require('./lib/tree-preset');
 const treeScan = require('./lib/tree-scan');
 const settingsIo = require('./lib/settings-io');
 const trayManager = require('./lib/tray-manager');
+const knowledgeManager = require('./lib/knowledge-manager');
+const knowledgeObsidian = require('./lib/knowledge-obsidian');
 
 const APP_TITLE = '工作台';
 
@@ -30,7 +32,9 @@ if (!gotLock) {
 let mainWindow = null;
 let store = null;
 let trayMgr = null;
+let knowledgeMgr = null;
 let isQuitting = false;
+let pendingOpenTarget = null;
 // 当前生效标准目录树 dirs：只在 store:load / store:save 成功或启动初始化时更新，
 // 供建树与目录清单读取使用；store 数据损坏回退或读不到时兜底到默认种子。
 let activeTreeDirs = treePreset.defaultTreeSeed().dirs;
@@ -158,6 +162,37 @@ function registerIpc() {
   ipcMain.handle('wb-project:open-path', (_evt, dirPath) => projectFs.openPath(dirPath));
   ipcMain.handle('wb-project:path-info', (_evt, targetPath) => projectFs.pathInfo(targetPath));
   ipcMain.handle('wb-project:dirs-have-files', (_evt, rootPath, relPaths) => projectFs.dirsHaveFiles(rootPath, relPaths));
+
+  // Obsidian 笔记回跳工作台：workbench://project/<id>（渲染层 knowledge-bridge 消费）
+  ipcMain.handle('wb-knowledge:get-open-target', (evt) => {
+    if (!mainWindow || mainWindow.isDestroyed() || evt.sender !== mainWindow.webContents) return null;
+    const t = pendingOpenTarget;
+    pendingOpenTarget = null;
+    return t;
+  });
+}
+
+/** 把待处理的项目回跳目标送进渲染层；窗口未就绪时留给 get-open-target 读取 */
+function deliverOpenTarget() {
+  if (!pendingOpenTarget) return;
+  const mw = mainWindow;
+  if (!mw || mw.isDestroyed() || mw.webContents.isLoading()) return;
+  const target = pendingOpenTarget;
+  pendingOpenTarget = null;
+  try {
+    mw.webContents.send('wb-knowledge:open-target', target);
+  } catch (_) {}
+}
+
+/** 注册 workbench:// 协议（开发态需带上入口脚本路径，打包后直接用 exe） */
+function registerWorkbenchProtocol() {
+  try {
+    if (process.defaultApp) {
+      if (process.argv.length >= 2) app.setAsDefaultProtocolClient('workbench', process.execPath, [path.resolve(process.argv[1])]);
+    } else {
+      app.setAsDefaultProtocolClient('workbench');
+    }
+  } catch (_) {}
 }
 
 // ---------- 窗口 ----------
@@ -186,6 +221,7 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: false,
       spellcheck: false,
+      additionalArguments: ['--wb-knowledge'],
     },
   });
 
@@ -237,13 +273,35 @@ function createWindow() {
   });
 }
 
-app.on('second-instance', () => {
+app.on('second-instance', (_evt, commandLine) => {
+  const target = knowledgeObsidian.extractOpenTarget(commandLine);
+  if (target) pendingOpenTarget = target;
   showMainWindow();
+  deliverOpenTarget();
+});
+app.on('open-url', (evt, url) => {
+  evt.preventDefault();
+  const target = knowledgeObsidian.parseWorkbenchUri(url);
+  if (!target) return;
+  pendingOpenTarget = target;
+  showMainWindow();
+  deliverOpenTarget();
 });
 
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   registerIpc();
+  pendingOpenTarget = knowledgeObsidian.extractOpenTarget(process.argv);
+  knowledgeMgr = knowledgeManager.createKnowledgeManager({
+    ipcMain,
+    dialog,
+    shell,
+    getMainWindow: () => mainWindow,
+    dataDir: store.dir,
+    configPath: path.join(store.dir, 'knowledge-prefs.json'),
+  });
+  knowledgeMgr.registerIpc();
+  registerWorkbenchProtocol();
   trayMgr = trayManager.createTrayManager({
     app,
     BrowserWindow,
