@@ -1,14 +1,9 @@
 /**
  * 项目管理模块（project）
  * ---------------------------------------------------------------
- * 以「项目 → 标签 → 目标目录」绑定零件 / 环境件 / 交付物资料，
- * 拖文件进标签即移动到目标目录，并在 markdown 索引里追加一条一级标题。
- *
- * 边界：
- *   - 数据只走 storage.update()（唯一写入口）
- *   - 文件操作只走 preload 暴露的 window.wbProject（主进程实现）
- *   - 顶部项目标签与右下按钮区挂在 document.body，unmount 必须摘掉
- *   - 所有事件回调经 ctx.safe 包裹，异常止于本模块
+ * 以「项目 → 标签 → 目标目录」绑定零件 / 环境件 / 交付物资料，拖文件进标签即移动并追加 markdown 索引。
+ * 边界：写盘只走 storage.update()；文件操作只走 window.wbProject；顶部标签/右下按钮/参考窄轨挂 body，
+ * unmount 必须摘掉；事件回调都经 ctx.safe 包裹。
  */
 (function () {
   'use strict';
@@ -23,6 +18,7 @@
   var Bar = window.WBProjectBar;
   var D = window.WBProjectDialogs;
   var Dock = window.WBProjectDock;
+  var RefRail = window.WBProjectRefRail;
   var Hist = window.WBProjectHistory;
   var Cleanup = window.WBProjectCleanup;
   var Drop = window.WBDrop;
@@ -36,6 +32,7 @@
   var boardHandle = null;
   var barHandle = null;
   var dockHandle = null;
+  var railHandle = null;
 
   var invalid = {}; // tagId -> true 表示路径失效
   var validateToken = 0;
@@ -238,6 +235,7 @@
         saveSettings({ dockOrder: ids });
       }, 'project:dock-order'),
     });
+    if (RefRail) railHandle = RefRail.create({ dockEl: dockHandle.el, onSwitchProject: ctx.safe(switchProject, 'project:ref-jump') });
   }
 
   function render() {
@@ -246,6 +244,7 @@
 
     if (barHandle) barHandle.render({ project: p });
     if (dockHandle) dockHandle.render({ project: p, order: st.dockOrder });
+    if (railHandle) railHandle.render();
     if (dom.empty) dom.empty.hidden = !!p;
     if (dom.boardHost) dom.boardHost.hidden = !p;
     if (boardHandle) boardHandle.render(p, { hidden: window.WBSections.hidden(), invalid: invalid });
@@ -508,7 +507,7 @@
   function deleteTag(tag) {
     D.confirm({
       title: '删除标签', message: '删除标签「' + (tag.name || '未命名') + '」？', confirmLabel: '删除', danger: true,
-      detail: '只删除标签记录，磁盘上的 ' + M.mdFileName(tag.index) + ' 和已归档的文件都会保留；残留的索引会记进「清理失效索引」台账。',
+      detail: '只删除标签记录，磁盘上的 ' + M.mdFileName(tag.index) + ' 和已移走的文件都会保留；残留的索引会记进「清理失效索引」台账。',
     }).then(function (ok) {
       if (!ok) return;
       mutateProject(
@@ -781,8 +780,11 @@
         dockHandle.destroy();
         dockHandle = null;
       }
-      if (boardHandle) {
-        boardHandle.destroy();
+      if (railHandle) {
+        railHandle.destroy();
+        railHandle = null;
+      }
+      if (boardHandle) {        boardHandle.destroy();
         boardHandle = null;
       }
       O.ui.closeTransient();

@@ -1,10 +1,10 @@
-# 中文个人工作台 v0.0.10
+# 中文个人工作台 v0.1.1
 
 Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需命令行。
 
 ## 功能
 
-- **首页 · 三栏（左侧项目导航 + 阶段甘特图 + 右侧超期报警/待办）**：左侧 208px 按主机厂分组（无图标、无「新建项目」入口）：标题「主机厂 N 家」右侧「+」弹窗添加（必填/≤20 字/非未分组/不区分大小写查重且覆盖项目已用主机厂），有名分组悬停移除（有项目时禁止并提示先改项目主机厂；空组直接移除；未分组不可删）、搜索主机厂/项目、全部/进行中/已完成/已归档筛选（手动状态）、组折叠、项目卡片（状态徽标 / 当前阶段与剩余或超期天数 / 交付物完成数），点击切换当前项目与项目管理同步；中间甘特图占满剩余高度（原顶栏已移除：项目名与「当前阶段 · 阶段进度」在表头左上角固定列，底部一行左图例、右下角「添加类别」「添加阶段」），右侧 232px 上下两张等高等宽卡片（上「超期报警」、下「待办」，与导航卡片同圆角/边框/阴影、各自内部滚动），三栏底边一起贴页面底部；原底栏（保存状态与总线消息）已删除，左侧深色侧栏最底部显示「今天 YYYY-MM-DD」（跨零点刷新）。横向可滚动的时间轴（今天蓝色竖线贯穿全图），左右滚动时左侧交付物列（表头左上角 / 分组行 / 交付物行）冻结不动；交付物名称统一左端对齐（有/无文件夹图标都预留 44px 图标槽，无图标留空，日期范围右对齐）；时间轴表头从上到下是「阶段色块 + 月份 + 周数行（WKxx，ISO 周：含当年第一个周四的那一周为第 1 周，格宽不足隐藏文字但保留悬停说明）+ 日期刻度（+ 有标记时日期行下方的 pin 图钉轨）」，长跨度自动加宽日宽/刻度步长避免 DOM 爆炸
+- **首页 · 三栏（左侧项目导航 + 阶段甘特图 + 右侧超期报警/待办）**：左侧 208px 按主机厂分组（无图标、无「新建项目」入口）：标题「主机厂 N 家」右侧「+」弹窗添加（必填/≤20 字/非未分组/不区分大小写查重且覆盖项目已用主机厂），有名分组悬停移除（有项目时禁止并提示先在导航里移动项目；空组直接移除；未分组不可删）、项目卡片悬停「换主机厂」下拉或直接拖到另一主机厂标题换组、搜索主机厂/项目、全部/进行中/已完成筛选（状态自动：过期且交付物全勾已完成，否则进行中；未勾项继续超期）、组折叠、项目卡片（状态徽标 / 当前阶段与剩余或超期天数 / 交付物完成数），点击切换当前项目与项目管理同步；中间甘特图占满剩余高度（原顶栏已移除：项目名与「当前阶段 · 阶段进度」在表头左上角固定列，底部一行左图例、右下角「添加类别」「添加阶段」；进入首页/切项目自动把「今天」竖线居中，之后同项目重绘保持滚动），右侧 232px 上下两张等高等宽卡片（上「超期报警」、下「待办」，与导航卡片同圆角/边框/阴影、各自内部滚动），三栏底边一起贴页面底部；原底栏（保存状态与总线消息）已删除，左侧深色侧栏最底部显示「今天 YYYY-MM-DD」（跨零点刷新）。横向可滚动的时间轴（今天蓝色竖线贯穿全图），左右滚动时左侧交付物列（表头左上角 / 分组行 / 交付物行）冻结不动；交付物名称统一左端对齐（有/无文件夹图标都预留 44px 图标槽，无图标留空，日期范围右对齐）；时间轴表头从上到下是「阶段色块 + 月份 + 周数行（WKxx，ISO 周：含当年第一个周四的那一周为第 1 周，格宽不足隐藏文字但保留悬停说明）+ 日期刻度（+ 有标记时日期行下方的 pin 图钉轨）」，长跨度自动加宽日宽/刻度步长避免 DOM 爆炸
   - 阶段色块：位于月份/日期刻度上方，按各阶段 `start/end` 在时间轴上定位（left=起始日偏移、width=时长），按时间自然排序；默认 6 个阶段 `M0 → M1EM → M1 → M2EM → M2 → Freeze` 各 14 天从项目创建当天起顺排，配色默认按阶段顺序取色板（红 / 蓝 / 黄 / 绿 / 深色 + 备用色），阶段 `color` 支持自定义 `#rrggbb`；当前阶段按今天自动判定并高亮描边（表头左上角显示项目名、当前阶段与阶段 x/N，不再有顶栏）
   - 阶段交互：点击色块（非拖动）打开编辑弹窗（名称 / 起止日期 / 颜色 / 删除，至少保留 1 个）；拖色块中段为「互换位置」——左拖越过前一阶段一半时长即磁吸前移（可连续越过多个），右拖按重叠超过下一阶段一半为阈值依次越过后续阶段（被越过的按原顺序前移占据原区块、被拖阶段排其后，各阶段时长与首尾相连守恒、前面阶段结尾不变，未过阈值回弹不落盘，最后一阶段右拖不生效，加长请拖右边缘），拖左右边缘改 start/end，按天吸附、最短 1 天、1970–2100、单阶段跨度 ≤3660 天；拖动中只预览，松手才落盘且抑制误点击；新增阶段默认从最后阶段结束次日开始 14 天、颜色取色板下一色
   - 交付物单条：每条交付物在右侧只渲染一条连续圆角横条（按独立 `start/end` 定位），展示进度按今天自动判定：未完成且今天<开始=未开始（灰虚线）、今天>=开始=进行中（琥珀，过了结束日仍未完成仍显示进行中并触发超期）、已完成=绿色；持久化 `status` 只有 todo（未完成）/ done（已完成），条上状态点二态（未完成空心圆 ⇄ 已完成绿勾）点击切换；拖条左端改 start、右端改 end、中段整体平移（按天吸附、最短 1 天、跨度 ≤3660 天）；交付物起止日期独立于阶段，阶段改期不再联动条目
@@ -108,7 +108,7 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 - `scripts/home-files-smoke.js`：首页交付物关联目录按钮冒烟（文件夹按钮布局与单击 openPath、files/empty/missing/error 绿点与置灰、失败友好提示、缓存/focus 节流/切项目丢旧请求、首次进入请求去重与 >200 分片、rootPath 为空终态、卸载后 focus 不触发、不写 storage、自动进度条颜色不受影响、有/无图标名称左端对齐、二态状态点点击落盘 done、bridge 缺失降级，23 项）
 - `scripts/home-insights-smoke.js`：首页增强冒烟（三栏布局与右侧等高等宽卡片贴底/内部滚动；甘特横向滚动左列冻结与名称左端对齐；自动进度三态与二态状态点；超期交付物报警排序；pin 新增必填/同日编辑不重复/聚焦名字气泡与 aria-label/右键已完成·未完成·删除/超期报警联动/编辑弹窗删除页面内确认与删除后新建可键入；待办全局增删改勾选、已完成分组折叠与会话记忆、行内编辑 Enter·失焦·Esc·空白、切项目保留、保存失败页面内提示；表头精简（角落项目信息/周数行 WKxx/底部右下角按钮/侧栏日期/底栏删除）/pin 尖端朝上、阶段右拖互换且前阶段结尾不变、未过阈值回弹、末阶段无效，53 项）
 - `scripts/smoke-dom.js`：Electron 冒烟共用的渲染进程 DOM 辅助（`press` / `pressTreeTool` / `pressDirAction` 等走 `pressClick` 语义的选择、点击与等待）
-- `scripts/project-flow-smoke.js`：窗口级项目流程冒烟（建项目/标签/移动/历史/清理/重启/索引同步与恢复/项目信息弹窗，49 项）
+- `scripts/project-flow-smoke.js`：窗口级项目流程冒烟（建项目/标签/移动/历史/清理/重启/索引同步与恢复）
 - `scripts/pack.js`：打包为 Windows 独立应用（优先用本机 Electron 缓存，离线可打；旧产物不再自动删除，打包结束只打印现存产物清单）
 - `scripts/pack-prune-check.js`：产物清理逻辑自检（7 项，用临时目录，不碰真实 `release/`）
 - `scripts/make-shortcut.js`：创建桌面快捷方式
@@ -167,7 +167,7 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm run pack
 `%APPDATA%\Workbench\data\workbench-data.json`，原子写入并保留 `.bak` 备份。旧版本的文件在
 `%APPDATA%\Workbench\`（与 Electron 缓存同目录），首次启动自动搬到 `data\` 子目录。
 
-- 项目：`{ id, name, customer, status, refs[], createdAt, fields[], stages[], links[], lifecycle, rootPath, tags[], sections[], sectionOrder[], hiddenSections[], orphanIndexes[] }`（`sections` 缺省为 `[]`，即 **0 版块**；`customer` 为主机厂字符串（空串归「未分组」），`status` 为手动状态 `doing|done|archived` 默认 `doing`，`refs` 为项目间参考关系 `[{ id, targetId, part, note, createdAt }]`（目标项目 + 可选零件/结构≤40 字 + 说明≤200 字，缺省 `[]`），旧项目缺省由迁移静默补齐；`fields/stages/links` 为已下线旧画布的遗留字段，保留不丢数据）
+- 项目：`{ id, name, customer, refs[], createdAt, fields[], stages[], links[], lifecycle, rootPath, tags[], sections[], sectionOrder[], hiddenSections[], orphanIndexes[] }`（`sections` 缺省为 `[]`，即 **0 版块**；`customer` 为主机厂字符串（空串归「未分组」）；`refs` 为项目间参考关系 `[{ id, targetId, part, note, createdAt }]`（目标项目 + 可选零件/结构≤40 字 + 说明≤200 字，缺省 `[]`）；旧 `status` 手动字段已停用（迁移兼容保留，不再读取；状态按甘特显示自动判定）；`fields/stages/links` 为已下线旧画布的遗留字段，保留不丢数据）
 - 字段：`{ id, name, type, options? }`（全项目共用）
 - 旧画布阶段/连线（遗留字段，不再展示）：`stages[{ id, name, status, deadline, isCurrent, values{}, x, y, w, h }]`、`links[{ id, from, to, label }]`
 - 资料树：`rootPath` 为项目根目录（空串＝未绑定）；`tags[]` 为 `{ id, section, name, index, path, createdAt }`，`section` 是版块 id，`index` 只允许 `[A-Za-z0-9_-]` 且对应目录下的 `<index>.md`
@@ -214,7 +214,7 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm run pack
 ## 扩展首页
 
 - 数据与规则：`src/modules/home/lifecycle-dates.js` + `lifecycle-config.js` + `lifecycle-pins.js` + `lifecycle-chain.js` + `lifecycle-model.js` + `lifecycle-alerts.js` + `todos-model.js` + `customers-model.js`（默认 16949 检查表 / 旧键迁移 / 日期工具 / 默认阶段与色板颜色 / 规范化与条目迁移（二态 status）/ pins 规范化 / 自动当前阶段 / 拖期计算 / 自动进度与超期报警 / 待办规范化 / 检查项 enabled、paths 与条目 path，Node 可直接 require；`todos-model.js` 由 `lib/store.js` 直接 require）
-- 渲染：`src/modules/home/lifecycle-ui.js`（三栏外壳、表头角落项目信息、表头上方阶段色块与自适应时间轴（含周数行）、pin 图钉轨、今天线、交付物单条与二态状态点、关联目录文件夹按钮、图例、空态）
+- 渲染：`src/modules/home/lifecycle-ui.js`（三栏外壳、表头角落项目信息、表头上方阶段色块与自适应时间轴（含周数行）、pin 图钉轨、今天线（进入/切项目居中）、交付物单条与二态状态点、关联目录文件夹按钮、图例、空态）；项目管理右侧参考窄轨/抽屉在 `src/modules/project/ref-rail.js`
 - 交互与落盘：`src/modules/home/home-actions.js`（数据写操作与弹窗入口，全部走 `storage.update`）+ `src/modules/home/item-files.js`（关联目录按钮状态/缓存/focus 刷新/openPath）+ `src/modules/home/lifecycle-drag.js`（阶段色块与交付物条 pointer 拖动预览）+ `src/modules/home/pin-ui.js`（日期格点击换算与图钉点击/右键）+ `src/modules/home/side-panels.js`（右侧超期报警/待办局部重绘）+ `src/modules/home/module.js`（事件委托、接线、`suppressNextClick` 点击抑制、渲染与项目切换、主机厂增删）
 - 弹窗：`src/modules/home/lifecycle-dialogs.js`；样式：`src/lifecycle.css`（含共享 `lc-form` 表单类与 `lc-color-*` 颜色控件、右侧栏与待办样式，16949 弹窗复用 `lc-form` 等共享类）
 - 新增阶段字段 / 条目状态 / 目录按钮 / pin / 待办时同步改渲染、模型、`scripts/lifecycle-smoke.js`、`scripts/lifecycle-model-check.js`、`scripts/home-files-smoke.js`、`scripts/home-insights-check.js` 与 `scripts/home-insights-smoke.js`

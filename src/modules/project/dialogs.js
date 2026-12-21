@@ -387,69 +387,10 @@
     return dialog;
   }
 
-  /** 项目信息弹窗：主机厂 + 手动状态（进行中 / 已完成 / 已归档） */
-  function openProjectInfoDialog(opts) {
-    var o = opts || {};
-    var project = o.project || {};
-    var NM = root.WBHomeProjectNavModel;
-    var labels = NM ? NM.STATUS_LABEL : { doing: '进行中', done: '已完成', archived: '已归档' };
-    var body = el('div', 'sf-body');
-    body.appendChild(
-      el('p', 'sf-hint', '修改主机厂与项目状态；状态手动选择，决定首页左侧导航栏的「进行中 / 已完成 / 已归档」筛选。')
-    );
-    var customerInput = el('input', 'fd-input proj-info-customer');
-    customerInput.type = 'text';
-    customerInput.maxLength = 20;
-    customerInput.spellcheck = false;
-    customerInput.value = typeof project.customer === 'string' ? project.customer : '';
-    customerInput.placeholder = '例如：北汽（可留空，归入未分组）';
-    customerInput.setAttribute('list', 'proj-customer-list');
-    var dl = el('datalist');
-    dl.id = 'proj-customer-list';
-    (Array.isArray(o.customers) ? o.customers : []).forEach(function (c) {
-      var opt = el('option');
-      opt.value = c;
-      dl.appendChild(opt);
-    });
-    body.appendChild(fieldRow('主机厂', customerInput, null));
-    body.appendChild(dl);
-    var select = el('select', 'lc-select proj-info-status');
-    ['doing', 'done', 'archived'].forEach(function (k) {
-      var opt = el('option', null, labels[k] || k);
-      opt.value = k;
-      select.appendChild(opt);
-    });
-    select.value = project.status === 'done' || project.status === 'archived' ? project.status : 'doing';
-    body.appendChild(fieldRow('项目状态', select, null));
-    var dialog = O.ui.openDialog({
-      title: '项目信息',
-      body: body,
-      width: 460,
-      footer: [
-        { label: '取消', onClick: function () {} },
-        {
-          label: '保存',
-          primary: true,
-          onClick: function () {
-            var val = { customer: customerInput.value.trim().slice(0, 20), status: select.value };
-            dialog.close();
-            if (typeof o.onSubmit === 'function') o.onSubmit(val);
-          },
-        },
-      ],
-    });
-    var buttons = dialog.footer.querySelectorAll('button');
-    if (buttons[0]) buttons[0].onclick = dialog.close;
-    customerInput.focus();
-    customerInput.select();
-    return dialog;
-  }
-
   root.WBProjectDialogs = {
     sanitizeProjectName: sanitizeProjectName,
     projectNameError: projectNameError,
     openNewProjectDialog: openNewProjectDialog,
-    openProjectInfoDialog: openProjectInfoDialog,
     openTagDialog: openTagDialog,
     confirm: confirm,
     message: message,

@@ -11,6 +11,8 @@
   var WB = root.Workbench;
   var O = root.WBOverlay;
   var KM = root.WBKnowledgeModel;
+  var LM = root.WBLifecycleModel;
+  var AL = root.WBLifecycleAlerts;
   var D = root.WBKnowledgeDialogs;
 
   var ctx = null;
@@ -51,6 +53,11 @@
     var list = (data() && data().projects) || [];
     for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === id) return list[i].name || '未命名项目';
     return '';
+  }
+  function projectStatusLabel(p) {
+    var d = data() || {};
+    var lc = LM ? LM.normalizeLifecycle(p && p.lifecycle, d.settings && d.settings.template16949) : null;
+    return KM.statusLabel(AL && lc ? AL.projectStatus(lc) : 'doing');
   }
   function findRef(sourceId, refId) {
     var list = (data() && data().projects) || [];
@@ -150,7 +157,7 @@
         return (
           '<div class="kn-proj">' +
           '<div class="kn-proj-main">' +
-          '<div class="kn-proj-name">' + esc(p.name || '未命名项目') + ' <span class="kn-badge kn-badge-soft">' + esc(KM.statusLabel(KM.normalizeStatus(p.status))) + '</span></div>' +
+          '<div class="kn-proj-name">' + esc(p.name || '未命名项目') + ' <span class="kn-badge kn-badge-soft">' + esc(projectStatusLabel(p)) + '</span></div>' +
           '<div class="kn-proj-sub">' + esc((p.customer || '').trim() || '未分组') + ' · 参考 ' + outN + ' 条 · 被参考 ' + inN + ' 条</div>' +
           '</div>' +
           '<div class="kn-proj-acts">' +
@@ -191,7 +198,7 @@
         );
       });
     });
-    return rows.length ? rows.join('') : '<div class="kn-empty">还没有参考关系。点右上角「添加参考」，或到项目页顶部下拉的「参考项目…」里添加。</div>';
+    return rows.length ? rows.join('') : '<div class="kn-empty">还没有参考关系。点右上角「添加参考」，或在项目管理页右侧「参考项目」窄轨里添加。</div>';
   }
 
   function render() {

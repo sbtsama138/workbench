@@ -370,6 +370,9 @@
     var prevScroll = rootEl.querySelector('.lc-scroll');
     var scrollLeft = prevScroll ? prevScroll.scrollLeft : 0;
     var scrollTop = prevScroll ? prevScroll.scrollTop : 0;
+    var pid = p && p.id ? p.id : '';
+    var prevPid = rootEl.__wbLcPid || '';
+    var shouldCenterToday = !prevScroll || prevPid !== pid;
     var hasDirPaths = lc.items.some(function (it) {
       return !!(it && typeof it.path === 'string' && it.path.trim());
     });
@@ -430,12 +433,22 @@
     pageEl.innerHTML = html.join('');
     var nextScroll = pageEl.querySelector('.lc-scroll');
     if (nextScroll) {
-      if (scrollLeft) nextScroll.scrollLeft = scrollLeft;
+      rootEl.__wbLcPid = pid;
+      if (shouldCenterToday && pid) {
+        // 刚进首页/切换项目：把「今天」竖线滚到可视区正中（冻结名称列不算在内）；时间轴到头时自然贴边
+        var viewW = nextScroll.clientWidth;
+        var target = tl.todayX + labelW / 2 - viewW / 2;
+        var maxLeft = Math.max(0, nextScroll.scrollWidth - viewW);
+        nextScroll.scrollLeft = Math.max(0, Math.min(maxLeft, target));
+      } else if (scrollLeft) {
+        nextScroll.scrollLeft = scrollLeft;
+      }
       if (scrollTop) nextScroll.scrollTop = scrollTop;
     }
   }
 
   function renderEmpty(rootEl) {
+    rootEl.__wbLcPid = '';
     rootEl.innerHTML = [
       '<div class="lc-empty">',
       '<div class="lc-empty-card">',

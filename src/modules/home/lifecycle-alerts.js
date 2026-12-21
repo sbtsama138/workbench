@@ -57,6 +57,24 @@
     return sortAlerts(out);
   }
   /** 当前项目的全部超期项（交付物 + 标记），按超期天数倒序 */
+  /**
+   * 项目状态自动判定：今天超过最后阶段结束日且所有交付物都已勾完成 → done；
+   * 其余（含过了结束日但还有未勾交付物）→ doing（未勾项继续进超期报警）。
+   */
+  function projectStatus(lc, today) {
+    var stages = lc && Array.isArray(lc.stages) ? lc.stages : [];
+    var lastEnd = '';
+    stages.forEach(function (s) {
+      if (s && D.isValidDate(s.end) && (!lastEnd || s.end > lastEnd)) lastEnd = s.end;
+    });
+    var t = D.isValidDate(today) ? today : D.todayStr();
+    if (!lastEnd || !(t > lastEnd)) return 'doing';
+    var items = lc && Array.isArray(lc.items) ? lc.items : [];
+    for (var i = 0; i < items.length; i++) {
+      if (!items[i] || items[i].status !== 'done') return 'doing';
+    }
+    return 'done';
+  }
   function collectAlerts(lc, today) {
     var items = overdueItems(lc, today);
     var pins = overduePins(lc, today);
@@ -68,5 +86,5 @@
     });
   }
 
-  return { progressOf: progressOf, overdueItems: overdueItems, overduePins: overduePins, collectAlerts: collectAlerts };
+  return { progressOf: progressOf, projectStatus: projectStatus, overdueItems: overdueItems, overduePins: overduePins, collectAlerts: collectAlerts };
 });

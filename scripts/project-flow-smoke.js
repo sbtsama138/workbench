@@ -711,15 +711,7 @@ async function mainFlow() {
   const barName2 = await run("(function(){ var n = document.querySelector('.proj-bar-name'); return n ? n.textContent : ''; })()");
   check(S7, '重启后项目名仍在', barName2 === projName, '期望 ' + projName + '，实际 ' + barName2);
   const metaBefore = diskProject();
-  check(S7, '新建项目默认主机厂为空、状态为进行中（doing）', !!metaBefore && metaBefore.customer === '' && metaBefore.status === 'doing', JSON.stringify(metaBefore && { c: metaBefore.customer, s: metaBefore.status }));
-  const barPress = "var b=document.querySelector('.proj-bar-btn'); var o={bubbles:true,cancelable:true,button:0}; b.dispatchEvent(new MouseEvent('mousedown',o)); b.dispatchEvent(new MouseEvent('mouseup',o)); return true;";
-  await run("(function(){" + barPress + "})()");
-  await waitFor(async () => run("[].slice.call(document.querySelectorAll('.wb-menu-item')).some(function(n){return n.textContent.indexOf('项目信息')!==-1;})"), 3000);
-  const infoClicked = await run("(function(){ var it=[].slice.call(document.querySelectorAll('.wb-menu-item')).filter(function(n){return n.textContent.indexOf('项目信息')!==-1;})[0]; if(!it) return false; it.click(); return true; })()");
-  const infoShown = await waitFor(async () => (await dialogTitle()) === '项目信息', 3000);
-  const infoFilled = await run("(function(){ var c=document.querySelector('.wb-dialog .proj-info-customer'); var s=document.querySelector('.wb-dialog .proj-info-status'); if(!c||!s) return false; c.value='北汽'; s.value='archived'; var b=document.querySelectorAll('.wb-dialog-foot button'); b[b.length-1].click(); return true; })()");
-  const infoSaved = await waitFor(() => { const p=diskProject(); return p && p.customer==='北汽' && p.status==='archived' ? p : null; }, 4000);
-  check(S7, '项目下拉「项目信息…」可修改主机厂与手动状态并落盘', !!infoClicked && infoShown && infoFilled && !!infoSaved, JSON.stringify({ clicked: infoClicked, shown: infoShown, saved: infoSaved && { c: infoSaved.customer, s: infoSaved.status } }));
+  check(S7, '新建项目默认主机厂为空（旧 status 字段兼容保留为 doing，界面状态改由甘特自动判定）', !!metaBefore && metaBefore.customer === '' && metaBefore.status === 'doing', JSON.stringify(metaBefore && { c: metaBefore.customer, s: metaBefore.status }));
   const after = diskProject();
   const idx = after && Array.isArray(after.tags) ? after.tags.map((t) => t.index) : [];
   check(

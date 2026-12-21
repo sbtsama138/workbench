@@ -229,6 +229,26 @@
     topBtn = null;
     topHandler = null;
   }
+  function moveProjectCustomer(projectId, name) {
+    if (!CUST) return Promise.resolve({ ok: false, error: '主机厂模型未加载' });
+    var target = NAVM ? NAVM.cleanCustomer(name) : String(name || '').trim().slice(0, 20);
+    if (!target || !projectId) return Promise.resolve({ ok: false, error: '主机厂名称无效' });
+    return storage
+      .update(
+        function (draft) {
+          var hit = null;
+          (draft.projects || []).forEach(function (p) {
+            if (p && p.id === projectId) hit = p;
+          });
+          if (!hit) throw new Error('项目不存在');
+          hit.customer = target;
+        },
+        { source: 'home:project-customer' }
+      )
+      .then(function (res) {
+        return res && res.ok ? { ok: true } : { ok: false, error: (res && res.error) || '保存失败' };
+      });
+  }
   function removeCustomer(name) {
     if (!CUST) return;
     storage
@@ -256,7 +276,7 @@
         click: ctx.safe(onClick, 'home:click'),
       };
       root.addEventListener('click', handlers.click);
-      if (NAV) navCtl = NAV.create({ onSwitch: actions.switchProject, onAddCustomer: addCustomer, onRemoveCustomer: removeCustomer });
+      if (NAV) navCtl = NAV.create({ onSwitch: actions.switchProject, onAddCustomer: addCustomer, onRemoveCustomer: removeCustomer, onMoveProject: moveProjectCustomer });
       bindDrag();
       bindPinUi();
       filesCtl = FILES ? FILES.attach(root, {}) : null;

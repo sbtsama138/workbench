@@ -16,7 +16,7 @@
 
   var MAX_PART = 40;
   var MAX_NOTE = 200;
-  var STATUS_LABEL = { doing: '进行中', done: '已完成', archived: '已归档' };
+  var STATUS_LABEL = { doing: '进行中', done: '已完成' };
 
   function str(v, max) {
     var s = v === undefined || v === null ? '' : String(v).trim();
@@ -25,8 +25,9 @@
   function own(obj, key) {
     return !!obj && Object.prototype.hasOwnProperty.call(obj, key);
   }
+  /** 兼容旧调用（界面状态由生命周期自动判定，见 lifecycle-model.projectStatus） */
   function normalizeStatus(v) {
-    return v === 'done' || v === 'archived' ? v : 'doing';
+    return v === 'done' ? 'done' : 'doing';
   }
 
   /** 单条参考关系清洗：缺 id / targetId 丢弃；自引用丢弃；字段截断 */

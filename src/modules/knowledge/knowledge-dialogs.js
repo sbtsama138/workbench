@@ -1,8 +1,9 @@
 /**
  * 知识库 · 参考关系弹窗
  * ---------------------------------------------------------------
- * openRefDialog：选择「哪个项目参考了哪个项目」+ 可选零件/结构 + 说明（新增/编辑共用）。
- * openRefsForProject：项目下拉「参考项目…」入口，查看/新增/编辑/删除当前项目的参考关系；
+ * openRefDialog：选择「哪个项目参考了哪个项目」+ 可选零件/结构 + 说明（新增/编辑共用）；
+ *   项目管理页参考抽屉与知识库页面共用这一套编辑弹窗，保存后由知识库自动同步。
+ * openRefsForProject：知识库页「参考项目…」入口，查看/新增/编辑/删除指定项目的参考关系；
  *   写入只走 WB.storage.update()，知识库笔记由 knowledge-bridge 自动同步。
  */
 (function (root) {
@@ -213,7 +214,7 @@
       );
   }
 
-  /** 项目级参考管理弹窗（项目下拉「参考项目…」） */
+  /** 项目级参考管理弹窗（知识库页「参考项目…」入口；项目管理页参考抽屉复用上面的编辑弹窗） */
   function openRefsForProject(projectId) {
     var storage = WB && WB.storage;
     if (!storage || !storage.get()) return;

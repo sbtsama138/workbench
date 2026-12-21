@@ -304,6 +304,31 @@ app.whenReady().then(async () => {
   check('底栏（状态栏与总线消息）已删除；工作台日期位于左侧深色侧栏左下角显示「今天 YYYY-MM-DD」',
     headInfo.topBarCount === 0 && headInfo.busNode === 0 && headInfo.dateText === '今天 ' + today && headInfo.dateInSidebarLeftBottom === true, JSON.stringify({ dateText: headInfo.dateText, inSidebar: headInfo.dateInSidebarLeftBottom, topBar: headInfo.topBarCount }));
 
+  // 1.8 进入首页：甘特横向自动把「今天」放到可视区正中（左侧冻结名称列不计）；同项目重渲染保持手工滚动
+  const centerInfo = await run(`(function(){
+    var scroll=document.querySelector('.lc-scroll');
+    var chart=document.querySelector('.lc-chart');
+    var line=document.querySelector('.lc-today-line');
+    var sr=scroll.getBoundingClientRect(), lr=line.getBoundingClientRect();
+    var labelW=parseFloat(getComputedStyle(chart).getPropertyValue('--lc-label-w'))||0;
+    var viewCenter=sr.left+labelW+(sr.width-labelW)/2;
+    var lineCenter=lr.left+lr.width/2;
+    var max=Math.max(0, scroll.scrollWidth-scroll.clientWidth);
+    return { diff:Math.abs(lineCenter-viewCenter), scrollLeft:scroll.scrollLeft, max:max, labelW:labelW, viewCenter:viewCenter, lineCenter:lineCenter };
+  })()`);
+  const atEdge = centerInfo.scrollLeft <= 0.5 || centerInfo.scrollLeft >= centerInfo.max - 0.5;
+  check('进入首页：甘特横向自动让「今天」竖线居中（扣掉左侧冻结名称列；时间轴短或到头时允许贴边）',
+    centerInfo.diff <= 2 || (atEdge && centerInfo.diff <= centerInfo.labelW), JSON.stringify(centerInfo));
+  await run("document.querySelector('.lc-scroll').scrollLeft=120");
+  await click('.lc-group-toggle[data-group="gA"]');
+  await sleep(160);
+  const keptCollapse = await run("document.querySelector('.lc-scroll').scrollLeft");
+  await click('.lc-group-toggle[data-group="gA"]');
+  await sleep(160);
+  const keptExpand = await run("document.querySelector('.lc-scroll').scrollLeft");
+  await run("document.querySelector('.lc-scroll').scrollLeft=0");
+  check('同项目重渲染（折叠/展开分组）保持手工滚动位置，不跳回「今天」', keptCollapse === 120 && keptExpand === 120, JSON.stringify({ keptCollapse, keptExpand }));
+
   // 2. 甘特横向/纵向滚动左列冻结 + 名称左端对齐
   const frozen = await run(`(function(){
     var scroll=document.querySelector('.lc-scroll');

@@ -25,7 +25,7 @@
 
   var GEN_MARK = '<!-- wb:generated -->';
   var UNGROUPED = '未分组';
-  var STATUS_LABEL = (KM && KM.STATUS_LABEL) || { doing: '进行中', done: '已完成', archived: '已归档' };
+  var STATUS_LABEL = (KM && KM.STATUS_LABEL) || { doing: '进行中', done: '已完成' };
 
   function str(v, max) {
     var s = v === undefined || v === null ? '' : String(v).trim();
@@ -139,6 +139,7 @@
       items: items,
       summary: summary,
       stats: stats,
+      status: AL ? AL.projectStatus(lc, today) : 'doing',
     };
   }
   function itemProgress(it, today) {
@@ -240,7 +241,7 @@
       var name = oneLine(p.name) || '未命名项目';
       var cust = groupNameOf(p);
       var custNote = customerByName[cust];
-      var status = KM ? KM.normalizeStatus(p.status) : p.status === 'done' || p.status === 'archived' ? p.status : 'doing';
+      var status = info.status;
       var meta = {
         类型: '项目',
         项目: name,
@@ -386,7 +387,7 @@
           var info = infoById[p.id];
           var pName = oneLine(p.name) || '未命名项目';
           var stage = info.summary.currentName ? ' · ' + info.summary.currentName + '（' + (info.summary.currentIndex + 1) + '/' + info.summary.stageCount + '）' : '';
-          var line = '- ' + wikilink(info.key + '-总览', pName) + ' — ' + statusLabel(KM ? KM.normalizeStatus(p.status) : p.status) + stage;
+          var line = '- ' + wikilink(info.key + '-总览', pName) + ' — ' + statusLabel(info.status) + stage;
           home.push(line);
           cLines.push(line);
         });

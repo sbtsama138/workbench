@@ -69,7 +69,11 @@ function tmpDir(prefix) {
 // ---------------- 2. 笔记生成 ----------------
 function makeData() {
   const base = 1765000000000;
-  function mk(id, name, customer, status) {
+  const tpl = LM.defaultTemplate16949();
+  const curLc = LM.buildLifecycle(tpl, '2026-12-20');
+  const pastLc = LM.buildLifecycle(tpl, '2026-09-01');
+  pastLc.items.forEach((it) => { it.status = 'done'; });
+  function mk(id, name, customer, status, lc) {
     return {
       id: id,
       name: name,
@@ -83,14 +87,15 @@ function makeData() {
       tags: [],
       sections: [],
       orphanIndexes: [],
-      lifecycle: LM.buildLifecycle(LM.defaultTemplate16949(), LM.todayStr()),
+      lifecycle: lc,
       refs: [],
     };
   }
-  const a = mk('p1', '前保险杠项目', '北汽', 'doing');
-  const b = mk('p2', '门板项目', '北汽', 'done');
+  // 旧手动 status 故意写反：a 写 done 但今天未过最后阶段 → 进行中；b 写 doing 但过期且交付物全勾 → 已完成
+  const a = mk('p1', '前保险杠项目', '北汽', 'done', curLc);
+  const b = mk('p2', '门板项目', '北汽', 'doing', pastLc);
   a.refs = [{ id: 'r1', targetId: 'p2', part: '前保卡扣', note: '沿用了卡扣布置', createdAt: base }];
-  return { settings: { template16949: LM.defaultTemplate16949() }, customers: ['北汽', '空组'], projects: [a, b], activeProjectId: 'p1' };
+  return { settings: { template16949: tpl }, customers: ['北汽', '空组'], projects: [a, b], activeProjectId: 'p1' };
 }
 {
   const data = makeData();
@@ -105,6 +110,7 @@ function makeData() {
   check('主机厂笔记文件名与 wikilink 目标一致（Obsidian 可按文件名解析）', byRel['主页.md'].includes('[[主机厂-北汽|北汽]]') && byRel[a.overview].includes('[[主机厂-北汽|北汽]]'));
   check('自动笔记都带生成标记', built.notes.every((n) => n.content.indexOf(Notes.GEN_MARK) !== -1));
   check('项目总览包含客户、状态、资料目录、回工作台链接和当前阶段', byRel[a.overview].includes('北汽') && byRel[a.overview].includes('进行中') && byRel[a.overview].includes('D:\\Projects\\p1') && byRel[a.overview].includes('workbench://project/p1') && byRel[a.overview].includes('当前阶段') && byRel[a.overview].includes('[[主机厂-北汽|北汽]]'), byRel[a.overview].slice(0, 400));
+  check('知识库状态自动判定（忽略旧手动 status）：未过期进行中，过期且交付物全勾已完成', byRel[a.overview].includes('- 状态：进行中') && byRel[b.overview].includes('- 状态：已完成') && byRel['主页.md'].includes('门板项目]] — 已完成'), byRel[b.overview].slice(0, 400));
   check('参考关系双向写入：参考方→被参考方，被参考方列出被参考', byRel[a.references].includes('门板项目') && byRel[a.references].includes('前保卡扣') && byRel[b.references].includes('前保险杠项目') && byRel[b.references].includes('沿用了卡扣布置') && byRel['参考关系总览.md'].includes('前保险杠项目') && byRel['参考关系总览.md'].includes('门板项目'));
   check('检查表按类别列出交付物状态', byRel[a.checklist].includes('客户技术要求') && byRel[a.checklist].includes('**进行中** 人机') && byRel[a.checklist].includes('DFMEA'));
   check('主页含空主机厂占位与项目条目', byRel['主页.md'].includes('空组') && byRel['主页.md'].includes('暂无项目') && byRel['主页.md'].includes('门板项目'));

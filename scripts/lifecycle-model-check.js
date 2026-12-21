@@ -653,21 +653,32 @@ function main() {
   const cleared = CFGX.clearItemPathsUnder({ t_a: '2_WIP/01_2D', t_b: '2_WIP/01_2D' }, 't_a', '2_WIP/01_2D');
   ok('目录删除：清掉目标树等于/位于该目录的路径，保留其它树与兄弟目录', cleared.t_a === undefined && cleared.t_b === '2_WIP/01_2D' && CFGX.clearItemPathsUnder({ t_a: '2_WIP/01_2D_s' }, 't_a', '2_WIP/01_2D').t_a === '2_WIP/01_2D_s', cleared);
   const navTpl = LM.defaultTemplate16949();
-  const navBase = { id: 'p1', name: 'A项目', customer: ' 北汽 ', status: 'doing', lifecycle: LM.buildLifecycle(navTpl, '2026-06-01') };
+  function navLc(allDone) {
+    const lc = LM.buildLifecycle(navTpl, '2026-06-01');
+    if (allDone !== undefined) lc.items.forEach((it) => { it.status = allDone ? 'done' : 'todo'; });
+    return lc;
+  }
+  const navBase = { id: 'p1', name: 'A项目', customer: ' 北汽 ', status: 'archived', lifecycle: navLc(false) };
   const navProjects = [
     navBase,
-    { id: 'p2', name: 'B项目', customer: '零跑', status: 'done', lifecycle: LM.buildLifecycle(navTpl, '2026-06-01') },
-    { id: 'p3', name: 'C项目', customer: '', status: 'archived', lifecycle: LM.buildLifecycle(navTpl, '2026-06-01') },
-    { id: 'p4', name: 'D项目', customer: '北汽', status: 'bad', lifecycle: LM.buildLifecycle(navTpl, '2026-06-01') },
+    { id: 'p2', name: 'B项目', customer: '零跑', status: 'doing', lifecycle: navLc(true) },
+    { id: 'p3', name: 'C项目', customer: '', status: 'done', lifecycle: navLc() },
+    { id: 'p4', name: 'D项目', customer: '北汽', status: 'bad', lifecycle: navLc(false) },
   ];
-  const navState = NAVM.buildState(navProjects, navTpl, '2026-06-01');
+  const navState = NAVM.buildState(navProjects, navTpl, '2026-09-02');
   eq('导航模型：主机厂去空白分组（未分组排最后）', navState.groups.map((g) => g.name + ':' + g.count), ['北汽:2', '零跑:1', '未分组:1']);
-  ok('导航模型：客户数不含未分组、四类计数正确、非法状态回退进行中', navState.customerCount === 2 && JSON.stringify(navState.counts) === JSON.stringify({ all: 4, doing: 2, done: 1, archived: 1 }) && NAVM.normalizeStatus('bad') === 'doing', navState);
+  ok('导航模型：客户数不含未分组、自动状态计数（进行中 3 / 已完成 1，忽略旧手动状态）', navState.customerCount === 2 && JSON.stringify(navState.counts) === JSON.stringify({ all: 4, doing: 3, done: 1 }) && NAVM.normalizeStatus('bad') === 'doing' && NAVM.normalizeStatus('archived') === 'doing', navState);
   const sumDoing = NAVM.summaryOf(navBase, navTpl, '2026-06-01');
   const sumOver = NAVM.summaryOf(navBase, navTpl, '2026-09-02');
   const sumDone = NAVM.summaryOf(navProjects[1], navTpl, '2026-09-02');
-  const sumArch = NAVM.summaryOf(navProjects[2], navTpl, '2026-06-01');
-  ok('卡片摘要：进行中/超期/已完成/已归档的剩余天数文案与阶段名、交付物计数', sumDoing.remainText === '剩 83 天' && sumDoing.over === false && sumOver.remainText === '超期 10 天' && sumOver.over === true && sumDone.remainText === '已完成' && sumArch.remainText === '已归档' && sumDoing.stageName === 'M0' && sumDoing.doneCount === 0 && sumDoing.itemCount === 31, { sumDoing, sumOver, sumDone, sumArch });
+  const sumDoneEarly = NAVM.summaryOf(navProjects[1], navTpl, '2026-06-01');
+  const sumUndonePast = NAVM.summaryOf(navProjects[2], navTpl, '2026-09-02');
+  ok('卡片摘要：进行中/超期/已完成文案；过期但交付物未勾完仍算进行中·超期，全勾完才已完成，未过期即使全勾完也仍进行中',
+    sumDoing.remainText === '剩 83 天' && sumDoing.over === false && sumOver.remainText === '超期 10 天' && sumOver.over === true &&
+    sumDone.remainText === '已完成' && sumDone.status === 'done' && sumDone.over === false &&
+    sumDoneEarly.remainText === '剩 83 天' && sumDoneEarly.status === 'doing' &&
+    sumUndonePast.status === 'doing' && sumUndonePast.remainText === '超期 10 天' && sumUndonePast.over === true &&
+    sumDoing.stageName === 'M0' && sumDoing.doneCount === 0 && sumDoing.itemCount === 31, { sumDoing, sumOver, sumDone, sumDoneEarly, sumUndonePast });
   const fDone = NAVM.filterGroups(navState, '', 'done');
   const fOem = NAVM.filterGroups(navState, '零跑', 'all');
   const fName = NAVM.filterGroups(navState, 'A项', 'all');

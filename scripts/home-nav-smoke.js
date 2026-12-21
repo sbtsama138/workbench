@@ -37,7 +37,13 @@ app.on('window-all-closed', () => {});
 
 const seed = store.defaultData();
 const tpl = seed.settings.template16949;
-function mk(id, name, customer, status) {
+const today = LM.todayStr();
+function pastLifecycle(allDone) {
+  const lc = LM.buildLifecycle(tpl, LM.addDays(today, -100));
+  lc.items.forEach((it) => { it.status = allDone ? 'done' : 'todo'; });
+  return lc;
+}
+function mk(id, name, customer, status, lc) {
   return {
     id: id,
     name: name,
@@ -51,10 +57,15 @@ function mk(id, name, customer, status) {
     tags: [],
     sections: [],
     orphanIndexes: [],
-    lifecycle: LM.buildLifecycle(tpl, LM.todayStr()),
+    lifecycle: lc || LM.buildLifecycle(tpl, today),
   };
 }
-seed.projects = [mk('p1', '冒烟项目', '北汽', 'doing'), mk('p2', '零跑侧围项目', '零跑', 'done'), mk('p3', '旧归档项目', '', 'archived')];
+// 旧 status 故意写乱：界面应按甘特自动判（p1 进行中、p2 超期且全部勾完→已完成、p3 超期仍有未勾→进行中·超期）
+seed.projects = [
+  mk('p1', '冒烟项目', '北汽', 'archived'),
+  mk('p2', '零跑侧围项目', '零跑', 'doing', pastLifecycle(true)),
+  mk('p3', '超期遗留项目', '', 'done', pastLifecycle(false)),
+];
 seed.activeProjectId = 'p1';
 inst.save(seed);
 
@@ -100,6 +111,9 @@ function dlgErr() {
 }
 function dlgClick(label) {
   return run("(function(){ var bs=[].slice.call(document.querySelectorAll('.wb-dialog-foot button')); var b=bs.filter(function(x){ return x.textContent.trim()===" + JSON.stringify(label) + "; })[0]; if(!b) return false; b.click(); return true; })()");
+}
+function clickMenuExact(label) {
+  return run("(function(){ var b=[].slice.call(document.querySelectorAll('.wb-menu-item')).filter(function(n){ return n.textContent.trim()===" + JSON.stringify(label) + "; })[0]; if(!b || b.disabled) return false; b.click(); return true; })()");
 }
 
 ipcMain.handle('store:load', () => inst.load());
@@ -151,7 +165,7 @@ app.whenReady().then(async () => {
     p1Group && p1Group.open === true && p1Group.cards[0].active === true && p1Group.cards[0].text.indexOf('进行中') !== -1 && p1Group.cards[0].text.indexOf('剩') !== -1 && p1Group.cards[0].text.indexOf('交付物 0/31') !== -1 &&
     navShape.groups.filter(function (g) { return g.name === '零跑'; })[0].open === false && navShape.activeCard === 'p1', JSON.stringify(navShape));
   const chipsText = navShape.chips.map(function (c) { return c.text; }).join('|');
-  check('状态筛选计数：全部3 / 进行中1 / 已完成1 / 已归档1，默认「全部」选中', chipsText === '全部3|进行中1|已完成1|已归档1' && navShape.chips[0].active === true, chipsText);
+  check('状态筛选计数：全部3 / 进行中2 / 已完成1（无已归档），默认「全部」选中', chipsText === '全部3|进行中2|已完成1' && navShape.chips[0].active === true && navShape.chips.every(function (c) { return c.val !== 'archived'; }), chipsText);
 
   // 2. 折叠 / 展开主机厂组
   await click('.pn-group[data-name="零跑"]');
@@ -164,19 +178,25 @@ app.whenReady().then(async () => {
   await sleep(120);
   check('主机厂组可折叠 / 展开（零跑展开出 1 张卡片、北汽折叠后 0 张再展开恢复）', zeroOpen === 1 && beiqiClosed === 0, JSON.stringify({ zeroOpen: zeroOpen, beiqiClosed: beiqiClosed }));
 
-  // 3. 筛选：已完成 / 已归档 / 全部
+  // 3. 筛选：已完成 / 进行中 / 全部
   await click('.pn-chip[data-val="done"]');
   await sleep(150);
   const doneFilter = await run("(function(){ return { groups: [].slice.call(document.querySelectorAll('.pn-branch .pn-group')).map(function(g){return g.dataset.name;}), cards: [].slice.call(document.querySelectorAll('.pn-card')).map(function(c){return c.dataset.id;}) }; })()");
-  await click('.pn-chip[data-val="archived"]');
+  const doneCardText = await run("(function(){ var c=document.querySelector('.pn-card'); return c ? c.textContent.replace(/\\s+/g,' ').trim() : ''; })()");
+  await click('.pn-chip[data-val="doing"]');
   await sleep(150);
-  const archFilter = await run("(function(){ return { groups: [].slice.call(document.querySelectorAll('.pn-branch .pn-group')).map(function(g){return g.dataset.name;}), cards: [].slice.call(document.querySelectorAll('.pn-card')).map(function(c){return c.dataset.id;}) }; })()");
+  const doingFilter = await run("(function(){ return { groups: [].slice.call(document.querySelectorAll('.pn-branch .pn-group')).map(function(g){return g.dataset.name;}), cards: [].slice.call(document.querySelectorAll('.pn-card')).map(function(c){return c.dataset.id;}) }; })()");
+  const doingCardTexts = await run("[].slice.call(document.querySelectorAll('.pn-card')).map(function(c){ return c.dataset.id + ':' + c.textContent.replace(/\\s+/g,' ').trim(); })");
   await click('.pn-chip[data-val="all"]');
   await sleep(120);
-  check('状态筛选：已完成 → 仅零跑组 p2 且自动展开；已归档 → 仅未分组 p3', doneFilter.groups.join(',') === '零跑' && doneFilter.cards.join(',') === 'p2' && archFilter.groups.join(',') === '未分组' && archFilter.cards.join(',') === 'p3', JSON.stringify({ doneFilter: doneFilter, archFilter: archFilter }));
+  check('状态筛选：已完成 → 仅零跑组 p2；进行中 → 北汽 p1 + 未分组 p3', doneFilter.groups.join(',') === '零跑' && doneFilter.cards.join(',') === 'p2' && doingFilter.groups.join(',') === '北汽,未分组' && doingFilter.cards.join(',') === 'p1,p3', JSON.stringify({ doneFilter: doneFilter, doingFilter: doingFilter }));
+  check('自动状态（忽略旧手动 status）：过期且交付物全勾 → 已完成；过期仍有未勾 → 仍进行中并显示超期',
+    doneCardText.indexOf('已完成') !== -1 && doneCardText.indexOf('超期') === -1 &&
+    doingCardTexts.some(function (t) { return t.indexOf('p3:') === 0 && t.indexOf('进行中') !== -1 && t.indexOf('超期') !== -1; }),
+    JSON.stringify({ doneCardText: doneCardText, doingCardTexts: doingCardTexts }));
 
   // 4. 搜索：项目名 / 主机厂名 / 无结果
-  await setVal('.pn-search', '旧归档');
+  await setVal('.pn-search', '超期遗留');
   await sleep(150);
   const searchProject = await run("(function(){ return { groups: [].slice.call(document.querySelectorAll('.pn-branch .pn-group')).map(function(g){return g.dataset.name;}), cards: [].slice.call(document.querySelectorAll('.pn-card')).map(function(c){return c.dataset.id;}) }; })()");
   await setVal('.pn-search', '零跑');
@@ -236,11 +256,64 @@ app.whenReady().then(async () => {
   await dlgClick('知道了');
   await sleep(120);
   const afterBlock = await run("(function(){ return { dlg: document.querySelectorAll('.wb-dialog').length, hasBeiqi: !!document.querySelector('.pn-branch[data-group-name=\"北汽\"]') }; })()");
-  check('有项目的主机厂禁止移除：弹窗提示先在项目信息改主机厂，确认后分组与数据都不变', blockText.indexOf('还有 1 个项目') !== -1 && afterBlock.dlg === 0 && afterBlock.hasBeiqi === true && disk().customers.join(',') === '吉利', JSON.stringify({ blockText, afterBlock }));
+  check('有项目的主机厂禁止移除：弹窗提示先在首页导航移动项目，确认后分组与数据都不变', blockText.indexOf('还有 1 个项目') !== -1 && blockText.indexOf('移到其他主机厂') !== -1 && afterBlock.dlg === 0 && afterBlock.hasBeiqi === true && disk().customers.join(',') === '吉利', JSON.stringify({ blockText, afterBlock }));
   // 移除空组：直接移除并重渲染
   await click('.pn-branch[data-group-name="吉利"] .pn-remove');
   const removedCust = await waitFor(async () => { const d = disk(); const none = await run("!document.querySelector('.pn-branch[data-group-name=\"吉利\"]')"); const cnt = await run("document.querySelector('.pn-count').textContent"); return d.customers.length === 0 && none === true && cnt === '2 家' ? d : null; }, 4000);
   check('移除空主机厂：数据移除并消失、主机厂数回到 2 家、原项目不变', !!removedCust && disk().projects.length === 3, JSON.stringify({ removedCust: !!removedCust, projects: disk().projects.map((p) => p.id + ':' + p.customer) }));
+
+  // 8. 主机厂移动：卡片悬停按钮下拉（固定勾选列）→ 选已有主机厂 / 新建主机厂；拖拽卡片到另一主机厂
+  const moveBtnOk = await run("!!document.querySelector('.pn-card-move[data-id=\"p1\"]')");
+  await click('.pn-card-move[data-id="p1"]');
+  const moveMenu = await waitFor(async () => {
+    const m = await run("(function(){ var menu=document.querySelector('.wb-menu'); if(!menu) return null; var items=[].slice.call(menu.querySelectorAll('.wb-menu-item')).map(function(b){ var l=b.querySelector('.wb-menu-label'); return { text:(l||b).textContent.trim(), left:l?Math.round(l.getBoundingClientRect().left):0, disabled:!!b.disabled, check:!!b.querySelector('.wb-menu-check-ico') }; }); return items.length ? { checkable:menu.classList.contains('wb-menu-checkable'), items:items } : null; })()");
+    return m && m.items.length ? m : null;
+  }, 3000);
+  const sameLeft = !!moveMenu && moveMenu.items.every((it) => it.left === moveMenu.items[0].left);
+  check('换主机厂菜单：固定勾选列对齐、当前主机厂打勾禁用、可新建主机厂', !!moveBtnOk && !!moveMenu && moveMenu.checkable === true && sameLeft &&
+    moveMenu.items.map((x) => x.text).join('|') === '北汽|零跑|＋ 新建主机厂…' && moveMenu.items[0].check === true && moveMenu.items[0].disabled === true,
+    JSON.stringify(moveMenu));
+  await run("(function(){ var b=[].slice.call(document.querySelectorAll('.wb-menu-item')).filter(function(n){ return n.textContent.trim()==='零跑'; })[0]; if(b) b.click(); return !!b; })()");
+  const movedToZero = await waitFor(async () => {
+    const d = disk();
+    const p1 = d.projects.find((p) => p.id === 'p1');
+    const inGroup = await run("(function(){ var br=[].slice.call(document.querySelectorAll('.pn-branch')).filter(function(x){return x.dataset.groupName==='零跑';})[0]; return !!br && [].slice.call(br.querySelectorAll('.pn-card')).some(function(c){ return c.dataset.id==='p1'; }); })()");
+    return p1 && p1.customer === '零跑' && inGroup ? true : null;
+  }, 4000);
+  check('选择已有主机厂：项目立即移入该组并落盘（卡片自动出现在目标主机厂下）', !!movedToZero, JSON.stringify({ c: disk().projects.find((p) => p.id === 'p1').customer }));
+  await click('.pn-card-move[data-id="p1"]');
+  await waitFor(async () => (await run("document.querySelectorAll('.wb-menu .wb-menu-item').length")) >= 2, 3000);
+  await clickMenuExact('＋ 新建主机厂…');
+  const newCustDlg = await waitFor(async () => (await dlgTitle()) === '添加主机厂', 3000);
+  await setVal('.wb-dialog .pn-customer-input', '比亚迪');
+  await dlgClick('添加');
+  const movedNew = await waitFor(async () => {
+    const d = disk();
+    const p1 = d.projects.find((p) => p.id === 'p1');
+    const inGroup = await run("(function(){ var br=[].slice.call(document.querySelectorAll('.pn-branch')).filter(function(x){return x.dataset.groupName==='比亚迪';})[0]; return !!br && [].slice.call(br.querySelectorAll('.pn-card')).some(function(c){ return c.dataset.id==='p1'; }); })()");
+    return p1 && p1.customer === '比亚迪' && d.customers.indexOf('比亚迪') !== -1 && inGroup ? true : null;
+  }, 5000);
+  check('换主机厂菜单里新建「比亚迪」：先加入主机厂列表，再把项目移入该组', !!newCustDlg && !!movedNew, JSON.stringify({ customers: disk().customers, p1: disk().projects.find((p) => p.id === 'p1').customer }));
+  const dragRes = await run(`(function(){
+    var dt = new DataTransfer();
+    var wrap = document.querySelector('.pn-card-wrap[data-project-id="p2"]');
+    var branch = [].slice.call(document.querySelectorAll('.pn-branch')).filter(function(b){ return b.dataset.groupName === '比亚迪'; })[0];
+    if (!wrap || !branch) return 'missing';
+    var target = branch.querySelector('.pn-group');
+    wrap.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    target.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    wrap.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    return 'ok';
+  })()`);
+  const draggedMoved = await waitFor(async () => {
+    const d = disk();
+    const p2 = d.projects.find((p) => p.id === 'p2');
+    const n = await run("(function(){ var br=[].slice.call(document.querySelectorAll('.pn-branch')).filter(function(x){return x.dataset.groupName==='比亚迪';})[0]; return br ? br.querySelectorAll('.pn-card').length : 0; })()");
+    return p2 && p2.customer === '比亚迪' && n === 2 ? true : null;
+  }, 4000);
+  check('拖拽项目卡片到另一主机厂标题：项目移到目标主机厂并落盘', dragRes === 'ok' && !!draggedMoved, JSON.stringify({ dragRes, p2: disk().projects.find((p) => p.id === 'p2').customer }));
+
   check('无渲染进程报错', errors.length === 0, errors.join(' | '));
   finish();
 }).catch((e) => {

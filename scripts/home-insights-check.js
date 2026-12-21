@@ -215,7 +215,9 @@ function main() {
   eq('removeCustomer 不区分大小写、保序、不改原数组', Customers.removeCustomer(['北汽', 'GEELY', '零跑'], 'geely'), ['北汽', '零跑']);
   const navT = LM.defaultTemplate16949();
   const mkP = (id, name, customer, status) => ({ id, name, customer, status, lifecycle: LM.buildLifecycle(navT, '2026-03-01') });
-  const navProjects2 = [mkP('a1', '项目甲', '北汽', 'doing'), mkP('a2', '项目乙', '零跑', 'done'), mkP('a3', '项目丙', '', 'doing')];
+  const navProjects2 = [mkP('a1', '项目甲', '北汽', 'doing'), mkP('a2', '项目乙', '零跑', 'doing'), mkP('a3', '项目丙', '', 'doing')];
+  navProjects2[1].lifecycle = LM.buildLifecycle(navT, '2025-12-01');
+  navProjects2[1].lifecycle.items.forEach((it) => { it.status = 'done'; });
   const stC = NAVM.buildState(navProjects2, navT, '2026-03-01', ['吉利', '北汽']);
   eq('显式主机厂在前（含 0 项目空组），项目新名称按首次出现随后，未分组最后', stC.groups.map((g) => g.name + ':' + g.count), ['吉利:0', '北汽:1', '零跑:1', '未分组:1']);
   eq('customerCount 含显式空组（3 家，不含未分组）', stC.customerCount, 3);

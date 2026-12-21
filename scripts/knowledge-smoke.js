@@ -190,6 +190,81 @@ app.whenReady().then(async () => {
   await click('#home-open-obsidian');
   const homeOpened = await waitFor(async () => opened.length > beforeHomeOpen && opened[opened.length - 1].indexOf(encodeURIComponent('前保险杠项目-总览.md')) !== -1, 6000);
   check('首页「在 Obsidian 打开」按钮同步并打开当前项目笔记', !!homeBtn && !!homeOpened, JSON.stringify(opened.slice(-2)));
+
+  // 5.5 项目管理：顶部项目下拉重做 + 右侧参考项目窄轨/抽屉
+  await click('#nav button[data-id="project"]');
+  const railReady = await waitFor(async () => {
+    const r = await run("(function(){ var r=document.querySelector('.proj-ref-rail'), d=document.querySelector('.proj-ref-drawer'), dock=document.querySelector('.proj-dock'); if(!r||!d||!dock) return null; var rr=r.getBoundingClientRect(), dr=dock.getBoundingClientRect(); return { out:r.querySelector('[data-ref-count=\"out\"]').textContent, inn:r.querySelector('[data-ref-count=\"in\"]').textContent, gap:Math.round(dr.top-rr.bottom), align:Math.round(rr.right-dr.right), hidden:d.hidden }; })()");
+    return r && r.out === '1' && r.inn === '0' ? r : null;
+  }, 6000);
+  check('参考项目窄轨：紧贴右下工具栏正上方（间距 16px、右缘对齐），显示 参考 1 / 被参考 0，抽屉初始收起',
+    !!railReady && railReady.gap === 16 && railReady.align === 0 && railReady.hidden === true, JSON.stringify(railReady));
+  await run("(function(){var b=document.querySelector('.proj-bar-btn'); var o={bubbles:true,cancelable:true,button:0}; b.dispatchEvent(new MouseEvent('mousedown',o)); b.dispatchEvent(new MouseEvent('mouseup',o)); return true;})()");
+  const barMenu = await waitFor(async () => {
+    const m = await run("(function(){ var menu=document.querySelector('.wb-menu'); if(!menu) return null; var items=[].slice.call(menu.querySelectorAll('.wb-menu-item')).map(function(b){ var l=b.querySelector('.wb-menu-label'); return { text:(l||b).textContent.trim(), left:l?Math.round(l.getBoundingClientRect().left):0, check:!!b.querySelector('.wb-menu-check-ico') }; }); return items.length ? { checkable:menu.classList.contains('wb-menu-checkable'), items:items } : null; })()");
+    return m ? m : null;
+  }, 4000);
+  const barItems = barMenu ? barMenu.items : [];
+  const barAligned = barItems.length > 1 && barItems.every((it) => it.left === barItems[0].left);
+  check('顶部项目下拉：固定勾选列对齐，只留项目列表（当前项打勾）+ 新建项目 + 删除当前项目，无项目信息/参考项目',
+    !!barMenu && barMenu.checkable === true && barAligned && barItems.map((x) => x.text).join('|') === '前保险杠项目|门板项目|＋ 新建项目…|删除当前项目…' &&
+    barItems[0].check === true && barItems[1].check === false && barItems.every((x) => x.text.indexOf('项目信息') === -1 && x.text.indexOf('参考项目') === -1), JSON.stringify(barMenu));
+  await run("window.WBOverlay.ui.closeMenus()");
+  await click('.proj-ref-rail-btn');
+  const drawerOpen = await waitFor(async () => {
+    const info = await run("(function(){ var d=document.querySelector('.proj-ref-drawer'), r=document.querySelector('.proj-ref-rail'), dock=document.querySelector('.proj-dock'); if(!d||d.hidden) return null; var dr=d.getBoundingClientRect(), rr=r.getBoundingClientRect(), dk=dock.getBoundingClientRect(); return { text:d.textContent.replace(/\\s+/g,' ').trim(), rightAdj:Math.abs(dr.right-rr.left)<=1, bottomAdj:Math.abs(dr.bottom-rr.bottom)<=1, noDock:dr.bottom<=dk.top+1 }; })()");
+    return info && info.text.indexOf('门板项目') !== -1 ? info : null;
+  }, 3000);
+  check('参考抽屉：从窄轨左侧滑出、底边与窄轨平齐、不盖住右下工具栏，显示参考项目与零件/说明',
+    !!drawerOpen && drawerOpen.rightAdj && drawerOpen.bottomAdj && drawerOpen.noDock && drawerOpen.text.indexOf('前保卡扣结构') !== -1 && drawerOpen.text.indexOf('沿用了卡扣布置') !== -1 && drawerOpen.text.indexOf('暂无项目参考本项目') !== -1, JSON.stringify(drawerOpen));
+  await run("(function(){ var b=document.querySelector('.proj-ref-drawer [data-ref-act=\"jump\"]'); if(!b) return false; b.click(); return true; })()");
+  const jumpedToP2 = await waitFor(async () => {
+    const d = disk();
+    const counts = await run("(function(){ return { active:!!document.querySelector('.proj-bar-name') && document.querySelector('.proj-bar-name').textContent, out:document.querySelector('.proj-ref-rail [data-ref-count=\"out\"]').textContent, inn:document.querySelector('.proj-ref-rail [data-ref-count=\"in\"]').textContent }; })()");
+    return d.activeProjectId === 'p2' && counts.active === '门板项目' && counts.out === '0' && counts.inn === '1' ? counts : null;
+  }, 5000);
+  check('点参考项目行跳转到目标项目，窄轨计数随当前项目刷新为 参考 0 / 被参考 1', !!jumpedToP2, JSON.stringify(jumpedToP2));
+  await click('.proj-ref-rail-btn');
+  await waitFor(async () => (await run("!document.querySelector('.proj-ref-drawer').hidden && document.querySelector('.proj-ref-drawer').textContent.indexOf('前保险杠项目') !== -1")), 3000);
+  await run("(function(){ var b=document.querySelector('.proj-ref-drawer [data-ref-list=\"in\"] [data-ref-act=\"jump\"]'); if(b) b.click(); return !!b; })()");
+  await waitFor(async () => disk().activeProjectId === 'p1', 4000);
+  // 编辑参考项目（通过抽屉）
+  await click('.proj-ref-rail-btn');
+  await waitFor(async () => (await run("!document.querySelector('.proj-ref-drawer').hidden")), 3000);
+  await run("(function(){ var b=document.querySelector('.proj-ref-drawer [data-ref-act=\"edit\"]'); if(b) b.click(); return !!b; })()");
+  const editDlg = await waitFor(async () => (await dlgTitle()) === '编辑参考关系', 3000);
+  await setVal('.wb-dialog .fd-input', '仪表板卡扣');
+  await dlgClick('保存');
+  const editedRef = await waitFor(() => {
+    const d = disk();
+    const p1 = d.projects.find((p) => p.id === 'p1');
+    return p1 && p1.refs && p1.refs[0] && p1.refs[0].part === '仪表板卡扣' ? p1.refs[0] : null;
+  }, 4000);
+  check('参考抽屉「编辑」：复用参考关系弹窗，保存后落盘更新零件/结构', !!editDlg && !!editedRef, JSON.stringify(editedRef));
+  // 删除参考项目（通过抽屉）
+  await click('.proj-ref-rail-btn');
+  await waitFor(async () => (await run("!document.querySelector('.proj-ref-drawer').hidden")), 3000);
+  await run("(function(){ var b=document.querySelector('.proj-ref-drawer [data-ref-act=\"del\"]'); if(b) b.click(); return !!b; })()");
+  const delConfirm = await waitFor(async () => (await dlgTitle()) === '删除参考关系', 3000);
+  await dlgClick('删除');
+  const refDeleted = await waitFor(() => {
+    const p1 = disk().projects.find((p) => p.id === 'p1');
+    return p1 && p1.refs && p1.refs.length === 0 ? p1 : null;
+  }, 4000);
+  check('参考抽屉「删除」：确认后删除该条参考关系并落盘', !!delConfirm && !!refDeleted, JSON.stringify({ deleted: !!refDeleted }));
+  // 重新添加参考项目（通过抽屉）
+  await click('.proj-ref-rail-btn');
+  await waitFor(async () => (await run("!document.querySelector('.proj-ref-drawer').hidden")), 3000);
+  await run("(function(){ var b=document.querySelector('.proj-ref-drawer [data-ref-act=\"add\"]'); if(b) b.click(); return !!b; })()");
+  const addDlg = await waitFor(async () => (await dlgTitle()) === '添加参考关系', 3000);
+  await setVal('.wb-dialog .fd-input', '前保卡扣结构');
+  await dlgClick('添加');
+  const refAdded = await waitFor(() => {
+    const p1 = disk().projects.find((p) => p.id === 'p1');
+    return p1 && p1.refs && p1.refs.length === 1 && p1.refs[0].targetId === 'p2' ? p1.refs[0] : null;
+  }, 4000);
+  check('参考抽屉「添加参考项目」：复用添加弹窗，保存后落盘并重新出现在列表', !!addDlg && !!refAdded, JSON.stringify(refAdded));
+
   const dialogApi = await run("(function(){ if(!window.WBKnowledgeDialogs||typeof window.WBKnowledgeDialogs.openRefsForProject!=='function') return ''; window.WBKnowledgeDialogs.openRefsForProject('p1'); return 'ok'; })()");
   const manageShown = await waitFor(async () => (await dlgTitle()) === '参考项目', 3000);
   const manageText = await run("(document.querySelector('.wb-dialog')||{}).textContent||''");

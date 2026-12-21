@@ -4,7 +4,8 @@
  * 固定在视口：挂 document.body（.module-host 的入场动画带 transform，
  * 放容器里 position:fixed 会错位）。模块卸载时必须 destroy() 摘掉。
  *
- * 点击弹下拉：项目列表（当前项打勾）+「＋ 新建项目…」。
+ * 点击弹下拉：项目列表（当前项打勾）+「＋ 新建项目…」/「删除当前项目…」。
+ * 主机厂在首页左侧导航改，参考项目在项目管理页右侧窄轨看，此处不放入口。
  * 项目未绑定目录时旁边出现「未设置目录」标记，点击直接进选目录流程。
  */
 (function (root) {
@@ -65,7 +66,8 @@
       var items = projects.map(function (p) {
         var current = p.id === activeId;
         return {
-          label: (current ? '✓ ' : '　') + (p.name || '未命名项目'),
+          label: p.name || '未命名项目',
+          check: current,
           onClick: function () {
             if (current) return;
             if (typeof options.onSwitchProject === 'function') options.onSwitchProject(p.id);
@@ -78,22 +80,8 @@
           if (typeof options.onNewProject === 'function') options.onNewProject();
         },
       });
-      // 项目信息 / 删除入口只对「有当前项目」时出现：没有项目就没什么可改可删的
+      // 删除入口只对「有当前项目」时出现：没有项目就没什么可删的
       if (activeId) {
-        items.push({
-          label: '项目信息…',
-          onClick: function () {
-            if (root.WBProjectInfo && typeof root.WBProjectInfo.open === 'function') root.WBProjectInfo.open();
-          },
-        });
-        items.push({
-          label: '参考项目…',
-          onClick: function () {
-            if (root.WBKnowledgeDialogs && typeof root.WBKnowledgeDialogs.openRefsForProject === 'function') {
-              root.WBKnowledgeDialogs.openRefsForProject(activeId);
-            }
-          },
-        });
         items.push({
           label: '删除当前项目…',
           danger: true,

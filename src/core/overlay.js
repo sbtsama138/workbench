@@ -188,15 +188,32 @@
   }
 
   /**
-   * 锚点下拉菜单。items: [{label, danger?, onClick}]
+   * 锚点下拉菜单。items: [{label, danger?, check?, onClick}]
+   * check 为 true/false 时菜单启用固定勾选列（所有名字同一左边界）；不传则保持纯文本老样子。
    * opts 可选：{left, top, align}，用于右键菜单按坐标定位（此时 anchor 可为 null）
    */
   function dropdown(anchor, items, opts) {
     closeMenus();
     var menu = el('div', 'wb-menu');
+    var checkable = items.some(function (item) {
+      return item && (item.check === true || item.check === false);
+    });
+    if (checkable) menu.classList.add('wb-menu-checkable');
     items.forEach(function (item) {
-      var btn = el('button', 'wb-menu-item' + (item.danger ? ' is-danger' : '') + (item.current ? ' is-current' : ''), item.label);
+      var btn = el('button', 'wb-menu-item' + (item.danger ? ' is-danger' : '') + (item.current ? ' is-current' : ''), checkable ? '' : item.label);
       btn.type = 'button';
+      if (checkable) {
+        var mark = el('span', 'wb-menu-check');
+        if (item.check === true) {
+          var tick = el('img', 'wb-menu-check-ico');
+          tick.src = '../assets/icons/check.png';
+          tick.alt = '';
+          tick.draggable = false;
+          mark.appendChild(tick);
+        }
+        btn.appendChild(mark);
+        btn.appendChild(el('span', 'wb-menu-label', item.label));
+      }
       if (item.current) {
         btn.disabled = true;
         btn.setAttribute('aria-current', 'true');

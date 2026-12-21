@@ -2,11 +2,11 @@
  * 首页 · 左侧项目导航栏纯逻辑（UMD，Node 可 require，渲染层挂 window.WBHomeProjectNavModel）
  * ---------------------------------------------------------------
  * 只算数据、不碰 DOM：
- *   - 项目状态：all manual —— doing（进行中）| done（已完成）| archived（已归档），缺省/非法按 doing
+ *   - 项目状态自动判定：今天超过最后阶段结束日且交付物全部勾完 → done（已完成），否则 doing（进行中；未完成项照常超期报警）
  *   - 主机厂：project.customer（清洗去空白，空值归「未分组」）
  *   - 卡片摘要：当前阶段、距最后阶段结束的剩余/超期天数、交付物完成数（来自 lifecycle）
  *   - 分组 / 筛选计数 / 搜索筛选（搜索同时匹配主机厂名与项目名）
- * 状态口径与 project/model、project-info 弹窗、store 迁移共用这一份。
+ * 旧数据里的 project.status 手动手动字段不再读取（迁移时兜底清掉 archived）。
  */
 (function (root, factory) {
   'use strict';
@@ -14,13 +14,15 @@
   if (!LM && typeof module !== 'undefined' && module.exports) LM = require('./lifecycle-model.js');
   var CUST = root && root.WBHomeCustomers ? root.WBHomeCustomers : null;
   if (!CUST && typeof module !== 'undefined' && module.exports) CUST = require('./customers-model.js');
-  var api = factory(LM, CUST);
+  var AL = root && root.WBLifecycleAlerts ? root.WBLifecycleAlerts : null;
+  if (!AL && typeof module !== 'undefined' && module.exports) AL = require('./lifecycle-alerts.js');
+  var api = factory(LM, CUST, AL);
   if (root) root.WBHomeProjectNavModel = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-})(typeof window !== 'undefined' ? window : null, function (LM, CUST) {
+})(typeof window !== 'undefined' ? window : null, function (LM, CUST, AL) {
   'use strict';
-  var STATUSES = ['doing', 'done', 'archived'];
-  var STATUS_LABEL = { doing: '进行中', done: '已完成', archived: '已归档' };
+  var STATUSES = ['doing', 'done'];
+  var STATUS_LABEL = { doing: '进行中', done: '已完成' };
   var UNGROUPED = '未分组';
   var CUSTOMER_MAX = 20;
 
@@ -28,8 +30,9 @@
     var s = v === undefined || v === null ? '' : String(v).trim();
     return max && s.length > max ? s.slice(0, max) : s;
   }
+  /** 兼容旧调用：只认 done，其余（含历史 archived）按 doing */
   function normalizeStatus(v) {
-    return STATUSES.indexOf(v) === -1 ? 'doing' : v;
+    return v === 'done' ? 'done' : 'doing';
   }
   function cleanCustomer(v) {
     var s = str(v, CUSTOMER_MAX);
@@ -42,10 +45,10 @@
   /** 单项目卡片摘要 */
   function summaryOf(project, template, today) {
     var p = project || {};
-    var status = normalizeStatus(p.status);
     var lc = LM ? LM.normalizeLifecycle(p.lifecycle, template, today) : null;
     var stages = lc && LM ? LM.sortStages(lc.stages) : [];
     var items = lc && Array.isArray(lc.items) ? lc.items : [];
+    var status = AL && lc ? AL.projectStatus(lc, today) : 'doing';
     var doneCount = 0;
     items.forEach(function (it) {
       if (it && it.status === 'done') doneCount++;
@@ -59,8 +62,7 @@
       if (LM.isValidDate(lastEnd) && LM.isValidDate(today)) remainDays = LM.daysBetween(today, lastEnd);
     }
     var remainText = '';
-    if (status === 'archived') remainText = '已归档';
-    else if (status === 'done') remainText = '已完成';
+    if (status === 'done') remainText = '已完成';
     else if (remainDays !== null) remainText = remainDays >= 0 ? '剩 ' + remainDays + ' 天' : '超期 ' + -remainDays + ' 天';
     return {
       id: str(p.id),
@@ -72,7 +74,7 @@
       stageName: stageName,
       remainDays: remainDays,
       remainText: remainText,
-      over: status === 'doing' && remainDays !== null && remainDays < 0,
+      over: status !== 'done' && remainDays !== null && remainDays < 0,
       doneCount: doneCount,
       itemCount: items.length,
       createdAt: Number(p.createdAt) || 0,
@@ -90,7 +92,7 @@
    */
   function buildState(projects, template, today, customers) {
     var list = Array.isArray(projects) ? projects : [];
-    var counts = { all: 0, doing: 0, done: 0, archived: 0 };
+    var counts = { all: 0, doing: 0, done: 0 };
     var named = [];
     var ungrouped = [];
     var byKey = {};

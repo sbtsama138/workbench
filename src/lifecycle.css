@@ -202,7 +202,14 @@
 .pn-group-chev { width: 16px; height: 16px; flex: 0 0 auto; opacity: 0.55; transform: rotate(-90deg); transition: transform 0.12s; }
 .pn-group-chev.is-open { transform: none; }
 .pn-items { display: flex; flex-direction: column; gap: 4px; padding: 0 0 4px 8px; }
+.pn-card-wrap { position: relative; }
+.pn-card-wrap.is-dragging { opacity: 0.45; }
 .pn-card { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 6px 7px; text-align: left; background: #fbfcfe; border: 1px solid var(--line-soft); border-radius: 8px; cursor: pointer; }
+.pn-card-wrap:hover .pn-badge, .pn-card-wrap:focus-within .pn-badge { opacity: 0; }
+.pn-card-move { position: absolute; top: 5px; right: 5px; z-index: 2; padding: 1px 5px; font-size: 10px; line-height: 16px; color: var(--brand-dark); background: #fff; border: 1px solid rgba(37, 99, 235, 0.36); border-radius: 5px; cursor: pointer; opacity: 0; pointer-events: none; white-space: nowrap; transition: opacity 0.12s; }
+.pn-card-wrap:hover .pn-card-move, .pn-card-wrap:focus-within .pn-card-move { opacity: 1; pointer-events: auto; }
+.pn-card-move:hover { background: var(--brand-soft); }
+.pn-branch.is-drop > .pn-branch-head .pn-group { background: var(--brand-soft); color: var(--brand-dark); box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.4); }
 .pn-card:hover { background: #fff; border-color: #cfd8e6; }
 .pn-card.is-active { background: var(--brand-soft); border-color: rgba(37, 99, 235, 0.45); box-shadow: inset 2px 0 0 var(--brand); }
 .pn-card-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
@@ -211,7 +218,6 @@
 .pn-badge { flex: 0 0 auto; padding: 0 5px; font-size: 10px; line-height: 16px; border-radius: 4px; white-space: nowrap; }
 .pn-badge.is-doing { color: var(--brand-dark); background: rgba(37, 99, 235, 0.12); }
 .pn-badge.is-done { color: var(--green); background: var(--green-soft); }
-.pn-badge.is-archived { color: var(--text-2); background: var(--gray-soft); }
 .pn-card-meta { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pn-card-meta b { font-weight: 500; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
 .pn-card-over { color: var(--red); }
