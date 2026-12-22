@@ -13,7 +13,7 @@
   var KM = root.WBKnowledgeModel;
   var LM = root.WBLifecycleModel;
   var AL = root.WBLifecycleAlerts;
-  var D = root.WBKnowledgeDialogs;
+  var StdUI = root.WBKnowledgeStandardUI;
 
   var ctx = null;
   var rootEl = null;
@@ -21,6 +21,8 @@
   var unsub = null;
   var clickHandler = null;
   var changeHandler = null;
+  var inputHandler = null;
+  var std = null;
   var localError = '';
   var localHint = '';
   var renderTimer = null;
@@ -49,24 +51,10 @@
   function data() {
     return ctx && ctx.storage && ctx.storage.get ? ctx.storage.get() : null;
   }
-  function projectName(id) {
-    var list = (data() && data().projects) || [];
-    for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === id) return list[i].name || '未命名项目';
-    return '';
-  }
   function projectStatusLabel(p) {
     var d = data() || {};
     var lc = LM ? LM.normalizeLifecycle(p && p.lifecycle, d.settings && d.settings.template16949) : null;
     return KM.statusLabel(AL && lc ? AL.projectStatus(lc) : 'doing');
-  }
-  function findRef(sourceId, refId) {
-    var list = (data() && data().projects) || [];
-    for (var i = 0; i < list.length; i++) {
-      if (!list[i] || list[i].id !== sourceId) continue;
-      var refs = KM.refsOf(list[i]);
-      for (var j = 0; j < refs.length; j++) if (refs[j].id === refId) return { project: list[i], ref: refs[j] };
-    }
-    return null;
   }
   function setError(msg) {
     localError = msg || '';
@@ -142,7 +130,7 @@
     list.forEach(function (p) {
       if (!p) return;
       KM.refsOf(p).forEach(function (r) {
-        incoming[r.targetId] = (incoming[r.targetId] || 0) + 1;
+        if ((r.kind || 'project') === 'project') incoming[r.targetId] = (incoming[r.targetId] || 0) + 1;
       });
     });
     var cfg = (bridge && bridge.getState().config) || {};
@@ -152,81 +140,50 @@
         return p && p.id;
       })
       .map(function (p) {
-        var outN = KM.refsOf(p).length;
+        var refs = KM.refsOf(p);
+        var outN = refs.filter(function (r) { return (r.kind || 'project') === 'project'; }).length;
+        var extN = refs.filter(function (r) { return r.kind === 'external'; }).length;
+        var stdN = refs.filter(function (r) { return r.kind === 'standard'; }).length;
         var inN = incoming[p.id] || 0;
+        var parts = ['参考项目 ' + outN + ' 条'];
+        if (extN) parts.push('外部参考 ' + extN + ' 条');
+        if (stdN) parts.push('标准件 ' + stdN + ' 个');
+        parts.push('被参考 ' + inN + ' 条');
         return (
           '<div class="kn-proj">' +
           '<div class="kn-proj-main">' +
           '<div class="kn-proj-name">' + esc(p.name || '未命名项目') + ' <span class="kn-badge kn-badge-soft">' + esc(projectStatusLabel(p)) + '</span></div>' +
-          '<div class="kn-proj-sub">' + esc((p.customer || '').trim() || '未分组') + ' · 参考 ' + outN + ' 条 · 被参考 ' + inN + ' 条</div>' +
+          '<div class="kn-proj-sub">' + esc((p.customer || '').trim() || '未分组') + ' · ' + esc(parts.join(' · ')) + '</div>' +
           '</div>' +
           '<div class="kn-proj-acts">' +
           '<button class="btn btn-sm" type="button" data-act="open-note" data-id="' + esc(p.id) + '"' + (hasVault ? '' : ' disabled') + '>在 Obsidian 打开</button>' +
-          '<button class="btn btn-sm" type="button" data-act="manage-ref" data-id="' + esc(p.id) + '">参考项目…</button>' +
           '</div></div>'
         );
       })
       .join('');
   }
 
-  function refRowsHtml() {
-    var d = data() || {};
-    var list = Array.isArray(d.projects) ? d.projects : [];
-    var byId = Object.create(null);
-    list.forEach(function (p) {
-      if (p && p.id) byId[p.id] = p;
-    });
-    var rows = [];
-    list.forEach(function (p) {
-      if (!p || !p.id) return;
-      KM.refsOf(p).forEach(function (r) {
-        var target = byId[r.targetId];
-        var detail = [];
-        if (r.part) detail.push('零件/结构：' + r.part);
-        if (r.note) detail.push('说明：' + r.note);
-        rows.push(
-          '<div class="kn-ref-row">' +
-            '<div class="kn-ref-info">' +
-            '<div class="kn-ref-main">' + esc(p.name || '未命名项目') + ' <span class="kn-arrow">→</span> ' + (target ? esc(target.name || '未命名项目') : '<span class="kn-muted">已删除项目</span>') + '</div>' +
-            (detail.length ? '<div class="kn-ref-sub">' + esc(detail.join('；')) + '</div>' : '') +
-            '</div>' +
-            '<div class="kn-ref-acts">' +
-            '<button class="np-mini" type="button" data-act="edit-ref" data-source="' + esc(p.id) + '" data-ref="' + esc(r.id) + '">编辑</button>' +
-            '<button class="np-mini is-danger" type="button" data-act="del-ref" data-source="' + esc(p.id) + '" data-ref="' + esc(r.id) + '">删除</button>' +
-            '</div>' +
-            '</div>'
-        );
-      });
-    });
-    return rows.length ? rows.join('') : '<div class="kn-empty">还没有参考关系。点右上角「添加参考」，或在项目管理页右侧「参考项目」窄轨里添加。</div>';
-  }
-
   function render() {
     if (!rootEl) return;
     var st = bridge ? bridge.getState() : { config: null, obsidian: {}, phase: 'idle' };
     var cfg = st.config || {};
-    var canAdd = ((data() || {}).projects || []).length > 1;
     rootEl.innerHTML =
       '<div class="kn-page">' +
       '<div class="kn-head">' +
       '<div class="kn-head-text"><h2 class="kn-title">知识库</h2>' +
-      '<p class="kn-sub">把工作台里的项目整理成 Obsidian 知识库：项目资料留在原目录，笔记自动同步，参考关系形成双向链接。</p></div>' +
+      '<p class="kn-sub">把工作台里的项目整理成 Obsidian 知识库：项目资料留在原目录，笔记自动同步，参考关系在项目管理页右侧「参考」里统一维护。</p></div>' +
       '<div class="kn-head-actions">' +
       '<button class="btn" type="button" data-act="sync"' + (cfg.vaultPath ? '' : ' disabled') + '>立即同步</button>' +
       '<button class="btn btn-primary" type="button" data-act="open-vault"' + (cfg.vaultPath ? '' : ' disabled') + '>打开知识库</button>' +
       '</div></div>' +
       '<section class="kn-card kn-status">' + statusHtml(st) + '</section>' +
-      '<div class="kn-grid">' +
       '<section class="kn-card kn-projects">' +
       '<div class="kn-card-head"><h3 class="kn-card-title">项目</h3><span class="kn-muted">共 ' + (((data() || {}).projects || []).length) + ' 个</span></div>' +
       '<div class="kn-proj-list">' + projectRowsHtml() + '</div>' +
       '</section>' +
-      '<section class="kn-card kn-refs">' +
-      '<div class="kn-card-head"><h3 class="kn-card-title">参考关系</h3>' +
-      '<button class="btn btn-sm" type="button" data-act="add-ref"' + (canAdd ? '' : ' disabled') + '>添加参考</button></div>' +
-      '<div class="kn-ref-list">' + refRowsHtml() + '</div>' +
-      '</section>' +
-      '</div></div>';
+      (std ? std.renderHtml() : '') +
+      '</div>';
+    if (std) std.ensureLoaded();
   }
 
   // ---------------- 动作 ----------------
@@ -296,57 +253,8 @@
       render();
     });
   }
-  function addRef() {
-    var list = ((data() || {}).projects || []).filter(function (p) { return p && p.id; });
-    if (list.length < 2) return;
-    D.openRefDialog({
-      projects: list,
-      onCancel: scheduleRender,
-      onSubmit: function (val) {
-        D.saveRef(val, '', val.sourceId).then(function (res) {
-          if (!res.ok) showMessage('保存失败', res.error);
-          scheduleRender();
-        });
-      },
-    });
-  }
-  function editRef(sourceId, refId) {
-    var hit = findRef(sourceId, refId);
-    var list = ((data() || {}).projects || []).filter(function (p) { return p && p.id; });
-    if (!hit) return;
-    D.openRefDialog({
-      projects: list,
-      sourceProjectId: sourceId,
-      editingId: refId,
-      initial: { targetId: hit.ref.targetId, part: hit.ref.part, note: hit.ref.note },
-      onCancel: scheduleRender,
-      onSubmit: function (val) {
-        D.saveRef(val, refId, sourceId).then(function (res) {
-          if (!res.ok) showMessage('保存失败', res.error);
-          scheduleRender();
-        });
-      },
-    });
-  }
-  function delRef(sourceId, refId) {
-    var srcName = projectName(sourceId);
-    O.ui
-      .confirm({
-        title: '删除参考关系',
-        message: '确定删除「' + (srcName || '该项目') + '」的这条参考关系吗？Obsidian 里的双向链接会随下次同步更新。',
-        confirmLabel: '删除',
-        danger: true,
-      })
-      .then(function (yes) {
-        if (!yes) return;
-        D.removeRef(sourceId, refId).then(function (res) {
-          if (!res.ok) showMessage('删除失败', res.error);
-          scheduleRender();
-        });
-      });
-  }
-
   function onClick(e) {
+    if (std && std.handleClick(e)) return;
     var node = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
     if (!node || node.tagName === 'INPUT') return;
     var act = node.getAttribute('data-act');
@@ -355,10 +263,9 @@
     else if (act === 'open-vault') openVault();
     else if (act === 'register-vault') registerVault();
     else if (act === 'open-note') openProject(node.getAttribute('data-id'));
-    else if (act === 'manage-ref') D.openRefsForProject(node.getAttribute('data-id'));
-    else if (act === 'add-ref') addRef();
-    else if (act === 'edit-ref') editRef(node.getAttribute('data-source'), node.getAttribute('data-ref'));
-    else if (act === 'del-ref') delRef(node.getAttribute('data-source'), node.getAttribute('data-ref'));
+  }
+  function onInput(e) {
+    if (std) std.handleInput(e);
   }
   function onChange(e) {
     var node = e.target;
@@ -387,13 +294,16 @@
         rootEl.innerHTML = '<div class="kn-page"><div class="kn-card"><div class="kn-empty">当前环境不支持知识库桥接（缺少桌面宿主通道）。</div></div></div>';
         return;
       }
+      std = StdUI ? StdUI.create({ bridge: bridge, storage: ctx.storage, rerender: scheduleRender }) : null;
       unsub = bridge.subscribe(function () {
         scheduleRender();
       });
       clickHandler = ctx.safe(onClick, 'knowledge:click');
       changeHandler = ctx.safe(onChange, 'knowledge:change');
+      inputHandler = ctx.safe(onInput, 'knowledge:input');
       rootEl.addEventListener('click', clickHandler);
       rootEl.addEventListener('change', changeHandler);
+      rootEl.addEventListener('input', inputHandler);
       if (ctx.bus && typeof ctx.bus.on === 'function') {
         ctx.bus.on('store:changed', ctx.safe(scheduleRender, 'knowledge:store'), { owner: ctx.id });
       }
@@ -413,12 +323,16 @@
       if (rootEl) {
         if (clickHandler) rootEl.removeEventListener('click', clickHandler);
         if (changeHandler) rootEl.removeEventListener('change', changeHandler);
+        if (inputHandler) rootEl.removeEventListener('input', inputHandler);
         rootEl.classList.remove('mod-knowledge');
         rootEl.innerHTML = '';
       }
       if (O && O.ui) O.ui.closeTransient();
       clickHandler = null;
       changeHandler = null;
+      inputHandler = null;
+      if (std) std.reset();
+      std = null;
       bridge = null;
       rootEl = null;
       ctx = null;

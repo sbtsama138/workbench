@@ -75,6 +75,11 @@ if (process.argv.indexOf('--wb-knowledge') !== -1) {
     detect: () => ipcRenderer.invoke('wb-knowledge:detect'),
     sync: (data) => ipcRenderer.invoke('wb-knowledge:sync', data),
     openNote: (notePath) => ipcRenderer.invoke('wb-knowledge:open-note', notePath),
+    pickStandardDir: () => ipcRenderer.invoke('wb-knowledge:pick-standard-dir'),
+    scanStandardParts: () => ipcRenderer.invoke('wb-knowledge:scan-standard-parts'),
+    createStandardCategory: (name) => ipcRenderer.invoke('wb-knowledge:create-standard-category', name),
+    organizeStandardFiles: (payload) => ipcRenderer.invoke('wb-knowledge:organize-standard-files', payload),
+    flattenStandardPart: (payload) => ipcRenderer.invoke('wb-knowledge:flatten-standard-part', payload),
     getOpenTarget: () => ipcRenderer.invoke('wb-knowledge:get-open-target'),
     onOpenTarget: (cb) => {
       if (typeof cb !== 'function') return;

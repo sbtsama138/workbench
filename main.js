@@ -41,6 +41,56 @@ let activeTreeDirs = treePreset.defaultTreeSeed().dirs;
 // 启动时 store.load() 的结果留给渲染层第一次 store:load 复用，避免首次创建 / 损坏恢复结果被提前消耗
 let bootResult = null;
 let bootPending = false;
+let nativeDialogDepth = 0;
+let blurBallTimer = null;
+
+/** 包一层系统对话框：弹框期间主窗口失焦不算真正离开，先不显示悬浮球 */
+function wrapNativeDialogs() {
+  ['showOpenDialog', 'showSaveDialog', 'showMessageBox'].forEach(function (name) {
+    const orig = dialog[name];
+    if (typeof orig !== 'function' || orig.__wbWrapped) return;
+    const wrapped = function () {
+      const args = arguments;
+      nativeDialogDepth++;
+      return Promise.resolve()
+        .then(function () {
+          return orig.apply(dialog, args);
+        })
+        .finally(function () {
+          nativeDialogDepth = Math.max(0, nativeDialogDepth - 1);
+          if (nativeDialogDepth === 0) {
+            setTimeout(function () {
+              if (isQuitting) return;
+              if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isFocused()) scheduleBallOnBlur();
+            }, 60);
+          }
+        });
+    };
+    wrapped.__wbWrapped = true;
+    dialog[name] = wrapped;
+  });
+}
+
+function cancelBallOnBlur() {
+  if (blurBallTimer) {
+    clearTimeout(blurBallTimer);
+    blurBallTimer = null;
+  }
+}
+
+/** 主窗口失焦/最小化后稍等片刻再显示悬浮球（短促闪失焦不打扰，系统弹框期间不显示） */
+function scheduleBallOnBlur() {
+  if (isQuitting || nativeDialogDepth > 0) return;
+  cancelBallOnBlur();
+  blurBallTimer = setTimeout(function () {
+    blurBallTimer = null;
+    if (isQuitting || nativeDialogDepth > 0 || !trayMgr) return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (typeof mainWindow.isVisible === 'function' && !mainWindow.isVisible()) return;
+    if (typeof mainWindow.isFocused === 'function' && mainWindow.isFocused()) return;
+    trayMgr.showBall();
+  }, 180);
+}
 
 function pickTreeDirs(data) {
   try {
@@ -253,7 +303,22 @@ function createWindow() {
   });
 
   win.on('show', () => {
+    cancelBallOnBlur();
     if (trayMgr) trayMgr.hideBall();
+  });
+  win.on('focus', () => {
+    cancelBallOnBlur();
+    if (trayMgr) trayMgr.hideBall();
+  });
+  win.on('blur', () => {
+    if (isQuitting) return;
+    if (nativeDialogDepth > 0) return;
+    scheduleBallOnBlur();
+  });
+  win.on('minimize', () => {
+    if (isQuitting) return;
+    if (nativeDialogDepth > 0) return;
+    scheduleBallOnBlur();
   });
 
   // 关闭窗口 -> 隐藏到托盘并显示悬浮球；真正退出走托盘「退出」/系统关机（isQuitting）
@@ -290,6 +355,7 @@ app.on('open-url', (evt, url) => {
 
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
+  wrapNativeDialogs();
   registerIpc();
   pendingOpenTarget = knowledgeObsidian.extractOpenTarget(process.argv);
   knowledgeMgr = knowledgeManager.createKnowledgeManager({

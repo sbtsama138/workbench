@@ -2,8 +2,12 @@
  * 知识库 · 纯逻辑（UMD，Node 可 require，渲染层挂 window.WBKnowledgeModel）
  * ---------------------------------------------------------------
  * 只管数据怎么清洗，不碰 DOM、不读写文件：
- *   - 项目参考关系 project.refs = [{ id, targetId, part, note, createdAt }]（目标项目 + 可选零件/结构 + 说明）
- *   - 知识库偏好（主进程单独存 knowledge-prefs.json）：vaultPath / autoSync / lastSyncAt / projectFolders
+ *   - 项目参考关系 project.refs = [{ id, kind, ... , createdAt }]
+ *       kind=project  : 工作台内的另一个项目 { targetId, part, note }
+ *       kind=external : 外部项目 { name, customer, path, part, note }
+ *       kind=standard : 标准件库里的标准件 { category, name, note }
+ *   - 知识库偏好（主进程单独存 knowledge-prefs.json）：
+ *       vaultPath / autoSync / lastSyncAt / projectFolders / standardPartsPath
  * 项目 refs 由 lib/project-meta.js 在 store.migrate 中静默补齐，不进 validateShape、不改数据版本。
  */
 (function (root, factory) {
@@ -16,7 +20,12 @@
 
   var MAX_PART = 40;
   var MAX_NOTE = 200;
+  var MAX_NAME = 60;
+  var MAX_CUSTOMER = 20;
+  var MAX_PATH = 1024;
   var STATUS_LABEL = { doing: '进行中', done: '已完成' };
+  var REF_KINDS = ['project', 'external', 'standard'];
+  var REF_KIND_LABEL = { project: '工作台项目', external: '外部参考', standard: '标准件' };
 
   function str(v, max) {
     var s = v === undefined || v === null ? '' : String(v).trim();
@@ -30,21 +39,41 @@
     return v === 'done' ? 'done' : 'doing';
   }
 
-  /** 单条参考关系清洗：缺 id / targetId 丢弃；自引用丢弃；字段截断 */
+  /** 单条参考关系清洗：缺必要字段丢弃；自引用（仅项目类）丢弃；字段截断 */
   function cleanRef(raw, projectId) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     var id = str(raw.id, 80);
-    var targetId = str(raw.targetId, 80);
-    if (!id || !targetId) return null;
-    if (projectId && targetId === projectId) return null;
+    if (!id) return null;
+    var kind = raw.kind === 'external' || raw.kind === 'standard' ? raw.kind : 'project';
     var createdAt = Number(raw.createdAt);
-    return {
-      id: id,
-      targetId: targetId,
-      part: str(raw.part, MAX_PART),
-      note: str(raw.note, MAX_NOTE),
-      createdAt: isFinite(createdAt) && createdAt > 0 ? Math.round(createdAt) : 0,
-    };
+    createdAt = isFinite(createdAt) && createdAt > 0 ? Math.round(createdAt) : 0;
+    var part = str(raw.part, MAX_PART);
+    var note = str(raw.note, MAX_NOTE);
+    if (kind === 'project') {
+      var targetId = str(raw.targetId, 80);
+      if (!targetId) return null;
+      if (projectId && targetId === projectId) return null;
+      return { id: id, kind: 'project', targetId: targetId, part: part, note: note, createdAt: createdAt };
+    }
+    if (kind === 'external') {
+      var name = str(raw.name, MAX_NAME);
+      var path = str(raw.path, MAX_PATH);
+      if (!name || !path) return null;
+      return {
+        id: id,
+        kind: 'external',
+        name: name,
+        customer: str(raw.customer, MAX_CUSTOMER),
+        path: path,
+        part: part,
+        note: note,
+        createdAt: createdAt,
+      };
+    }
+    var category = str(raw.category, MAX_NAME);
+    var partName = str(raw.name, MAX_NAME);
+    if (!category || !partName) return null;
+    return { id: id, kind: 'standard', category: category, name: partName, note: note, createdAt: createdAt };
   }
 
   /** 规范化参考数组：丢弃非法项/自引用/重复 id，保持顺序 */
@@ -64,16 +93,7 @@
   function ensureProjectRefs(project) {
     if (!project || typeof project !== 'object') return false;
     var norm = normalizeRefs(project.refs, str(project.id, 80));
-    var cur = project.refs;
-    var same = Array.isArray(cur) && cur.length === norm.length;
-    for (var i = 0; same && i < norm.length; i++) {
-      var a = cur[i];
-      var b = norm[i];
-      same =
-        !!a && a.id === b.id && a.targetId === b.targetId && a.part === b.part && a.note === b.note &&
-        Number(a.createdAt) === b.createdAt;
-    }
-    if (same) return false;
+    if (JSON.stringify(norm) === JSON.stringify(project.refs)) return false;
     project.refs = norm;
     return true;
   }
@@ -81,20 +101,24 @@
   /** 新建参考关系（id 由调用方传入，如 storage.uid('ref')） */
   function makeRef(input, id, now) {
     var src = input && typeof input === 'object' ? input : {};
-    var ref = cleanRef(
+    return cleanRef(
       {
         id: id || src.id,
+        kind: src.kind,
         targetId: src.targetId,
+        name: src.name,
+        customer: src.customer,
+        path: src.path,
+        category: src.category,
         part: src.part,
         note: src.note,
         createdAt: now || src.createdAt || Date.now(),
       },
       ''
     );
-    return ref;
   }
 
-  /** 参考是否指向存在的项目（供清理/显示用） */
+  /** 参考数组（已清洗） */
   function refsOf(project) {
     return normalizeRefs(project && project.refs, str(project && project.id, 80));
   }
@@ -112,6 +136,7 @@
     var last = Number(src.lastSyncAt);
     return {
       vaultPath: str(src.vaultPath, 1024),
+      standardPartsPath: str(src.standardPartsPath, 1024),
       autoSync: src.autoSync !== false,
       lastSyncAt: isFinite(last) && last > 0 ? Math.round(last) : 0,
       projectFolders: folders,
@@ -135,7 +160,12 @@
   return {
     MAX_PART: MAX_PART,
     MAX_NOTE: MAX_NOTE,
+    MAX_NAME: MAX_NAME,
+    MAX_CUSTOMER: MAX_CUSTOMER,
+    MAX_PATH: MAX_PATH,
     STATUS_LABEL: STATUS_LABEL,
+    REF_KINDS: REF_KINDS,
+    REF_KIND_LABEL: REF_KIND_LABEL,
     str: str,
     own: own,
     normalizeStatus: normalizeStatus,

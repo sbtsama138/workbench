@@ -199,6 +199,21 @@
       return openNote(res.homeNote);
     });
   }
+  // ---------------- 标准件库 ----------------
+  function invoke(name, arg) {
+    return Promise.resolve()
+      .then(function () {
+        if (!api || typeof api[name] !== 'function') return { ok: false, error: '当前环境不支持标准件库（缺少桌面通道）' };
+        return api[name](arg);
+      })
+      .catch(function (err) {
+        return { ok: false, error: (err && err.message) || '操作失败' };
+      });
+  }
+  function saveStandardDir(dirPath) {
+    return saveConfig({ standardPartsPath: dirPath || '' });
+  }
+
   function subscribe(fn) {
     if (typeof fn !== 'function') return function () {};
     listeners.push(fn);
@@ -290,6 +305,22 @@
     openProject: openProject,
     openVault: openVault,
     openNote: openNote,
+    pickStandardDir: function () {
+      return invoke('pickStandardDir');
+    },
+    saveStandardDir: saveStandardDir,
+    scanStandardParts: function () {
+      return invoke('scanStandardParts');
+    },
+    createStandardCategory: function (name) {
+      return invoke('createStandardCategory', name);
+    },
+    organizeStandardFiles: function (payload) {
+      return invoke('organizeStandardFiles', payload);
+    },
+    flattenStandardPart: function (payload) {
+      return invoke('flattenStandardPart', payload);
+    },
     subscribe: subscribe,
     getState: snapshotState,
   };

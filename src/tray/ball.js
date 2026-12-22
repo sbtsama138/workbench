@@ -246,6 +246,13 @@
     }
   });
 
+  // ---------------- 右键菜单：打开工作台 / 退出工作台 ----------------
+  ball.addEventListener('contextmenu', function (e) {
+    e.preventDefault();
+    if (dragging) return;
+    if (typeof api.showMenu === 'function') api.showMenu();
+  });
+
   // ---------------- 球：按住拖动 / 未拖动视为单击 ----------------
   ball.addEventListener('pointerdown', function (e) {
     if (e.button !== 0) return;
@@ -264,10 +271,14 @@
     } catch (_) {}
 
     function onMove(ev) {
-      if (Math.abs(ev.screenX - startX) > 4 || Math.abs(ev.screenY - startY) > 4) localMoved = true;
+      if (Math.abs(ev.screenX - startX) > 4 || Math.abs(ev.screenY - startY) > 4) {
+        if (!localMoved) ball.classList.add('is-dragging');
+        localMoved = true;
+      }
     }
     function finish(ev) {
       if (ev && ev.type === 'pointercancel') cancelled = true;
+      ball.classList.remove('is-dragging');
       ball.removeEventListener('pointermove', onMove);
       ball.removeEventListener('pointerup', finish);
       ball.removeEventListener('pointercancel', finish);

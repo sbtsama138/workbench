@@ -94,7 +94,7 @@ function check(name, ok, detail) {
 function makeFakeElectron(screenState) {
   const ipcOn = {};
   const ipcHandle = {};
-  const created = { windows: [], trays: [] };
+  const created = { windows: [], trays: [], popupCalls: [] };
   const ipcMain = {
     on: (ch, fn) => {
       ipcOn[ch] = fn;
@@ -178,7 +178,15 @@ function makeFakeElectron(screenState) {
       this.destroyed = true;
     }
   }
-  const Menu = { buildFromTemplate: (tpl) => tpl };
+  const Menu = {
+    buildFromTemplate: (tpl) => {
+      const arr = tpl.slice();
+      arr.popup = function (opts) {
+        created.popupCalls.push({ menu: arr, opts: opts });
+      };
+      return arr;
+    },
+  };
   const nativeImage = {
     createFromPath: () => ({ isEmpty: () => false, resize: () => ({}) }),
     createEmpty: () => ({ isEmpty: () => true }),
@@ -234,6 +242,22 @@ async function managerFlow() {
 
   const ballSender = ball.webContents;
   const mainSender = mainWin.webContents;
+
+  // 悬浮球右键菜单：打开工作台 / 退出工作台
+  const beforeMenuShow = showMainCalls;
+  const beforeMenuQuit = quitCalls;
+  fake.ipcOn['tray:ball-menu']({ sender: mainSender });
+  check('悬浮球右键菜单忽略非悬浮球来源', fake.created.popupCalls.length === 0);
+  fake.ipcOn['tray:ball-menu']({ sender: ballSender });
+  const ballMenu = fake.created.popupCalls[fake.created.popupCalls.length - 1];
+  check('悬浮球右键菜单：弹出两个选项并绑定到悬浮球窗口',
+    !!ballMenu && ballMenu.opts && ballMenu.opts.window === ball && ballMenu.menu[0].label === '打开工作台' && ballMenu.menu[2].label === '退出工作台',
+    JSON.stringify(ballMenu && ballMenu.menu.map((x) => x.label)));
+  if (ballMenu) {
+    ballMenu.menu[0].click();
+    ballMenu.menu[2].click();
+  }
+  check('悬浮球右键菜单：打开工作台/退出工作台复用主进程回调', showMainCalls === beforeMenuShow + 1 && quitCalls === beforeMenuQuit + 1, JSON.stringify({ showMainCalls, quitCalls }));
   fake.ipcOn['tray:renderer-todos']({ sender: ballSender }, [{ id: 'hack', text: '非法来源', done: false }]);
   const ready0 = fake.ipcHandle['tray:ball-ready']({ sender: ballSender });
   check('非主窗口发来的待办快照被忽略', ready0.ok === true && ready0.todos.length === 0, JSON.stringify(ready0));
@@ -305,6 +329,18 @@ async function managerFlow() {
   check('悬停展开有停留延时（≥250ms）', !!m && Number(m[1]) >= 250, m ? m[1] : 'missing');
   check('延时到期才调用 openHover', /hoverTimer\s*=\s*setTimeout\(function \(\) \{[\s\S]{0,240}?openHover\(\);[\s\S]{0,40}?\}, HOVER_OPEN_DELAY\);/.test(ballSrc));
   check('按下鼠标/离开/收起都会取消悬停定时器', /ball\.addEventListener\('pointerdown'[\s\S]{0,220}?clearHoverTimer\(\);/.test(ballSrc) && /root\.addEventListener\('pointerleave'[\s\S]{0,120}?clearHoverTimer\(\);/.test(ballSrc) && /function collapseLocal[\s\S]{0,80}?clearHoverTimer\(\);/.test(ballSrc));
+}
+
+// ---------------- 5.5 右键菜单 / 光标 / 失焦联动（源码约束） ----------------
+{
+  const srcOf = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+  const ballJs = srcOf('src/tray/ball.js');
+  const trayPreload = srcOf('src/tray/preload.js');
+  const trayCss = srcOf('src/tray/tray.css');
+  const mainJs = srcOf('main.js');
+  check('悬浮球右键事件与 preload 菜单通道已接线', /addEventListener\('contextmenu'/.test(ballJs) && /api\.showMenu\(\)/.test(ballJs) && /showMenu:.*tray:ball-menu/.test(trayPreload));
+  check('悬浮球悬停不再变手形（仅拖动时抓取）', /\.tray-ball \{[^}]*cursor: default;/.test(trayCss) && /\.tray-ball:hover \{[^}]*cursor: default;/.test(trayCss) && !/\.tray-ball \{[^}]*cursor: grab;/.test(trayCss) && /\.tray-ball\.is-dragging \{[^}]*cursor: grabbing;/.test(trayCss) && /classList\.add\('is-dragging'\)/.test(ballJs));
+  check('主窗口失焦/最小化显示悬浮球、聚焦收起，系统弹框期间不触发', /win\.on\('blur'/.test(mainJs) && /win\.on\('minimize'/.test(mainJs) && /win\.on\('focus'[\s\S]{0,120}?hideBall\(\)/.test(mainJs) && /wrapNativeDialogs\(\)/.test(mainJs) && /scheduleBallOnBlur/.test(mainJs));
 }
 
 (async function () {

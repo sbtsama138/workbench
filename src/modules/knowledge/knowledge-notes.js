@@ -17,10 +17,11 @@
   if (!AL && req) AL = req('../home/lifecycle-alerts.js');
   var D = root && root.WBLifecycleDates ? root.WBLifecycleDates : null;
   if (!D && req) D = req('../home/lifecycle-dates.js');
-  var api = factory(KM, LM, AL, D);
+  var RN = root && root.WBKnowledgeRefNotes ? root.WBKnowledgeRefNotes : req ? req('./knowledge-ref-notes.js') : null;
+  var api = factory(KM, LM, AL, D, RN);
   if (root) root.WBKnowledgeNotes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-})(typeof window !== 'undefined' ? window : null, function (KM, LM, AL, D) {
+})(typeof window !== 'undefined' ? window : null, function (KM, LM, AL, D, RN) {
   'use strict';
 
   var GEN_MARK = '<!-- wb:generated -->';
@@ -208,25 +209,19 @@
       };
     });
 
-    var validRefs = [];
-    var incoming = Object.create(null);
+    var reserved = Object.create(null);
+    reserved['主页'] = true;
     projects.forEach(function (p) {
-      var refs = KM ? KM.refsOf(p) : [];
-      refs.forEach(function (ref) {
-        var target = projectById[ref.targetId];
-        var rec = { sourceId: p.id, targetId: ref.targetId, targetName: target ? oneLine(target.name) || '未命名项目' : '', part: ref.part, note: ref.note };
-        validRefs.push(rec);
-        if (target) {
-          if (!incoming[ref.targetId]) incoming[ref.targetId] = [];
-          incoming[ref.targetId].push(rec);
-        }
-      });
+      reserved[keys[p.id]] = true;
     });
-    var outgoingById = Object.create(null);
-    validRefs.forEach(function (r) {
-      if (!outgoingById[r.sourceId]) outgoingById[r.sourceId] = [];
-      outgoingById[r.sourceId].push(r);
+    customers.forEach(function (c) {
+      reserved[c.key] = true;
     });
+    var refIndex = RN
+      ? RN.buildRefIndex(projects, KM, { reserved: reserved, safeName: safeName })
+      : { outgoingByProject: {}, incomingByProject: {}, externals: [], standards: [] };
+    var outgoingById = refIndex.outgoingByProject;
+    var incoming = refIndex.incomingByProject;
 
     var notes = [];
     function push(rel, content, kind, projectId) {
@@ -271,8 +266,12 @@
         ov.push('- 详见 ' + wikilink(key + '-检查表', '交付物检查表'));
       } else ov.push('暂无交付物');
       ov.push('', '## 参考关系', '');
-      ov.push('- 参考了 ' + ((outgoingById[p.id] || []).length) + ' 条 · 被 ' + ((incoming[p.id] || []).length) + ' 条参考');
-      ov.push('- 详见 ' + wikilink(key + '-参考资料', '参考资料') + ' · ' + wikilink('参考关系总览', '参考关系总览'));
+      var outInfo = outgoingById[p.id] || { projects: [], externals: [], standards: [] };
+      ov.push(
+        '- 参考项目 ' + outInfo.projects.length + ' 条 · 外部参考 ' + outInfo.externals.length + ' 条 · 标准件 ' + outInfo.standards.length + ' 个 · 被 ' +
+          ((incoming[p.id] || []).length) + ' 个项目参考'
+      );
+      ov.push('- 详见 ' + wikilink(key + '-参考资料', '参考资料'));
       ov.push('', '返回 ' + wikilink('主页', '工作台知识库主页'));
       push(info.notes.overview, ov.join('\n') + '\n', 'overview', p.id);
 
@@ -312,30 +311,44 @@
 
       // 参考资料
       var rf = [frontmatter({ 类型: '参考资料', 项目: name, 项目ID: p.id, 生成日期: today }), '# ' + name + ' - 参考资料', ''];
-      rf.push('返回 ' + wikilink(key + '-总览', name) + ' · ' + wikilink('参考关系总览', '参考关系总览'), '');
-      rf.push('## 参考了', '');
-      var outs = outgoingById[p.id] || [];
+      rf.push('返回 ' + wikilink(key + '-总览', name), '');
+
+      rf.push('## 参考项目', '');
+      var outs = outInfo.projects || [];
       if (!outs.length) rf.push('暂无');
       outs.forEach(function (r) {
         var target = projectById[r.targetId];
         var tKey = target ? infoById[target.id].key : '';
-        var head = target ? wikilink(tKey + '-总览', r.targetName) : '已删除项目（' + r.targetId + '）';
-        var detail = [];
-        if (r.part) detail.push('零件/结构：' + oneLine(r.part));
-        if (r.note) detail.push('说明：' + oneLine(r.note));
-        rf.push('- ' + head + (detail.length ? ' — ' + detail.join('；') : ''));
+        var tName = target ? oneLine(target.name) || '未命名项目' : '';
+        var head = target ? wikilink(tKey + '-总览', tName) : '已删除项目（' + r.targetId + '）';
+        rf.push('- ' + head + RN.detailText(r.part, r.note));
       });
+
+      rf.push('', '## 外部参考', '');
+      var outsExt = outInfo.externals || [];
+      if (!outsExt.length) rf.push('暂无');
+      outsExt.forEach(function (it) {
+        var item = it.item;
+        var label = (item.customer ? item.customer + ' / ' : '') + item.name;
+        rf.push('- ' + wikilink(item.fileKey, label) + RN.detailText(it.ref.part, it.ref.note));
+      });
+
+      rf.push('', '## 引用标准件', '');
+      var outsStd = outInfo.standards || [];
+      if (!outsStd.length) rf.push('暂无');
+      outsStd.forEach(function (it) {
+        var s = it.item;
+        rf.push('- ' + wikilink(s.fileKey, s.category + ' / ' + s.name) + RN.detailText('', it.ref.note));
+      });
+
       rf.push('', '## 被以下项目参考', '');
       var ins = incoming[p.id] || [];
       if (!ins.length) rf.push('暂无');
-      ins.forEach(function (r) {
-        var src = projectById[r.sourceId];
+      ins.forEach(function (it) {
+        var src = projectById[it.fromId];
         var sKey = src ? infoById[src.id].key : '';
-        var head = src ? wikilink(sKey + '-总览', oneLine(src.name) || '未命名项目') : '已删除项目（' + r.sourceId + '）';
-        var detail = [];
-        if (r.part) detail.push('零件/结构：' + oneLine(r.part));
-        if (r.note) detail.push('说明：' + oneLine(r.note));
-        rf.push('- ' + head + (detail.length ? ' — ' + detail.join('；') : ''));
+        var head = src ? wikilink(sKey + '-总览', oneLine(src.name) || '未命名项目') : '已删除项目（' + it.fromId + '）';
+        rf.push('- ' + head + RN.detailText(it.ref.part, it.ref.note));
       });
       push(info.notes.references, rf.join('\n') + '\n', 'references', p.id);
 
@@ -366,10 +379,38 @@
       experiences.push({ rel: info.notes.experience, content: exp, projectId: p.id });
     });
 
+    // 1.5) 外部参考 / 标准件笔记（只为被项目用到的条目生成）
+    var noteCtx = {
+      today: today,
+      standardRoot: opts && opts.standardPartsPath ? String(opts.standardPartsPath) : '',
+      frontmatter: frontmatter,
+      wikilink: wikilink,
+      projectInfo: function (pid) {
+        var p = projectById[pid];
+        var info = infoById[pid];
+        if (!p || !info) return null;
+        return { key: info.key, name: oneLine(p.name) || '未命名项目' };
+      },
+    };
+    var externalNotes = [];
+    var standardNotes = [];
+    if (RN) {
+      refIndex.externals.forEach(function (item) {
+        var rel = item.rel;
+        push(rel, RN.buildExternalNote(item, noteCtx), 'external', '');
+        externalNotes.push({ rel: rel, key: item.fileKey, name: item.name, customer: item.customer });
+      });
+      refIndex.standards.forEach(function (item) {
+        var rel = item.rel;
+        push(rel, RN.buildStandardNote(item, noteCtx), 'standard', '');
+        standardNotes.push({ rel: rel, key: item.fileKey, category: item.category, name: item.name });
+      });
+    }
+
     // 2) 主机厂笔记 + 主页
     var home = [frontmatter({ 类型: '知识库主页', 生成日期: today }), '# 工作台知识库', ''];
-    home.push('- ' + wikilink('参考关系总览', '参考关系总览'));
     home.push('- 项目：' + projects.length + ' 个 · 主机厂：' + customers.length + ' 家');
+    home.push('- 外部参考：' + externalNotes.length + ' 个 · 已用到的标准件：' + standardNotes.length + ' 个');
     home.push('', '## 主机厂', '');
     customers.forEach(function (c) {
       var list = projects.filter(function (p) {
@@ -395,24 +436,20 @@
       }
       push(c.rel, cLines.join('\n') + '\n', 'customer', '');
     });
-    push('主页.md', home.join('\n') + '\n', 'home', '');
 
-    // 3) 参考关系总览
-    var ro = [frontmatter({ 类型: '参考关系总览', 生成日期: today }), '# 参考关系总览', ''];
-    ro.push('返回 ' + wikilink('主页', '工作台知识库主页'), '');
-    ro.push('共 ' + validRefs.length + ' 条参考关系', '');
-    if (!validRefs.length) ro.push('暂无参考关系。在「工作台」的项目里添加「参考项目」后会自动同步到这里。');
-    validRefs.forEach(function (r) {
-      var src = projectById[r.sourceId];
-      var tgt = projectById[r.targetId];
-      var sLink = src ? wikilink(infoById[src.id].key + '-总览', oneLine(src.name) || '未命名项目') : '已删除项目';
-      var tLink = tgt ? wikilink(infoById[tgt.id].key + '-总览', oneLine(tgt.name) || '未命名项目') : '已删除项目（' + r.targetId + '）';
-      var detail = [];
-      if (r.part) detail.push('零件/结构：' + oneLine(r.part));
-      if (r.note) detail.push('说明：' + oneLine(r.note));
-      ro.push('- ' + sLink + ' → ' + tLink + (detail.length ? ' — ' + detail.join('；') : ''));
+    home.push('', '## 外部参考', '');
+    if (!externalNotes.length) home.push('暂无外部参考');
+    externalNotes.forEach(function (e) {
+      var label = (e.customer ? e.customer + ' / ' : '') + e.name;
+      home.push('- ' + wikilink(e.key, label));
     });
-    push('参考关系总览.md', ro.join('\n') + '\n', 'reference-overview', '');
+    home.push('', '## 标准件', '');
+    if (!standardNotes.length) home.push('暂无已用到的标准件');
+    standardNotes.forEach(function (s) {
+      home.push('- ' + wikilink(s.key, s.category + ' / ' + s.name));
+    });
+    home.push('');
+    push('主页.md', home.join('\n') + '\n', 'home', '');
 
     var projectNotes = Object.create(null);
     projects.forEach(function (p) {
@@ -430,8 +467,9 @@
       notes: notes,
       experiences: experiences,
       projectNotes: projectNotes,
+      externalNotes: externalNotes,
+      standardNotes: standardNotes,
       homeRel: '主页.md',
-      refOverviewRel: '参考关系总览.md',
     };
   }
 

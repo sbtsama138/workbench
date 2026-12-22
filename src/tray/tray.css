@@ -33,15 +33,16 @@ body {
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  cursor: grab;
+  cursor: default;
   outline: none;
   touch-action: none;
   transition: filter 0.12s ease;
 }
 .tray-ball:hover {
   filter: brightness(1.05);
+  cursor: default;
 }
-.tray-ball:active {
+.tray-ball.is-dragging {
   cursor: grabbing;
 }
 .tray-ball-ico {

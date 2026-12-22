@@ -1,4 +1,4 @@
-# 中文个人工作台 v0.1.1
+# 中文个人工作台 v0.2.0
 
 Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需命令行。
 
@@ -46,7 +46,7 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 - `src/core/overlay.js`：弹窗与下拉菜单（`openDialog` / `dropdown` / `closeTransient` / `pressClick`）
 - `src/core/knowledge-bridge.js`：知识库自动同步与 `workbench://project/<id>` 回跳（独立于知识库页面）
 - `src/modules/manifest.js`：模块与模块内部脚本清单
-- `src/modules/knowledge/`：知识库模块（Obsidian 集成）：一个统一仓库，自动生成项目总览 / 检查表 / 参考资料 / 经验总结模板与主页 / 主机厂 / 参考关系总览；项目参考关系存 `project.refs`，自动同步为双向链接；只覆盖带生成标记的笔记，手写笔记与经验总结永不覆盖；工作台按钮经 `obsidian://open?path=` 打开具体笔记，笔记内链接经 `workbench://` 回到工作台切到项目
+- `src/modules/knowledge/`：知识库模块（Obsidian 集成）：一个统一仓库，自动生成项目总览 / 检查表 / 参考资料 / 经验总结模板与主页 / 主机厂 / 外部参考 / 标准件（只为已关联的标准件生成）；项目参考关系统一在项目管理页右侧参考抽屉维护，存 `project.refs`（工作台项目 / 外部参考 / 标准件），自动同步为双向链接；知识库页负责同步设置与标准件库（扫描、合规提醒、工作台内整理、快速关联项目）；只覆盖带生成标记的笔记，手写笔记与经验总结永不覆盖；工作台按钮经 `obsidian://open?path=` 打开具体笔记，笔记内链接经 `workbench://` 回到工作台切到项目
 - `lib/knowledge-vault.js` / `lib/knowledge-obsidian.js` / `lib/knowledge-manager.js`：知识库主进程文件层、Obsidian 检测/仓库登记/URI、IPC 管理器（路径校验、同步串行队列）
 - `src/modules/home/`：首页模块（左侧项目导航栏 + 阶段甘特图 + 交付物单条进度条）
   - `lifecycle-dates.js`：纯日期帮助（`dateParts / formatDate / todayStr / addDays / daysBetween` 等，UMD，Node 可 require；`manifest.js` 登记在 `lifecycle-model.js` 之前）

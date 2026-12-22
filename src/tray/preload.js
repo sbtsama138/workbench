@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('wbTrayBall', {
   dragStart: () => ipcRenderer.send('tray:ball-drag-start'),
   dragEnd: () => ipcRenderer.invoke('tray:ball-drag-end'),
   addTodo: (text) => ipcRenderer.invoke('tray:add-todo', text),
+  showMenu: () => ipcRenderer.send('tray:ball-menu'),
   onTodos: (cb) => {
     if (typeof cb !== 'function') return;
     ipcRenderer.on('tray:todos', (_evt, list) => {

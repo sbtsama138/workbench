@@ -3,11 +3,12 @@
  * ---------------------------------------------------------------
  * 右侧窄轨固定在右下工具栏正上方（16px 间距，右缘对齐）；悬停约 150ms 向左滑出抽屉。
  * 抽屉底边与窄轨底边平齐、最高到大标题条下方，列表内部滚动，不遮挡工具栏也不挤压版块。
- * 数据读写复用知识库的参考关系逻辑（WBKnowledgeDialogs.openRefDialog / saveRef / removeRef + storage.update）。
+ * 数据读写走 WBProjectRefDialogs（openRefDialog / saveRef / removeRef + storage.update），三类参考同一入口。
  */
 (function (root) {
   'use strict';
   var O = root.WBOverlay;
+  var RM = root.WBProjectRefModel;
 
   function el(tag, cls, text) {
     var n = document.createElement(tag);
@@ -23,15 +24,11 @@
   function storage() {
     return root.Workbench && root.Workbench.storage;
   }
-  function km() {
-    return root.WBKnowledgeModel;
-  }
   function dialogs() {
-    return root.WBKnowledgeDialogs;
+    return root.WBProjectRefDialogs;
   }
   function findProject(list, id) {
-    for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === id) return list[i];
-    return null;
+    return RM ? RM.findProject(list, id) : null;
   }
   function message(title, text) {
     if (O && O.ui) O.ui.message({ title: title, text: text || '' });
@@ -48,7 +45,6 @@
     railBtn.title = '参考项目（悬停查看）';
     railBtn.setAttribute('aria-label', '参考项目');
     railBtn.innerHTML =
-      '<img class="proj-ref-ico" src="../assets/icons/dashboard.png" alt="" draggable="false">' +
       '<span class="proj-ref-stat"><span class="proj-ref-k">参考</span><span class="proj-ref-v" data-ref-count="out">0</span></span>' +
       '<span class="proj-ref-rule"></span>' +
       '<span class="proj-ref-stat"><span class="proj-ref-k">被参考</span><span class="proj-ref-v" data-ref-count="in">0</span></span>';
@@ -90,33 +86,8 @@
     function snapshot() {
       var st = storage();
       var data = (st && st.get && st.get()) || {};
-      var list = Array.isArray(data.projects) ? data.projects : [];
       var project = st && st.activeProject ? st.activeProject() : null;
-      var K = km();
-      var outgoing = project && K ? K.refsOf(project) : [];
-      var incoming = [];
-      if (project && K) {
-        list.forEach(function (p) {
-          if (!p || p.id === project.id) return;
-          K.refsOf(p).forEach(function (r) {
-            if (r.targetId === project.id) incoming.push({ from: p, ref: r });
-          });
-        });
-      }
-      return { project: project, list: list, outgoing: outgoing, incoming: incoming };
-    }
-
-    function rowMain(target, ref, missingText) {
-      var part = ref && ref.part ? '<span class="proj-ref-row-sub">零件 / 结构：' + esc(ref.part) + '</span>' : '';
-      var note = ref && ref.note ? '<span class="proj-ref-row-sub">说明：' + esc(ref.note) + '</span>' : '';
-      return (
-        '<button class="proj-ref-row-main" type="button" data-ref-act="jump" data-ref-target="' +
-          esc(target ? target.id : '') + '"' + (target ? '' : ' disabled') +
-          ' title="' + (target ? '跳到该项目' : '目标项目已删除') + '">' +
-          '<span class="proj-ref-row-name">' + esc(target ? target.name || '未命名项目' : missingText) + '</span>' +
-          part + note +
-        '</button>'
-      );
+      return RM.snapshot(data, project ? project.id : '');
     }
 
     function renderLists(snap) {
@@ -130,10 +101,9 @@
         refs.search.value = '';
       }
       var q = query.toLowerCase();
-      function hit(target, ref) {
+      function hit(ref) {
         if (!q) return true;
-        var text = ((target && target.name) || '') + ' ' + (ref.part || '') + ' ' + (ref.note || '');
-        return text.toLowerCase().indexOf(q) !== -1;
+        return RM.searchText(ref, s.list).toLowerCase().indexOf(q) !== -1;
       }
       refs.outCount.textContent = String(out.length);
       refs.inCount.textContent = String(inc.length);
@@ -142,31 +112,57 @@
 
       var outRows = [];
       out.forEach(function (r) {
-        if (!r) return;
-        var target = findProject(s.list, r.targetId);
-        if (!hit(target, r)) return;
-        outRows.push(
-          '<div class="proj-ref-row">' + rowMain(target, r, '已删除项目') +
-            '<div class="proj-ref-row-acts">' +
-              '<button class="np-mini" type="button" data-ref-act="edit" data-ref-id="' + esc(r.id) + '" title="编辑参考关系">编辑</button>' +
-              '<button class="np-mini is-danger" type="button" data-ref-act="del" data-ref-id="' + esc(r.id) + '" title="删除参考关系">删除</button>' +
-            '</div>' +
-          '</div>'
-        );
+        if (!r || !hit(r)) return;
+        outRows.push(RM.rowHtml(r, s.list));
       });
       refs.outList.innerHTML = outRows.length
         ? outRows.join('')
-        : '<div class="proj-ref-empty">' + (out.length ? '没有匹配的参考项目' : '还没有参考其他项目') + '</div>';
-
+        : '<div class="proj-ref-empty">' + (out.length ? '没有匹配的参考' : '还没有参考其他项目或外部参考') + '</div>';
       var inRows = [];
       inc.forEach(function (it) {
         if (!it || !it.from) return;
-        if (!hit(it.from, it.ref)) return;
-        inRows.push('<div class="proj-ref-row is-in">' + rowMain(it.from, it.ref, '已删除项目') + '</div>');
+        if (!hit(it.ref)) return;
+        inRows.push(
+          '<div class="proj-ref-row is-in">' +
+            '<button class="proj-ref-row-main" type="button" data-ref-act="jump" data-ref-target="' + esc(it.from.id) + '" title="跳到该项目">' +
+              '<span class="proj-ref-row-name">' + esc(it.from.name || '未命名项目') + '</span>' +
+              RM.detailHtml(it.ref.part, it.ref.note) +
+            '</button>' +
+          '</div>'
+        );
       });
       refs.inList.innerHTML = inRows.length
         ? inRows.join('')
         : '<div class="proj-ref-empty">' + (inc.length ? '没有匹配的参考项目' : '暂无项目参考本项目') + '</div>';
+      markMissingStandards();
+    }
+
+    /** 标准件关联：检查标准件文件夹是否还在（不阻塞渲染） */
+    function markMissingStandards() {
+      var b = root.WBKnowledgeBridge;
+      var cfg = b && typeof b.getState === 'function' ? (b.getState().config || {}) : {};
+      var rootPath = cfg.standardPartsPath || '';
+      var api = root.wbProject;
+      if (!rootPath || !api || typeof api.pathInfo !== 'function') return;
+      var sep = rootPath.indexOf('/') !== -1 && rootPath.indexOf('\\') === -1 ? '/' : '\\';
+      var rows = drawer.querySelectorAll('[data-ref-kind="standard"]');
+      Array.prototype.forEach.call(rows, function (row) {
+        var cat = row.getAttribute('data-std-category') || '';
+        var name = row.getAttribute('data-std-name') || '';
+        if (!cat || !name) return;
+        var base = rootPath.replace(/[\\/]+$/, '');
+        var full = base + sep + cat + sep + name;
+        Promise.resolve(api.pathInfo(full)).then(
+          function (info) {
+            if (info && info.exists === false) {
+              row.classList.add('is-missing');
+              var tip = row.querySelector('.proj-ref-std-state');
+              if (tip) tip.hidden = false;
+            }
+          },
+          function () {}
+        );
+      });
     }
 
     function position() {
@@ -284,26 +280,26 @@
       renderLists();
     }
 
+    function findOutgoing(refId) {
+      var hit = null;
+      snapshot().outgoing.forEach(function (r) {
+        if (r && r.id === refId) hit = r;
+      });
+      return hit;
+    }
+
     function openEditor(editingId) {
       var D = dialogs();
       var s = snapshot();
       if (!D || !s.project) return;
-      if (!editingId && s.list.length < 2) {
-        message('无法添加参考项目', '至少需要两个项目才能建立参考关系。');
-        return;
-      }
-      var ref = null;
-      if (editingId) {
-        s.outgoing.forEach(function (r) {
-          if (r && r.id === editingId) ref = r;
-        });
-        if (!ref) return;
-      }
+      var ref = editingId ? findOutgoing(editingId) : null;
+      if (editingId && !ref) return;
       D.openRefDialog({
         projects: s.list,
         sourceProjectId: s.project.id,
         editingId: editingId || '',
-        initial: ref ? { targetId: ref.targetId, part: ref.part, note: ref.note } : null,
+        allowExternal: true,
+        initial: ref || null,
         onSubmit: function (val) {
           D.saveRef(val, editingId || '', s.project.id).then(function (res) {
             if (!res || !res.ok) message('保存失败', (res && res.error) || '未知错误');
@@ -317,17 +313,22 @@
       var D = dialogs();
       var s = snapshot();
       if (!D || !s.project) return;
-      var ref = null;
-      s.outgoing.forEach(function (r) {
-        if (r && r.id === refId) ref = r;
-      });
+      var ref = findOutgoing(refId);
       if (!ref) return;
-      var target = findProject(s.list, ref.targetId);
-      var name = target ? target.name || '未命名项目' : '已删除项目';
+      var kind = ref.kind || 'project';
+      var name =
+        kind === 'external'
+          ? ref.name || '外部参考'
+          : kind === 'standard'
+            ? (ref.category || '') + ' / ' + (ref.name || '')
+            : (function () {
+                var target = findProject(s.list, ref.targetId);
+                return target ? target.name || '未命名项目' : '已删除项目';
+              })();
       O.ui
         .confirm({
           title: '删除参考关系',
-          message: '确定删除对「' + name + '」的这条参考关系吗？Obsidian 里的链接会随下次同步更新。',
+          message: '确定删除「' + name + '」这条参考关系吗？Obsidian 里的链接会随下次同步更新（标准件文件本身不会被删除）。',
           confirmLabel: '删除',
           danger: true,
         })
@@ -340,6 +341,24 @@
         });
     }
 
+    function openExternalFolder(refId) {
+      var ref = findOutgoing(refId);
+      if (!ref || ref.kind !== 'external') return;
+      var api = root.wbProject;
+      if (!api || typeof api.openPath !== 'function') {
+        message('无法打开文件夹', '当前环境不支持打开文件夹');
+        return;
+      }
+      Promise.resolve(api.openPath(ref.path)).then(
+        function (res) {
+          if (!res || !res.ok) message('无法打开文件夹', '文件夹不存在或已被移动：' + ref.path);
+        },
+        function (err) {
+          message('无法打开文件夹', (err && err.message) || '未知错误');
+        }
+      );
+    }
+
     function onDrawerClick(e) {
       var btn = e.target && e.target.closest ? e.target.closest('[data-ref-act]') : null;
       if (!btn || !drawer.contains(btn)) return;
@@ -348,6 +367,7 @@
       else if (act === 'add') openEditor('');
       else if (act === 'edit') openEditor(btn.dataset.refId || '');
       else if (act === 'del') confirmDelete(btn.dataset.refId || '');
+      else if (act === 'open-folder') openExternalFolder(btn.dataset.refId || '');
       else if (act === 'jump') {
         var targetId = btn.dataset.refTarget || '';
         if (!targetId) return;
