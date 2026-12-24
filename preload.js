@@ -41,7 +41,7 @@ contextBridge.exposeInMainWorld('wbProject', {
   openPath: (dirPath) => ipcRenderer.invoke('wb-project:open-path', dirPath),
   pathInfo: (targetPath) => ipcRenderer.invoke('wb-project:path-info', targetPath),
   // 批量探测相对目录是否已有文件（只返回 files/empty/missing/error 状态数组）
-  dirsHaveFiles: (rootPath, relPaths) => ipcRenderer.invoke('wb-project:dirs-have-files', rootPath, relPaths),
+  dirsHaveFiles: (rootPath, relPaths, options) => ipcRenderer.invoke('wb-project:dirs-have-files', rootPath, relPaths, options),
   getDroppedPath: (file) => {
     try {
       return webUtils.getPathForFile(file) || '';

@@ -43,6 +43,7 @@ window.WorkbenchManifest = {
     'project/project-index-sync.js',
     'project/section-admin.js',
     'project/subsection-admin.js',
+    'project/section-edit.js',
     'project/history.js',
     'project/cleanup.js',
     'project/drop.js',

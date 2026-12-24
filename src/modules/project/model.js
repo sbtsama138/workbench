@@ -223,7 +223,7 @@
             return o && typeof o === 'object';
           })
         : [],
-      // 子版块纯展示分组（不建目录、不进索引）：只保留对象项，语义归一在 project/subsection-model.js
+      // 子版块纯展示分组（不建目录，但写入项目索引）：只保留对象项，语义归一在 project/subsection-model.js
       subsections: Array.isArray(p.subsections)
         ? p.subsections.filter(function (s) {
             return s && typeof s === 'object';

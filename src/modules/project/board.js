@@ -137,13 +137,22 @@
         var head = el('header', 'proj-sec-head');
         head.appendChild(el('h2', 'proj-sec-title', sec.name));
         head.appendChild(el('span', 'proj-sec-count', mine.length ? mine.length + ' 个标签' : ''));
+        var secTools = el('span', 'proj-sec-tools');
+        var editBtn = el('button', 'proj-sec-edit', '编辑');
+        editBtn.type = 'button';
+        editBtn.title = '编辑版块（版块下已有实际文件时只允许改名）';
+        O.pressClick(editBtn, function () {
+          call('onEditSection', sec.id);
+        });
+        secTools.appendChild(editBtn);
         var subAdd = el('button', 'proj-sub-add', '+ 子版块');
         subAdd.type = 'button';
-        subAdd.title = '在此版块内添加子版块（只做归类展示，不建文件夹、不写索引）';
+        subAdd.title = '在此版块内添加子版块（不建文件夹，会写入项目索引以便重建）';
         O.pressClick(subAdd, function () {
           call('onAddSubsection', sec.id);
         });
-        head.appendChild(subAdd);
+        secTools.appendChild(subAdd);
+        head.appendChild(secTools);
         section.appendChild(head);
 
         var SM = root.WBProjectSubsections;
@@ -192,12 +201,16 @@
             });
             section.appendChild(mainCards);
           }
+          var subsWrap = el('div', 'proj-subs');
           subs.forEach(function (sub) {
             var box = el('div', 'proj-sub');
             box.dataset.subsection = sub.id;
+            var n = buckets[sub.id].length;
+            // 列宽随标签数量变化：少则窄、多则宽（最多按 4 张卡片宽，再多在列内折行），总宽不够自动换到第二行
+            var cols = Math.max(1, Math.min(n || 1, 4));
+            box.style.width = Math.max(280, cols * 212 + (cols - 1) * 12 + 26) + 'px';
             var sh = el('header', 'proj-sub-head');
             sh.appendChild(el('h3', 'proj-sub-title', sub.name));
-            var n = buckets[sub.id].length;
             sh.appendChild(el('span', 'proj-sub-count', n ? n + ' 个标签' : '暂无标签'));
             var tools = el('span', 'proj-sub-tools');
             function tool(label, title, fn) {
@@ -225,8 +238,9 @@
               });
               box.appendChild(scards);
             }
-            section.appendChild(box);
+            subsWrap.appendChild(box);
           });
+          section.appendChild(subsWrap);
           appendAddTag(section, '');
         }
 

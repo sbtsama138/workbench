@@ -165,6 +165,44 @@ eq(
   { list: [{ name: '别的', index: 'other', path: P }], skipped: 0 }
 );
 
+
+// ---------------- 8 子版块导入 / 恢复 ----------------
+section('8 子版块导入 / 恢复');
+const subRes = {
+  ok: true,
+  exists: true,
+  sections: [
+    {
+      name: '零件管理',
+      dateFolder: false,
+      subsections: ['前保', '  前保 ', '', '一二三四五六七八九十十一'],
+      tags: [
+        { name: '前保 2D', index: 'fb_2d', path: P, subsection: '前保' },
+        { name: '超长子版块标签', index: 'long_sub', path: Q + '\\x', subsection: '一二三四五六七八九十十一' },
+        { name: '未声明归属', index: 'implied', path: Q + '\\y', subsection: '临时组' },
+        { name: '无归属', index: 'none', path: Q + '\\z' },
+      ],
+    },
+  ],
+};
+const subPlan = II.planImport(subRes);
+eq('子版块去重 / 截到 10 字 / 隐式补入保序', subPlan.sections[0].subsections, ['前保', '一二三四五六七八九十', '临时组']);
+eq(
+  '标签归属透传并指向截断后的名称',
+  subPlan.sections[0].tags.map((t) => t.subsection || ''),
+  ['前保', '一二三四五六七八九十', '临时组', '']
+);
+eq('无归属标签不出现 subsection 字段', 'subsection' in subPlan.sections[0].tags[3], false);
+const subNode = II.findIndexNode(
+  { ok: true, exists: true, sections: [Object.assign({}, subRes.sections[0], { name: '旧版块' })] },
+  '旧版块',
+  []
+);
+eq('findIndexNode 带出旧节点的子版块', subNode.subsections, subRes.sections[0].subsections);
+eq('旧节点无子版块时不额外加字段', 'subsections' in node, false);
+eq('usableTags 保留 subsection', II.usableTags([{ name: 'x', index: 'x', path: P, subsection: '组' }], []).list, [
+  { name: 'x', index: 'x', path: P, subsection: '组' },
+]);
 console.log('');
 if (fail) {
   console.log('失败 ' + fail + ' 项，通过 ' + pass + ' 项');

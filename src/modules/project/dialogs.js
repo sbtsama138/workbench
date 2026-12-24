@@ -184,7 +184,7 @@
     );
 
     body.appendChild(row('所属版块', el('div', 'proj-static', secInfo ? secInfo.name : '未归属版块（原版块已移除）')));
-    // 子版块纯展示分组（不建目录不写索引）：可选归入本版块下某个子版块，留空即留在主版块
+    // 子版块纯展示分组（不建目录，但会写入项目索引）：可选归入本版块下某个子版块，留空即留在主版块
     var subList = [];
     try {
       var activeP = root.Workbench.storage.activeProject();

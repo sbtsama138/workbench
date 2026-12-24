@@ -2,16 +2,16 @@
  * 项目管理 · 版块的增删改
  * ---------------------------------------------------------------
  * 从右下角按钮区（project/dock.js）进来的三个入口，全部自包含：
- *   add()             添加版块（填名称 + 是否按日期分类存放文件，不建任何磁盘目录）
+ *   add()             添加版块（填名称 + 是否按日期分类存放文件，不建任何磁盘目录；创建前二次醒目确认）
  *   remove()          移除版块（勾选 → 二次确认 → 连标签记录一起删，磁盘文件保留）
- *   rename(sectionId) 改名（设置面板每行的「改名」）
+ *   编辑 / 旧索引恢复在 project/section-edit.js（按版块下是否已有实际文件限制结构修改）
  *
  * 边界：
  *   - 版块是纯数据：只在 project.sections 里增删改，不碰 project-fs
  *   - 写只走 Workbench.storage.update()；写成功后靠 store:changed 重渲染
  *   - 项目允许 0 版块：项目缺 sections 字段时以空表为底，不移除任何内置版块
  *
- * 对外：window.WBSectionAdmin = { add, remove, rename }
+ * 对外：window.WBSectionAdmin = { add, remove }
  */
 (function (root) {
   'use strict';
@@ -122,41 +122,6 @@
   // ---------------- 添加版块 ----------------
 
   /**
-   * 按索引节点重建版块与标签。不调 ensureIndex：路径可能已失效，别在那儿造文件
-   */
-  function restoreSection(node) {
-    var st = storage();
-    var sid = st.uid('sec');
-    var now = Date.now();
-    // 索引 md 允许更长的旧名（历史上没有 10 字限制）：写进台账前先截到上限
-    var name = II.cleanSectionName(node.name);
-    return updateProject('project:section-restore', function (p) {
-      if (!Array.isArray(p.tags)) p.tags = [];
-      var list = M.listSections(p);
-      // 截断后可能撞上已有版块名：绝不能建出两个同名版块（索引里也会出现两条同名来源）
-      var clash = list.some(function (s) {
-        return II.cleanSectionName(s.name) === name;
-      });
-      if (!name || clash) throw new Error('「' + name + '」已存在同名版块，请返回上一步换个名字');
-      // 手改坏的索引会带进非法索引名 / 撞车条目：写盘前按当前台账再过滤一次
-      var plan = II.usableTags(node.tags, p.tags);
-      p.sections = list.concat([{ id: sid, name: name, dateFolder: !!node.dateFolder }]);
-      var used = Object.create(null);
-      plan.list.forEach(function (t) {
-        p.tags.push({ id: st.uid('tag'), section: sid, name: t.name, index: t.index, path: t.path, createdAt: now });
-        used[M.orphanKey({ path: t.path, index: t.index })] = true;
-      });
-      // 这些 md 又用上了：同目录同索引的台账项必须摘掉（口径同 module.js 的 dropOrphan），
-      // 否则「清理失效索引」默认全选，一确认就把刚恢复、正在用的 md 送进回收站
-      if (Array.isArray(p.orphanIndexes)) {
-        p.orphanIndexes = p.orphanIndexes.filter(function (o) {
-          return !o || !used[M.orphanKey(o)];
-        });
-      }
-    });
-  }
-
-  /**
    * 添加版块。initial 只由「返回上一步」用：保留已填名称与「按日期分类」勾选，
    * 让用户改个名字就能继续，不用从头再填一遍。
    */
@@ -217,12 +182,16 @@
         node.rawName && node.rawName !== node.name
           ? '\n索引里的旧名是「' + node.rawName + '」，超过 ' + M.SECTION_NAME_MAX + ' 字，将按「' + node.name + '」创建。'
           : '';
+      var subCount = Array.isArray(node.subsections) ? node.subsections.length : 0;
       D.confirm({
         title: '检测到曾经删除的同名版块',
         message:
-          '项目索引里已有同名版块「' + node.name + '」（' + node.tags.length + ' 个标签）。' +
+          '项目索引里已有同名版块「' + node.name + '」（' + node.tags.length + ' 个标签' +
+          (subCount ? '、' + subCount + ' 个子版块' : '') + '）。' +
           renamed +
-          '\n使用旧数据创建会按索引重建该版块与标签，路径失效的标签会标红。' +
+          '\n将按索引恢复：按日期分类＝' + (node.dateFolder ? '是' : '否') +
+          '；恢复后一旦版块下存入文件，只能修改名称，不能再改结构。' +
+          '\n路径失效的标签会标红。' +
           (plan.skipped ? '\n' + plan.skipped + ' 个条目格式不合法，将跳过。' : ''),
         confirmLabel: '使用旧数据创建',
         cancelLabel: '返回上一步',
@@ -231,9 +200,21 @@
           add(chosen); // 返回上一步：重开表单并保留刚填的内容
           return;
         }
-        restoreSection(node).then(function (r) {
+        var E = root.WBSectionEdit;
+        if (!E || typeof E.restoreSection !== 'function') return;
+        E.restoreSection(node).then(function (r) {
           reportFailure(r, '恢复版块失败');
         });
+      });
+    }
+
+    /** 新建版块多一步醒目确认：创建后存入文件即锁定结构；取消则返回上一步并保留已填内容 */
+    function confirmThenCreate(chosen) {
+      var E = root.WBSectionEdit;
+      var ask = E && typeof E.confirmCreate === 'function' ? E.confirmCreate(chosen) : Promise.resolve(true);
+      ask.then(function (ok) {
+        if (ok) create(chosen.name, chosen.dateFolder);
+        else add(chosen);
       });
     }
 
@@ -252,11 +233,11 @@
         function (res) {
           var node = II.findIndexNode(res, chosen.name, names);
           if (node) warn(node, chosen);
-          else create(chosen.name, chosen.dateFolder);
+          else confirmThenCreate(chosen);
         },
         function () {
           // 索引读不出来按新建处理，不要用错误提示打断用户
-          create(chosen.name, chosen.dateFolder);
+          confirmThenCreate(chosen);
         }
       );
     }
@@ -416,82 +397,5 @@
     });
   }
 
-  // ---------------- 改名 ----------------
-
-  function rename(sectionId) {
-    if (!checkProject()) return;
-    var list = M.listSections(currentProject());
-    var sec = M.sectionById(sectionId, list);
-    if (!sec || sec.id !== sectionId) {
-      D.message({ title: '版块不存在', text: '该版块可能已被移除，请刷新后再试。' });
-      return;
-    }
-    var others = namesOf(
-      list.filter(function (s) {
-        return s.id !== sectionId;
-      })
-    );
-
-    var body = el('div', 'sf-body');
-    var nameInput = el('input', 'fd-input');
-    nameInput.type = 'text';
-    nameInput.maxLength = M.SECTION_NAME_MAX;
-    nameInput.value = sec.name;
-    var err = errNode();
-    body.appendChild(fieldRow('版块名称', nameInput, err));
-    body.appendChild(el('p', 'sf-hint', '改名只影响显示，标签归属与磁盘目录都不变。'));
-
-    nameInput.addEventListener('input', function () {
-      showErr(err, '');
-    });
-
-    function submit() {
-      // 名字没改就直接退出：老数据里可能有超过上限的旧名，不该因为「打开又保存」被挡
-      if (nameInput.value.trim() === sec.name) {
-        dialog.close();
-        return;
-      }
-      var input = M.validateSectionInput({ name: nameInput.value }, others);
-      if (!input.ok) {
-        showErr(err, input.errors.name);
-        nameInput.focus();
-        return;
-      }
-      dialog.close();
-      updateProject(
-        'project:section-rename',
-        function (p) {
-          p.sections = M.listSections(p).map(function (s) {
-            return s.id === sectionId ? { id: s.id, name: input.value.name, dateFolder: !!s.dateFolder } : s;
-          });
-        },
-        // 旧名节点必须一起清掉，否则索引里会并排留下新旧两个同名来源的节点
-        { dropNames: [sec.name] }
-      ).then(function (r) {
-        reportFailure(r, '改名失败');
-      });
-    }
-
-    nameInput.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') submit();
-    });
-
-    var dialog = O.ui.openDialog({
-      title: '版块改名',
-      body: body,
-      width: 460,
-      footer: [
-        { label: '取消', onClick: function () {} },
-        { label: '保存', primary: true, onClick: submit },
-      ],
-    });
-
-    var buttons = dialog.footer.querySelectorAll('button');
-    if (buttons[0]) buttons[0].onclick = dialog.close;
-
-    nameInput.focus();
-    nameInput.select();
-  }
-
-  root.WBSectionAdmin = { add: add, remove: remove, rename: rename };
+  root.WBSectionAdmin = { add: add, remove: remove };
 })(window);

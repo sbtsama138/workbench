@@ -797,4 +797,4 @@ handle('wb-project:move-files', (dirPath, filePaths, options) =>
 handle('wb-project:trash-index', (dirPath, indexName) => pfs.trashIndex(inside(dirPath), indexName));
 handle('wb-project:open-path', (dirPath) => pfs.openPath(inside(dirPath)));
 handle('wb-project:path-info', (targetPath) => pfs.pathInfo(inside(targetPath)));
-handle('wb-project:dirs-have-files', (rootPath, relPaths) => require('../lib/dir-files').dirsHaveFiles(rootPath, relPaths));
+handle('wb-project:dirs-have-files', (rootPath, relPaths, options) => require('../lib/dir-files').dirsHaveFiles(rootPath, relPaths, options));

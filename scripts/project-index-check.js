@@ -242,6 +242,52 @@ function main() {
       { name: '只有一个版块', dateFolder: false, tags: [] },
     ]);
     eq('没有标签时只有两行', PI.serializeIndex([{ name: 'X', dateFolder: true, tags: [] }]), '# X\n- 日期分类：是\n');
+
+    // ---------- 子版块写入索引 ----------
+    section('8 子版块写入索引 / 旧格式兼容');
+    const withSubs = [
+      {
+        name: '零件管理',
+        dateFolder: false,
+        subsections: ['前保', '后保'],
+        tags: [
+          { name: '前保 2D', index: 'fb_2d', path: 'D:/a', subsection: '前保' },
+          { name: '公共标签', index: 'common', path: 'D:/b' },
+        ],
+      },
+      { name: '空子版块', dateFolder: true, subsections: ['空组'], tags: [] },
+    ];
+    const subText = PI.serializeIndex(withSubs);
+    ok(
+      '版块级写多个「- 子版块：」且标签级写归属',
+      subText.indexOf('# 零件管理\n- 日期分类：否\n- 子版块：前保\n- 子版块：后保\n\n## 前保 2D') === 0 &&
+        subText.indexOf('- 路径：D:/a\n- 子版块：前保\n\n## 公共标签') !== -1 &&
+        subText.indexOf('# 空子版块\n- 日期分类：是\n- 子版块：空组\n') !== -1,
+      subText
+    );
+    eq('子版块往返结构一致（含空子版块与主版块标签）', PI.parseIndex(subText), withSubs);
+    const legacyText = '# L\n- 日期分类：否\n\n## T\n- 索引：t\n- 路径：D:/t\n';
+    eq('旧索引无子版块行 → 解析结果不新增字段', PI.parseIndex(legacyText), [
+      { name: 'L', dateFolder: false, tags: [{ name: 'T', index: 't', path: 'D:/t' }] },
+    ]);
+    const implied = PI.parseIndex('# S\n## T1\n- 索引：t1\n- 路径：D:/1\n- 子版块：甲\n## T2\n- 索引：t2\n- 路径：D:/2\n- 子版块：甲\n');
+    eq('标签引用未声明的子版块 → 按顺序补进版块列表', [implied[0].subsections, implied[0].tags.map((t) => t.subsection)], [['甲'], ['甲', '甲']]);
+    const dirtySubs = PI.serializeIndex([
+      {
+        name: 'S',
+        dateFolder: false,
+        subsections: ['甲', '  甲  ', '', '乙'],
+        tags: [
+          { name: 'T', index: 't', path: 'D:/t', subsection: '丙' },
+          { name: 'T2', index: 't2', path: 'D:/t2', subsection: '乙' },
+        ],
+      },
+    ]);
+    eq('子版块重名 / 空名去重保序，标签隐式子版块补在已声明之后', PI.parseIndex(dirtySubs)[0].subsections, ['甲', '乙', '丙']);
+    const oldWithSub = { name: '归档', dateFolder: true, subsections: ['旧组'], tags: [{ name: '旧标签', index: 'old', path: 'D:/old', subsection: '旧组' }] };
+    const mergedSub = PI.mergeIndex([oldWithSub], [{ name: '新', dateFolder: false, tags: [] }]);
+    eq('删版块留档时子版块与归属不丢', mergedSub[1], oldWithSub);
+    eq('被删版块留档保留子版块行', PI.serializeIndex(mergedSub).indexOf('- 子版块：旧组') !== -1 && PI.serializeIndex(mergedSub).indexOf('- 子版块：旧组', PI.serializeIndex(mergedSub).indexOf('- 子版块：旧组') + 1) !== -1, true);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

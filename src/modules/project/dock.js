@@ -310,10 +310,10 @@
       label.appendChild(el('span', null, sec.name));
       row.appendChild(label);
 
-      var renameBtn = el('button', 'proj-rename-btn', '改名');
+      var renameBtn = el('button', 'proj-rename-btn', '编辑');
       renameBtn.type = 'button';
       renameBtn.addEventListener('click', function () {
-        // 先关上设置面板再弹改名框：两层弹窗叠在一起容易点错
+        // 先关上设置面板再弹编辑框：两层弹窗叠在一起容易点错
         dialog.close();
         if (typeof options.onRenameSection === 'function') options.onRenameSection(sec.id);
       });

@@ -15,11 +15,17 @@
 (function (root) {
   'use strict';
   var M = root && root.WBProjectModel ? root.WBProjectModel : null;
-  // Node 用例：模型层直接 require；浏览器里由 manifest 先加载 project/model.js
+  var SM = root && root.WBProjectSubsections ? root.WBProjectSubsections : null;
+  // Node 用例：模型层直接 require；浏览器里由 manifest 先加载 project/model.js / subsection-model.js
   if (!M && typeof require === 'function') M = require('./model');
+  if (!SM && typeof require === 'function') SM = require('./subsection-model');
 
   function sectionNameMax() {
     return (M && M.SECTION_NAME_MAX) || 10;
+  }
+
+  function subsectionNameMax() {
+    return (SM && SM.NAME_MAX) || 10;
   }
 
   function trim(value) {
@@ -30,6 +36,45 @@
   function cleanSectionName(raw) {
     var name = trim(raw);
     return name ? name.slice(0, sectionNameMax()) : '';
+  }
+
+  /** 子版块名清洗：与台账同口径（trim + 截到 10 字） */
+  function cleanSubsectionName(raw) {
+    var name = trim(raw);
+    return name ? name.slice(0, subsectionNameMax()) : '';
+  }
+
+  /**
+   * 把「版块级子版块顺序 + 标签归属」整理成可写形状：
+   * 空名丢弃、截断后重名去重保序、标签引用但未声明的子版块按标签顺序补入；
+   * 没有子版块时不给版块加 subsections 字段（兼容旧索引与旧用例）。
+   * @returns {{subsections:string[], tags:Array}}
+   */
+  function resolveSubsections(secSubsections, tags) {
+    var names = [];
+    var seen = Object.create(null);
+    var SUB_MAX = (SM && SM.SUB_MAX) || 100;
+    function add(raw) {
+      var name = cleanSubsectionName(raw);
+      if (!name) return '';
+      if (seen[name]) return name;
+      if (names.length >= SUB_MAX) return '';
+      seen[name] = true;
+      names.push(name);
+      return name;
+    }
+    (Array.isArray(secSubsections) ? secSubsections : []).forEach(function (s) {
+      add(s && typeof s === 'object' ? s.name : s);
+    });
+    var out = [];
+    (Array.isArray(tags) ? tags : []).forEach(function (t) {
+      if (!t || typeof t !== 'object') return;
+      var sub = add(t.subsection);
+      var copy = { name: t.name, index: t.index, path: t.path };
+      if (sub) copy.subsection = sub;
+      out.push(copy);
+    });
+    return { subsections: names, tags: out };
   }
 
   /**
@@ -54,7 +99,10 @@
         return;
       }
       keys[key] = true; // 节点内自己重复的也只留第一条
-      list.push({ name: name, index: index, path: tagPath });
+      var item = { name: name, index: index, path: tagPath };
+      var sub = trim(t && t.subsection);
+      if (sub) item.subsection = sub;
+      list.push(item);
     });
     return { list: list, skipped: skipped };
   }
@@ -78,12 +126,14 @@
     for (var i = 0; i < res.sections.length; i++) {
       var s = res.sections[i];
       if (s && cleanSectionName(s.name) === target) {
-        return {
+        var node = {
           name: target,
           rawName: typeof s.name === 'string' ? s.name.trim() : target,
           dateFolder: !!s.dateFolder,
           tags: Array.isArray(s.tags) ? s.tags : [],
         };
+        if (Array.isArray(s.subsections) && s.subsections.length) node.subsections = s.subsections.slice();
+        return node;
       }
     }
     return null;
@@ -143,8 +193,12 @@
         tagKeys[key] = true;
         tags.push(t);
       });
-      tagCount += tags.length;
-      out.push({ name: name, dateFolder: !!sec.dateFolder, tags: tags });
+      var resolved = resolveSubsections(sec.subsections, tags);
+      tagCount += resolved.tags.length;
+      var sectionOut = { name: name, dateFolder: !!sec.dateFolder };
+      if (resolved.subsections.length) sectionOut.subsections = resolved.subsections;
+      sectionOut.tags = resolved.tags;
+      out.push(sectionOut);
     });
 
     return {
@@ -160,6 +214,8 @@
 
   var API = {
     cleanSectionName: cleanSectionName,
+    cleanSubsectionName: cleanSubsectionName,
+    resolveSubsections: resolveSubsections,
     usableTags: usableTags,
     findIndexNode: findIndexNode,
     planImport: planImport,

@@ -484,6 +484,8 @@ async function main() {
     writeFile(path.join(probeRoot, 'mixed', 'Thumbs.db'), 'x');
     writeFile(path.join(probeRoot, 'mixed', 'real.txt'), 'x');
     writeFile(path.join(probeRoot, 'not-a-dir.txt'), 'x');
+    writeFile(path.join(probeRoot, 'index-only', 'tag-a.md'), '# 标签');
+    writeFile(path.join(probeRoot, 'index-only', 'nested', 'tag-b.md'), '# 标签');
     writeFile(path.join(tmp, 'outside', 'leak.txt'), 'x');
 
     const probeList = [
@@ -512,6 +514,23 @@ async function main() {
     eq('只返回状态字符串数组，不泄漏文件名', probeRes.every((s) => typeof s === 'string' && /^(files|empty|missing|error)$/.test(s)), true);
     const topProbe = await projectFs.dirsHaveFiles(probeRoot, ['with-files', 'empty-dir']);
     eq('模块顶层 dirsHaveFiles 同样可用', topProbe, ['files', 'empty']);
+    eq(
+      'ignoreFiles：可忽略程序自动生成的标签索引 md（含嵌套）',
+      await fsApi.dirsHaveFiles(probeRoot, ['index-only', 'index-only/nested'], {
+        ignoreFiles: ['index-only/tag-a.md', 'index-only/nested/tag-b.md'],
+      }),
+      ['empty', 'empty']
+    );
+    eq(
+      'ignoreFiles：仅忽略列出的文件，其它文件仍算 files',
+      await fsApi.dirsHaveFiles(probeRoot, ['index-only'], { ignoreFiles: ['index-only/tag-a.md'] }),
+      ['files']
+    );
+    eq(
+      'ignoreFiles：非法 / 越界路径直接忽略，不影响目录判定',
+      await fsApi.dirsHaveFiles(probeRoot, ['with-files'], { ignoreFiles: ['../outside/leak.txt', 'C:/x.md', ''] }),
+      ['files']
+    );
     eq('非数组 / 空数组输入', [await fsApi.dirsHaveFiles(probeRoot, null), await fsApi.dirsHaveFiles(probeRoot, [])], [[], []]);
     const tooMany = new Array(201).fill('with-files');
     eq('超过 200 项上限整批返回 error', (await fsApi.dirsHaveFiles(probeRoot, tooMany)).every((s) => s === 'error'), true);

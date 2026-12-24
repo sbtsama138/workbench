@@ -773,5 +773,5 @@ handle('wb-tree:pick-folder', () => pickFolderRes);
 handle('wb-tree:default-seed', () => ({ ok: true, seed: treePreset.defaultTreeSeed() }));
 handle('wb-settings:export', (text) => sio.exportFile(text));
 handle('wb-settings:import', () => sio.importFile());
-handle('wb-project:dirs-have-files', (rootPath, relPaths) => require('../lib/dir-files').dirsHaveFiles(rootPath, relPaths));
+handle('wb-project:dirs-have-files', (rootPath, relPaths, options) => require('../lib/dir-files').dirsHaveFiles(rootPath, relPaths, options));
 handle('wb-project:open-path', async () => ({ ok: true }));

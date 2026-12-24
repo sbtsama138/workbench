@@ -199,6 +199,9 @@
       onAddSection: ctx.safe(function () {
         window.WBSectionAdmin.add();
       }, 'project:add-section'),
+      onEditSection: ctx.safe(function (sectionId) {
+        window.WBSectionEdit.edit(sectionId);
+      }, 'project:edit-section'),
       onAddSubsection: ctx.safe(function (sectionId) {
         window.WBProjectSubsectionAdmin.add(sectionId);
       }, 'project:add-subsection'),
@@ -673,7 +676,7 @@
         toggleSection(sectionId, visible);
       },
       onRenameSection: function (sectionId) {
-        window.WBSectionAdmin.rename(sectionId);
+        window.WBSectionEdit.edit(sectionId);
       },
       onCleanup: function () {
         openCleanup();

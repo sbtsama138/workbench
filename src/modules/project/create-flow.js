@@ -245,18 +245,27 @@
       );
   }
 
-  /** 导入计划 → 台账里带 id 的 sections / tags（版块与标签的 id 都现取） */
+  /** 导入计划 → 台账里带 id 的 sections / subsections / tags（id 都现取；子版块按索引里的名称归属） */
   function buildImport(st, plan, now) {
     var sections = [];
     var tags = [];
+    var subsections = [];
     plan.sections.forEach(function (sec) {
       var sid = st.uid('sec');
       sections.push({ id: sid, name: sec.name, dateFolder: !!sec.dateFolder });
+      var subIds = {};
+      (sec.subsections || []).forEach(function (name) {
+        var subId = st.uid('ss');
+        subIds[name] = subId;
+        subsections.push({ id: subId, section: sid, name: name });
+      });
       sec.tags.forEach(function (t) {
-        tags.push({ id: st.uid('tag'), section: sid, name: t.name, index: t.index, path: t.path, createdAt: now });
+        var tag = { id: st.uid('tag'), section: sid, name: t.name, index: t.index, path: t.path, createdAt: now };
+        if (t.subsection && subIds[t.subsection]) tag.subsection = subIds[t.subsection];
+        tags.push(tag);
       });
     });
-    return { sections: sections, tags: tags };
+    return { sections: sections, tags: tags, subsections: subsections };
   }
 
   /** 当前生效标准目录树 id：优先共用 home/lifecycle-config.js 口径，其次按 standardTrees.activeId 兜底 */
@@ -388,6 +397,7 @@
                 rootPath: dirPath,
                 tags: [],
                 sections: [],
+                subsections: [],
                 orphanIndexes: [],
                 // 新项目从全局 16949 检查表复制独立副本（只复制已激活项；path 取当前生效树的 paths[activeId]）
                 lifecycle: LM ? LM.buildLifecycle((draft.settings || {}).template16949, undefined, activeTreeIdOf((draft.settings || {}).standardTrees)) : undefined,
@@ -396,6 +406,7 @@
                 var imported = buildImport(st, plan, now);
                 proj.sections = imported.sections;
                 proj.tags = imported.tags;
+                proj.subsections = imported.subsections;
               } else if (preset) {
                 proj.sections = preset.sections;
                 proj.tags = preset.tags;

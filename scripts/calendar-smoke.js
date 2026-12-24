@@ -32,6 +32,7 @@ const inst = store.init({ getPath: () => process.env.WB_DATA_DIR });
 const LM = require('../src/modules/home/lifecycle-model');
 const D = require('../src/modules/home/lifecycle-dates');
 const treePreset = require('../lib/tree-preset');
+const PI = require('../lib/project-index');
 app.on('window-all-closed', () => {});
 
 const today = D.todayStr();
@@ -89,13 +90,27 @@ function dlgErr() { return run("(function(){ var ds=document.querySelectorAll('.
 function clickDlgBtn(label) { return run(`(function(){ var ds=document.querySelectorAll('.wb-dialog'); var d=ds[ds.length-1]; if(!d) return false; var bs=[].slice.call(d.querySelectorAll('.wb-dialog-foot button')); var b=bs.filter(function(x){ return x.textContent.trim()===${JSON.stringify(label)}; })[0]; if(!b) return false; b.click(); return true; })()`); }
 function clickDlgPrimary() { return run("(function(){ var ds=document.querySelectorAll('.wb-dialog'); var d=ds[ds.length-1]; if(!d) return false; var bs=d.querySelectorAll('.wb-dialog-foot button'); if(!bs.length) return false; bs[bs.length-1].click(); return true; })()"); }
 async function dialogClosed() { return !!(await waitFor(async () => (await count('.wb-dialog')) === 0, 4000)); }
+async function addSubViaUi(name) {
+  await click('.proj-sec[data-section="sec1"] .proj-sub-add');
+  if (!(await waitFor(async () => (await dlgTitle()) === '添加子版块', 3000))) return false;
+  await run(`(function(){var n=document.querySelector('.wb-dialog .lc-input');n.value=${JSON.stringify(name)};n.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+  await clickDlgPrimary();
+  return !!(await waitFor(async () => (disk().projects[0].subsections || []).some((s) => s && s.name === name), 4000));
+}
 let exportCalls = [];
 let exportMode = 'single-ok';
 
 ipcMain.handle('store:load', () => inst.load());
 ipcMain.handle('store:save', (_e, payload) => inst.save(payload));
 ipcMain.handle('wb-tree:default-seed', () => ({ ok: true, seed: treePreset.defaultTreeSeed() }));
-ipcMain.handle('wb-project:dirs-have-files', async (_e, _root, relPaths) => (Array.isArray(relPaths) ? relPaths : []).map(() => 'missing'));
+let dirProbeStatus = 'missing';
+let lastDirProbe = null;
+ipcMain.handle('wb-project:dirs-have-files', async (_e, rootPath, relPaths, options) => {
+  lastDirProbe = { rootPath, relPaths, options };
+  return (Array.isArray(relPaths) ? relPaths : []).map(() => dirProbeStatus);
+});
+ipcMain.handle('wb-project:read-project-index', (_e, rootPath) => PI.readIndex(rootPath));
+ipcMain.handle('wb-project:write-project-index', (_e, rootPath, sections, opts) => PI.writeIndex(rootPath, sections, opts));
 ipcMain.handle('wb-project:open-path', async () => ({ ok: true }));
 ipcMain.handle('wb-project:ensure-index', async () => ({ ok: true }));
 ipcMain.handle('wb-project:path-info', async () => ({ exists: true, isDirectory: true }));
@@ -311,6 +326,86 @@ app.whenReady().then(async () => {
   await sleep(180);
   const delProbe = { removeTitle, subGone, subs: await count('.proj-sub[data-subsection]'), tagInMain: await count('.proj-cards .proj-card[data-tag="t1"]'), tags: disk().projects[0].tags };
   check('删除子版块：二次确认后子版块移除，标签回到主版块且标签/路径不删', removeTitle === '删除子版块' && !!subGone && delProbe.subs === 0 && delProbe.tagInMain === 1 && delProbe.tags.length === 1 && delProbe.tags[0].path === tagPath0, JSON.stringify(delProbe));
+  // 9. 子版块横排 / 写入索引 / 编辑按实际文件锁定（标签索引 md 不计入）
+  const projRoot = path.join(tmpRoot, 'proj-root');
+  const tagDir = path.join(projRoot, '2_WIP', '01_2D');
+  fs.mkdirSync(tagDir, { recursive: true });
+  await run(`window.Workbench.storage.update(function(d){ var p=d.projects[0]; p.rootPath=${JSON.stringify(projRoot)}; p.tags[0].path=${JSON.stringify(tagDir)}; }, {source:'smoke:section-root'})`);
+  await run('window.WBProjectIndexSync.sync()');
+  const idxFile = path.join(projRoot, '.work', '项目索引.md');
+  const readIdx = () => (fs.existsSync(idxFile) ? fs.readFileSync(idxFile, 'utf8') : '');
+  const idxBase = await waitFor(() => (readIdx().indexOf('## 标签一') !== -1 ? readIdx() : null), 6000);
+  const sub1 = await addSubViaUi('2D组');
+  const sub2 = await addSubViaUi('3D组');
+  const subsNow = disk().projects[0].subsections || [];
+  const frontSub = subsNow.filter((x) => x.name === '2D组')[0];
+  if (frontSub) await run(`window.WBProjectSubsectionAdmin.assign('t1', ${JSON.stringify(frontSub.id)}); true`);
+  const assigned2 = !!frontSub && (disk().projects[0].tags[0] || {}).subsection === frontSub.id;
+  const idxSub = await waitFor(() => {
+    const t = readIdx();
+    return t.indexOf('- 子版块：2D组') !== -1 && t.indexOf('- 子版块：3D组') !== -1 &&
+      /- 路径：[^\n]+\n- 子版块：2D组/.test(t) ? t : null;
+  }, 6000);
+  check(
+    '子版块新增与标签归属写入项目索引（版块级顺序 + 标签级归属）',
+    !!idxBase && !!sub1 && !!sub2 && assigned2 && !!idxSub &&
+      idxSub.indexOf('# 前保\n- 日期分类：否\n- 子版块：2D组\n- 子版块：3D组') !== -1,
+    JSON.stringify({ idxBase: !!idxBase, sub1, sub2, assigned2, idx: readIdx() })
+  );
+  await sleep(160);
+  const layout = await run("(function(){var w=document.querySelector('.proj-subs');if(!w)return null;var cs=getComputedStyle(w);var ss=[].slice.call(w.querySelectorAll('.proj-sub'));return {display:cs.display,wrap:cs.flexWrap,tops:ss.map(function(s){return Math.round(s.getBoundingClientRect().top);}),widths:ss.map(function(s){return Math.round(s.getBoundingClientRect().width);})};})()");
+  check(
+    '子版块横向并排（flex 横排，列宽随标签数量且不挤成竖排）',
+    !!layout && layout.display === 'flex' && layout.wrap === 'wrap' && layout.tops.length === 2 && layout.tops[0] === layout.tops[1] && layout.widths.every((w) => w >= 280),
+    JSON.stringify(layout)
+  );
+
+  dirProbeStatus = 'files';
+  lastDirProbe = null;
+  await click('.proj-sec[data-section="sec1"] .proj-sec-edit');
+  const editTitle1 = await waitFor(async () => (await dlgTitle()) === '编辑版块', 3000);
+  const locked = editTitle1 ? await waitFor(async () => {
+    const r = await run("(function(){var b=document.querySelector('.wb-dialog input[type=checkbox]');var n=document.querySelector('.wb-dialog .proj-lock-note');return {disabled:!!b&&b.disabled===true,note:n?n.textContent:''};})()");
+    return r.disabled && r.note.indexOf('结构已锁定') !== -1 ? r : null;
+  }, 4000) : null;
+  const probe1 = lastDirProbe ? { relPaths: lastDirProbe.relPaths, ignoreFiles: (lastDirProbe.options || {}).ignoreFiles } : null;
+  check(
+    '版块下已有实际文件 → 编辑只允许改名；检查参数带相对目录并排除标签索引 md',
+    !!locked && !!probe1 && probe1.relPaths[0] === '2_WIP/01_2D' && Array.isArray(probe1.ignoreFiles) && probe1.ignoreFiles.indexOf('2_WIP/01_2D/tag_one.md') !== -1,
+    JSON.stringify({ locked, probe1 })
+  );
+  if (editTitle1) {
+    await run("(function(){var n=document.querySelector('.wb-dialog .fd-input');n.value='前保改';n.dispatchEvent(new Event('input',{bubbles:true}));})()");
+    await clickDlgBtn('保存');
+    await dialogClosed();
+  }
+  const renamedLocked = await waitFor(async () => {
+    const sec = (disk().projects[0].sections || []).filter((x) => x.id === 'sec1')[0];
+    return sec && sec.name === '前保改' && sec.dateFolder === false ? sec : null;
+  }, 4000);
+  check('结构锁定后仍可保存名称修改，且「按日期分类」保持不变', !!renamedLocked, JSON.stringify(renamedLocked));
+
+  dirProbeStatus = 'empty';
+  lastDirProbe = null;
+  await click('.proj-sec[data-section="sec1"] .proj-sec-edit');
+  const editTitle2 = await waitFor(async () => (await dlgTitle()) === '编辑版块', 3000);
+  const unlocked = editTitle2 ? await waitFor(async () => {
+    const r = await run("(function(){var b=document.querySelector('.wb-dialog input[type=checkbox]');var n=document.querySelector('.wb-dialog .proj-lock-note');return {disabled:!!b&&b.disabled===true,note:n?n.textContent:''};})()");
+    return !r.disabled && r.note.indexOf('未发现实际文件') !== -1 ? r : null;
+  }, 4000) : null;
+  check('无实际文件（或仅有标签索引 md 被排除）→ 编辑开放「按日期分类」', !!unlocked && unlocked.disabled === false, JSON.stringify(unlocked));
+  if (editTitle2) {
+    await run("(function(){var b=document.querySelector('.wb-dialog input[type=checkbox]');b.checked=true;b.dispatchEvent(new Event('change',{bubbles:true}));})()");
+    await clickDlgBtn('保存');
+    await dialogClosed();
+  }
+  const editedStruct = await waitFor(() => {
+    const sec = (disk().projects[0].sections || []).filter((x) => x.id === 'sec1')[0];
+    const t = readIdx();
+    return sec && sec.dateFolder === true && t.indexOf('# 前保改\n- 日期分类：是\n- 子版块：2D组') !== -1 ? { sec, idx: t } : null;
+  }, 5000);
+  check('无实际文件时修改「按日期分类」落盘并同步索引', !!editedStruct, JSON.stringify({ edited: editedStruct && editedStruct.sec, idx: readIdx() }));
+
   check('无渲染进程报错', errors.length === 0, errors.join(' | '));
   finish();
 }).catch((e) => { check('冒烟脚本执行', false, e && e.stack); finish(); });

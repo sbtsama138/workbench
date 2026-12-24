@@ -234,6 +234,10 @@ async function addSectionViaUi(name) {
     var btns = document.querySelectorAll('.wb-dialog-foot button');
     btns[btns.length - 1].click();
   })()`);
+  // 新建版块多一步醒目确认：创建后存入文件即锁定结构
+  if (!(await waitFor(async () => (await dialogTitle()) === '确认创建版块', 5000))) return null;
+  if (!(await run("!!document.querySelector('.wb-dialog .proj-warn-banner')"))) return null;
+  await run("(function(){var btns=document.querySelectorAll('.wb-dialog-foot button');btns[btns.length-1].click();})()");
   return unchecked;
 }
 

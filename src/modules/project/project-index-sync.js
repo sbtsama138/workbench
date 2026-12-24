@@ -28,22 +28,30 @@
     return p;
   }
 
-  /** 版块顺序就是索引里的顺序（WBSections.order() 已归一化），标签按数据里的顺序 */
+  /** 版块顺序就是索引里的顺序（WBSections.order() 已归一化），标签按数据里的顺序；子版块按 project.subsections 顺序 */
   function buildSections(p) {
     var list = M.listSections(p);
+    var SM = root.WBProjectSubsections;
     var order =
       root.WBSections && typeof root.WBSections.order === 'function' ? root.WBSections.order() : M.sectionOrderOf(p);
     var tags = Array.isArray(p.tags) ? p.tags : [];
     var byId = {};
 
     function entry(sec) {
-      return {
-        name: sec.name,
-        dateFolder: !!sec.dateFolder,
-        tags: tags
-          .filter(function (t) { return t && t.section === sec.id; })
-          .map(function (t) { return { name: t.name, index: t.index, path: t.path }; }),
-      };
+      var subs = SM ? SM.ofSection(p, sec.id) : [];
+      var subName = {};
+      subs.forEach(function (sub) { subName[sub.id] = sub.name; });
+      var out = { name: sec.name, dateFolder: !!sec.dateFolder };
+      if (subs.length) out.subsections = subs.map(function (sub) { return sub.name; });
+      out.tags = tags
+        .filter(function (t) { return t && t.section === sec.id; })
+        .map(function (t) {
+          var item = { name: t.name, index: t.index, path: t.path };
+          var sid = SM ? SM.subOfTag(p, t) : '';
+          if (sid && subName[sid]) item.subsection = subName[sid];
+          return item;
+        });
+      return out;
     }
 
     list.forEach(function (s) { byId[s.id] = s; });

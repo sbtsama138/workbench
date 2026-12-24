@@ -1,8 +1,8 @@
 /**
- * 项目管理 · 子版块增删改（纯展示分组，不建目录、不写项目索引）
+ * 项目管理 · 子版块增删改（纯展示分组：不建目录，但会随项目索引同步）
  * ---------------------------------------------------------------
  * add(sectionId) / rename(subId) / remove(subId) / assign(tagId, subId | '')
- * 写盘只走 storage.update()；成功后 store:changed 让版块页重绘。
+ * 写盘只走 storage.update()；成功后同步项目索引，store:changed 让版块页重绘。
  * 删除子版块只删分组：组内标签清掉 subsection 回到主版块，标签、索引、磁盘文件都不动。
  * 对外：window.WBProjectSubsectionAdmin = { add, rename, remove, assign }
  */
@@ -41,6 +41,8 @@
     }, { source: source }).then(function (r) {
       if (r && !r.ok) {
         O.ui.message({ title: '保存失败', text: (r && r.error) || '未知错误' });
+      } else if (r && r.ok && root.WBProjectIndexSync) {
+        root.WBProjectIndexSync.sync();
       }
       return r;
     });
@@ -63,7 +65,7 @@
     var err = el('div', 'lc-form-err');
     err.hidden = true;
     var body = el('div', 'lc-form');
-    body.appendChild(el('p', 'lc-form-hint', o.hint || '子版块只用于版块内归类展示，不新建文件夹、不写入项目索引。'));
+    body.appendChild(el('p', 'lc-form-hint', o.hint || '子版块只用于版块内归类展示，不新建文件夹，但会写入项目索引以便重建。'));
     body.appendChild(input);
     body.appendChild(err);
 

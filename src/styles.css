@@ -1363,8 +1363,8 @@ button {
 }
 
 /* ---------- 版块内子版块（纯展示分组：不建目录、不写索引） ---------- */
-.proj-sub-add {
-  margin-left: auto;
+.proj-sec-tools { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.proj-sub-add, .proj-sec-edit {
   height: 24px;
   padding: 0 9px;
   font-size: 11px;
@@ -1375,7 +1375,8 @@ button {
   cursor: pointer;
   white-space: nowrap;
 }
-.proj-sub-add:hover { color: var(--brand-dark); border-color: var(--brand); background: var(--brand-soft); }
+.proj-sub-add:hover, .proj-sec-edit:hover { color: var(--brand-dark); border-color: var(--brand); background: var(--brand-soft); }
+.proj-subs { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; margin-top: 10px; }
 .proj-sub {
   margin-top: 10px;
   padding: 10px 12px 12px;
@@ -1383,6 +1384,7 @@ button {
   border: 1px solid var(--line-soft);
   border-radius: 10px;
 }
+.proj-subs .proj-sub { margin-top: 0; flex: 0 0 auto; max-width: 100%; }
 .proj-sub-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .proj-sub-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
 .proj-sub-count { font-size: 11px; color: var(--text-3); }
@@ -1400,3 +1402,14 @@ button {
 }
 .proj-sub-tool:hover { color: var(--brand-dark); border-color: var(--brand); background: var(--brand-soft); }
 .proj-cards-main { margin-bottom: 6px; }
+
+/* 版块编辑锁定 / 新建确认醒目标识 */
+.proj-lock-note { margin: 8px 0 0; }
+.proj-lock-note.is-locked { color: var(--amber); }
+.proj-warn-banner { margin: 0 0 14px; padding: 12px 14px; border: 1px solid #f0c36d; border-left: 4px solid var(--amber); border-radius: 8px; background: var(--amber-soft); color: #8a4b08; font-size: 12.5px; line-height: 1.7; }
+.proj-warn-banner strong { display: block; margin-bottom: 4px; color: #9a4a05; font-size: 13.5px; }
+.proj-warn-banner p { margin: 0; }
+.proj-warn-kv { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #f8fafc; font-size: 13px; }
+.proj-warn-kv > div { display: flex; gap: 12px; }
+.proj-warn-k { flex: 0 0 76px; color: var(--text-3); }
+.proj-warn-v { color: var(--text); font-weight: 600; }

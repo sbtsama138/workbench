@@ -131,7 +131,7 @@ ipcMain.handle('wb-tree:default-seed', () => ({ ok: true, seed: treePreset.defau
 ipcMain.handle('wb-tree:pick-folder', () => ({ canceled: true }));
 ipcMain.handle('wb-settings:export', (_evt, text) => sio.exportFile(text));
 ipcMain.handle('wb-settings:import', () => sio.importFile());
-ipcMain.handle('wb-project:dirs-have-files', (_evt, rootPath, relPaths) => require('../lib/dir-files').dirsHaveFiles(rootPath, relPaths));
+ipcMain.handle('wb-project:dirs-have-files', (_evt, rootPath, relPaths, options) => require('../lib/dir-files').dirsHaveFiles(rootPath, relPaths, options));
 ipcMain.handle('wb-project:open-path', async (_evt, targetPath) => ({ ok: true, path: targetPath }));
 
 app.whenReady().then(async () => {

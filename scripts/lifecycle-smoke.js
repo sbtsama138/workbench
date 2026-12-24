@@ -142,7 +142,7 @@ async function resolveReschedule(choice) {
 app.on('window-all-closed', () => {});
 ipcMain.handle('store:load', () => inst.load());
 ipcMain.handle('store:save', (_e, payload) => inst.save(payload));
-ipcMain.handle('wb-project:dirs-have-files', async (_e, rootPath, relPaths) => require('../lib/dir-files').dirsHaveFiles(rootPath, relPaths));
+ipcMain.handle('wb-project:dirs-have-files', async (_e, rootPath, relPaths, options) => require('../lib/dir-files').dirsHaveFiles(rootPath, relPaths, options));
 ipcMain.handle('wb-project:open-path', async () => ({ ok: true }));
 app.whenReady().then(async () => {
   win = new BrowserWindow({
