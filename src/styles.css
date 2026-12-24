@@ -1361,3 +1361,42 @@ button {
   white-space: pre-line;
   color: var(--text-2);
 }
+
+/* ---------- 版块内子版块（纯展示分组：不建目录、不写索引） ---------- */
+.proj-sub-add {
+  margin-left: auto;
+  height: 24px;
+  padding: 0 9px;
+  font-size: 11px;
+  color: var(--text-2);
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.proj-sub-add:hover { color: var(--brand-dark); border-color: var(--brand); background: var(--brand-soft); }
+.proj-sub {
+  margin-top: 10px;
+  padding: 10px 12px 12px;
+  background: #fafbfd;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+}
+.proj-sub-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.proj-sub-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
+.proj-sub-count { font-size: 11px; color: var(--text-3); }
+.proj-sub-tools { margin-left: auto; display: inline-flex; gap: 4px; }
+.proj-sub-tool {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+  color: var(--text-2);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.proj-sub-tool:hover { color: var(--brand-dark); border-color: var(--brand); background: var(--brand-soft); }
+.proj-cards-main { margin-bottom: 6px; }

@@ -1,0 +1,327 @@
+'use strict';
+
+/**
+ * 日历 / 会议 / 子版块 / 首页完成标识 · Electron 冒烟（真实窗口，show:false，临时目录）
+ * ---------------------------------------------------------------
+ * 验证：日历模块挂载（月历 7 列、今天高亮、事件 chip）；台账列表与搜索/类型/项目/状态筛选；
+ *       添加会议 → 落盘 → 列表/月历可见 → 编辑改纪要 → 单条导出（主进程 IPC 桩收到 Markdown）→
+ *       删除会议二次确认；批量导出筛选会议；待办次日归档（首页侧栏不显示、日历仍可搜索）；
+ *       交付物/标记完成情况标签（按时 / 超期 N 天）；子版块新增/改名/标签归入/删除回主版块。
+ * 运行：node scripts/calendar-smoke.js
+ */
+require('./smoke-stdio');
+if (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE) {
+  const { spawn } = require('node:child_process');
+  const pathMod = require('node:path');
+  const electron = require('electron');
+  const env = Object.assign({}, process.env);
+  delete env.ELECTRON_RUN_AS_NODE;
+  const child = spawn(electron, [pathMod.join(__dirname, 'calendar-smoke.js')], { stdio: 'inherit', env: env });
+  child.on('exit', (code) => process.exit(code === null ? 1 : code));
+  return;
+}
+const { app, BrowserWindow, ipcMain } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-calendar-smoke-'));
+process.env.WB_DATA_DIR = path.join(tmpRoot, 'data');
+const store = require('../lib/store');
+const inst = store.init({ getPath: () => process.env.WB_DATA_DIR });
+const LM = require('../src/modules/home/lifecycle-model');
+const D = require('../src/modules/home/lifecycle-dates');
+const treePreset = require('../lib/tree-preset');
+app.on('window-all-closed', () => {});
+
+const today = D.todayStr();
+const add = (n) => D.addDays(today, n);
+const stampAt = (ymd, h, mi) => { const p = ymd.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2], h || 0, mi || 0).toISOString(); };
+const seed = store.defaultData();
+seed.settings.standardTrees = treePreset.defaultStandardTrees();
+seed.settings.template16949 = { groups: [{ id: 'gA', code: 'A', name: '甲类' }], items: [{ id: 'it1', groupId: 'gA', name: '人机', desc: '检查', enabled: true, paths: {} }] };
+const lc = LM.buildLifecycle(seed.settings.template16949, today, 't_a');
+lc.stages = [{ id: 's1', name: '设计', start: add(-40), end: add(20), color: LM.STAGE_PALETTE[0] }];
+lc.items = [
+  { id: 'i_late', groupId: 'gA', name: '超期交付物', desc: '设计检查', start: add(-10), end: add(-2), status: 'done', doneAt: stampAt(today, 9, 30), path: '' },
+  { id: 'i_open', groupId: 'gA', name: '进行中交付物', desc: '', start: add(-3), end: add(5), status: 'todo', path: '' },
+];
+lc.pins = [
+  { date: add(-3), name: '样件评审', done: true, doneAt: stampAt(today, 8, 0), reschedules: [] },
+  { date: add(2), name: '首件确认', done: false },
+];
+const proj = { id: 'p1', name: '烟雾项目', customer: '北汽', status: 'doing', createdAt: 1, fields: [], stages: [], links: [], sections: [{ id: 'sec1', name: '前保' }, { id: 'sec2', name: '车门' }], tags: [{ id: 't1', section: 'sec1', name: '标签一', index: 'tag_one', path: 'D:\\nonexistent', createdAt: 1 }], rootPath: '', lifecycle: lc };
+seed.projects = [proj];
+seed.activeProjectId = 'p1';
+seed.todos = [
+  { id: 'td_old', text: '昨天完成待办', done: true, createdAt: stampAt(add(-1), 9, 0), doneAt: stampAt(add(-1), 18, 0) },
+  { id: 'td_today', text: '今天完成待办', done: true, createdAt: stampAt(today, 9, 0), doneAt: stampAt(today, 10, 0) },
+  { id: 'td_open', text: '未完成待办', done: false, createdAt: stampAt(today, 11, 0) },
+];
+seed.meetings = [];
+inst.save(seed);
+
+let win = null;
+const errors = [];
+const results = [];
+let failed = 0;
+function check(name, ok, detail) {
+  results.push({ name, ok: !!ok });
+  if (!ok) failed++;
+  console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok || !detail ? '' : '  · ' + detail));
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function run(js) { return win.webContents.executeJavaScript(js, true); }
+async function waitFor(fn, ms) {
+  const deadline = Date.now() + (ms || 6000);
+  while (Date.now() < deadline) {
+    try { const v = await fn(); if (v) return v; } catch (_) {}
+    await sleep(70);
+  }
+  return null;
+}
+function disk() { return JSON.parse(fs.readFileSync(inst.file, 'utf8')); }
+function count(sel) { return run(`document.querySelectorAll(${JSON.stringify(sel)}).length`); }
+function click(sel) { return run(`(function(){ var n=document.querySelector(${JSON.stringify(sel)}); if(!n||n.disabled) return false; ['mousedown','mouseup','click'].forEach(function(t){ n.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,button:0})); }); return true; })()`); }
+function setVal(sel, value, evt) { return run(`(function(){ var n=document.querySelector(${JSON.stringify(sel)}); if(!n) return false; n.value=${JSON.stringify(value)}; n.dispatchEvent(new Event(${JSON.stringify(evt || 'input')},{bubbles:true})); return true; })()`); }
+function dlgTitle() { return run("(function(){ var ds=document.querySelectorAll('.wb-dialog'); var d=ds[ds.length-1]; var n=d ? d.querySelector('.wb-dialog-title') : null; return n ? n.textContent : ''; })()"); }
+function dlgErr() { return run("(function(){ var ds=document.querySelectorAll('.wb-dialog'); var d=ds[ds.length-1]; var n=d ? d.querySelector('.lc-form-err:not([hidden])') : null; return n ? n.textContent : ''; })()"); }
+function clickDlgBtn(label) { return run(`(function(){ var ds=document.querySelectorAll('.wb-dialog'); var d=ds[ds.length-1]; if(!d) return false; var bs=[].slice.call(d.querySelectorAll('.wb-dialog-foot button')); var b=bs.filter(function(x){ return x.textContent.trim()===${JSON.stringify(label)}; })[0]; if(!b) return false; b.click(); return true; })()`); }
+function clickDlgPrimary() { return run("(function(){ var ds=document.querySelectorAll('.wb-dialog'); var d=ds[ds.length-1]; if(!d) return false; var bs=d.querySelectorAll('.wb-dialog-foot button'); if(!bs.length) return false; bs[bs.length-1].click(); return true; })()"); }
+async function dialogClosed() { return !!(await waitFor(async () => (await count('.wb-dialog')) === 0, 4000)); }
+let exportCalls = [];
+let exportMode = 'single-ok';
+
+ipcMain.handle('store:load', () => inst.load());
+ipcMain.handle('store:save', (_e, payload) => inst.save(payload));
+ipcMain.handle('wb-tree:default-seed', () => ({ ok: true, seed: treePreset.defaultTreeSeed() }));
+ipcMain.handle('wb-project:dirs-have-files', async (_e, _root, relPaths) => (Array.isArray(relPaths) ? relPaths : []).map(() => 'missing'));
+ipcMain.handle('wb-project:open-path', async () => ({ ok: true }));
+ipcMain.handle('wb-project:ensure-index', async () => ({ ok: true }));
+ipcMain.handle('wb-project:path-info', async () => ({ exists: true, isDirectory: true }));
+ipcMain.handle('wb-calendar:export-meeting', async (_e, payload) => {
+  exportCalls.push({ kind: 'single', payload });
+  if (exportMode === 'single-cancel') return { ok: true, canceled: true };
+  if (exportMode === 'single-fail') return { ok: false, error: '没有权限写入该位置' };
+  return { ok: true, path: 'D:\\导出\\' + payload.fileName };
+});
+ipcMain.handle('wb-calendar:export-meetings', async (_e, payload) => {
+  exportCalls.push({ kind: 'batch', payload });
+  return { ok: true, dir: 'D:\\导出', count: (payload.files || []).length };
+});
+
+app.whenReady().then(async () => {
+  win = new BrowserWindow({ width: 1440, height: 900, show: false, webPreferences: { preload: path.join(__dirname, '..', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false } });
+  win.webContents.on('console-message', (_e, level, message) => {
+    if (message && message.indexOf('Electron Security Warning') !== -1) return;
+    if (level >= 2) errors.push(message);
+  });
+  await win.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
+  const homeReady = await waitFor(async () => (await count('.lc-item-row')) >= 2, 15000);
+  const lateBadge = homeReady ? await run("(function(){ var r=document.querySelector('.lc-item-row[data-item=\"i_late\"]'); var b=r ? r.querySelector('.lc-item-result') : null; return b ? { text:b.textContent, title:b.title, cls:b.className } : null; })()") : null;
+  check('首页完成情况标签：超期交付物显示「超期2天」，完整说明含计划与超期 N 天完成', !!homeReady && lateBadge && lateBadge.text === '超期2天' && lateBadge.cls.indexOf('is-late') !== -1 && lateBadge.title.indexOf('超期 2 天完成') !== -1 && lateBadge.title.indexOf('完成 ' + today) !== -1, JSON.stringify({ ready: homeReady, lateBadge, text: homeReady ? await rowText('i_late') : '' }));
+
+  // 0.5 pin 改期：可选日期、目标日期已有标记拦截、确认是否记录改期、详情展示改期记录
+  const pinFrom = add(2), pinTo = add(6);
+  await click('.lc-pin[data-pin="' + pinFrom + '"]');
+  const pinDlgOpen = await waitFor(async () => (await dlgTitle()) === '编辑标记', 4000);
+  const pinDateType = await run("(function(){ var n=document.querySelector('.wb-dialog .lc-pin-date'); return n ? { type:n.type, value:n.value, ro:n.readOnly } : null; })()");
+  check('点击图钉打开编辑标记：日期可选（date 输入非只读）', !!pinDlgOpen && pinDateType && pinDateType.type === 'date' && pinDateType.value === pinFrom && pinDateType.ro === false, JSON.stringify(pinDateType));
+  await setVal('.wb-dialog .lc-pin-date', add(-3));
+  await clickDlgPrimary();
+  await sleep(160);
+  check('pin 改到已有标记的日期：拒绝并提示先处理原标记（弹窗不关闭）', (await dlgTitle()) === '编辑标记' && (await dlgErr()).indexOf('该日期已有标记') !== -1 && (await dlgErr()).indexOf('样件评审') !== -1, await dlgErr());
+  await setVal('.wb-dialog .lc-pin-date', pinTo);
+  await clickDlgBtn('保存');
+  const pinPrompt = await waitFor(async () => (await dlgTitle()) === '记录此次改期？' ? await run("[].slice.call(document.querySelectorAll('.wb-dialog-foot button')).map(function(b){ return b.textContent.trim(); })") : null, 4000);
+  check('修改日期保存时弹出「记录此次改期？」确认（记录/不记录/取消）', !!pinPrompt && pinPrompt.join(',') === '记录,不记录,取消', JSON.stringify(pinPrompt));
+  const promptText = await run("(function(){ var ds=document.querySelectorAll('.wb-dialog'); var d=ds[ds.length-1]; return d ? d.textContent : ''; })()");
+  await clickDlgBtn('记录');
+  const pinMoved = await waitFor(async () => { const ps = disk().projects[0].lifecycle.pins || []; const moved = ps.filter((x) => x.date === pinTo)[0]; const old = ps.filter((x) => x.date === pinFrom)[0]; return moved && !old ? moved : null; }, 4000);
+  await sleep(180);
+  check('确认记录后图钉改期落盘：旧日期移除、新日期保留名称/完成态、记入改期历史并将计划日期一并更新',
+    !!pinMoved && pinMoved.name === '首件确认' && pinMoved.done === false && Array.isArray(pinMoved.reschedules) && pinMoved.reschedules.length === 1 && pinMoved.reschedules[0].from === pinFrom && pinMoved.reschedules[0].to === pinTo && (disk().projects[0].lifecycle.pins || []).length === 2 && promptText.indexOf(pinFrom + ' 改为 ' + pinTo) !== -1, JSON.stringify({ pinMoved, promptText }));
+  await click('.lc-pin[data-pin="' + pinTo + '"]');
+  const pinHistDlg = await waitFor(async () => (await dlgTitle()) === '编辑标记' ? run("(function(){ var h=document.querySelector('.wb-dialog .lc-hist'); if(!h) return null; return { titles:[].slice.call(h.querySelectorAll('.lc-hist-title')).map(function(x){ return x.textContent; }), items:[].slice.call(h.querySelectorAll('.lc-hist-item')).map(function(x){ return x.textContent; }), result:(h.querySelector('.lc-hist-result')||{}).textContent||'' }; })()") : null, 4000);
+  check('编辑标记详情显示完成情况与改期记录（含时间与起止日期）', !!pinHistDlg && pinHistDlg.titles.indexOf('改期记录（1）') !== -1 && pinHistDlg.items.length === 1 && pinHistDlg.items[0].indexOf('记录：计划 ' + pinFrom + ' → ' + pinTo) !== -1 && pinHistDlg.result === '未开始', JSON.stringify(pinHistDlg));
+  await clickDlgBtn('取消');
+  await dialogClosed();
+
+  // 1. 待办次日归档：昨天完成隐藏、今天完成留在折叠区、未完成显示
+  const sideTodos = await run("[].slice.call(document.querySelectorAll('[data-todo-list] .sd-todo-row')).map(function(r){ return r.dataset.todoId; })");
+  const doneHead = await run("(document.querySelector('.sd-todo-done-head')||{}).textContent||''");
+  await click('.sd-todo-done-head');
+  await sleep(140);
+  const doneRows = await run("[].slice.call(document.querySelectorAll('.sd-todo-done-list .sd-todo-row')).map(function(r){ return r.dataset.todoId; })");
+  check('首页待办：昨天已完成次日归档隐藏（不在未完成也不在已完成折叠），今天已完成留在「已完成 1」折叠内', sideTodos.join(',') === 'td_open' && doneHead.indexOf('已完成 1') !== -1 && doneRows.join(',') === 'td_today', JSON.stringify({ sideTodos, doneHead, doneRows }));
+
+  // 2. 打开日历模块
+  await run("window.Workbench.kernel.open('calendar')");
+  const calReady = await waitFor(async () => (await count('.mod-calendar .cal-grid')) === 1, 8000);
+  const monthInfo = await run("(function(){ var ws=document.querySelectorAll('.cal-week'); var cells=document.querySelectorAll('.cal-cell'); var today=document.querySelector('.cal-cell.is-today'); return { title:(document.querySelector('.cal-title')||{}).textContent||'', label:(document.querySelector('[data-cal-month]')||{}).textContent||'', weeks:ws.length, cells:cells.length, today:today ? today.dataset.day : '', sel:((document.querySelector('.cal-cell.is-sel')||{}).dataset||{}).day||'' }; })()");
+  check('日历模块挂载：月历 7 列完整周、默认当月并选中今天', !!calReady && monthInfo.title === '工作台账' && monthInfo.cells % 7 === 0 && monthInfo.cells >= 28 && monthInfo.today === today && monthInfo.sel === today && monthInfo.label === Number(today.slice(0, 4)) + ' 年 ' + Number(today.slice(5, 7)) + ' 月', JSON.stringify(monthInfo));
+
+  // 3. 列表视图 + 搜索/类型筛选
+  await click('[data-act="view-list"]');
+  await sleep(120);
+  const list1 = await run("[].slice.call(document.querySelectorAll('.cal-list .cal-row')).map(function(r){ return (r.querySelector('.cal-pill')||{}).textContent + '|' + (r.querySelector('.cal-row-title')||{}).textContent + '|' + (r.querySelector('.cal-row-status')||{}).textContent; })");
+  check('台账列表：交付物计划/实际完成、标记计划/完成、待办创建/完成均出现（完成带按时/超期状态）', list1.indexOf('实际完成|超期交付物|超期 2 天完成') !== -1 && list1.indexOf('计划日期|样件评审|超期 3 天完成') !== -1 && list1.indexOf('完成待办|昨天完成待办|已完成') !== -1 && list1.indexOf('计划完成|进行中交付物|未开始') !== -1, JSON.stringify(list1.slice(0, 10)));
+  await setVal('.cal-search', '昨天完成待办');
+  await sleep(120);
+  const searchRows = await run("[].slice.call(document.querySelectorAll('.cal-list .cal-row')).map(function(r){ return (r.querySelector('.cal-pill')||{}).textContent + '|' + (r.querySelector('.cal-row-title')||{}).textContent; })");
+  check('搜索：找到已从待办面板归档的昨日待办记录（创建+完成两条，日历不丢）', searchRows.length === 2 && searchRows.indexOf('创建待办|昨天完成待办') !== -1 && searchRows.indexOf('完成待办|昨天完成待办') !== -1, JSON.stringify(searchRows));
+  await setVal('.cal-search', '');
+  await click('.cal-chip[data-kind="pin"]');
+  await sleep(120);
+  const pinTitles = await run("[].slice.call(document.querySelectorAll('.cal-list .cal-row')).map(function(r){ return (r.querySelector('.cal-pill')||{}).textContent + '|' + (r.querySelector('.cal-row-title')||{}).textContent; })");
+  check('类型筛选：标记筛出样件评审计划/完成与首件确认三条记录', pinTitles.length === 3 && pinTitles.filter((t) => t.indexOf('|样件评审') !== -1).length === 2 && pinTitles.indexOf('计划日期|首件确认') !== -1 && pinTitles.every((t) => t.indexOf('计划日期|') === 0 || t.indexOf('实际完成|') === 0), JSON.stringify(pinTitles));
+  await click('.cal-chip[data-kind=""]');
+  await setVal('[data-cal-state]', 'late', 'change');
+  await sleep(120);
+  const lateRows = await run("[].slice.call(document.querySelectorAll('.cal-list .cal-row')).map(function(r){ return (r.querySelector('.cal-row-title')||{}).textContent + '|' + (r.querySelector('.cal-row-status')||{}).textContent; })");
+  check('状态筛选「超期完成」：筛出超期交付物与超期完成的标记（计划+实际成对）', lateRows.length === 4 && lateRows.filter((r) => r === '超期交付物|超期 2 天完成').length === 2 && lateRows.filter((r) => r === '样件评审|超期 3 天完成').length === 2, JSON.stringify(lateRows));
+  await setVal('[data-cal-state]', '', 'change');
+  await sleep(100);
+
+  // 4. 添加会议（校验 + 保存）
+  await click('[data-act="add-meeting"]');
+  await sleep(160);
+  const addInit = await run("(function(){ var ns=document.querySelectorAll('.wb-dialog .lc-input'); var ss=document.querySelectorAll('.wb-dialog .lc-select'); return { title:(document.querySelector('.wb-dialog-title')||{}).textContent||'', inputs:ns.length, start:ns[1] ? ns[1].value : '', end:ns[2] ? ns[2].value : '', selects:ss.length }; })()");
+  check('点击添加会议打开弹窗：默认今天 09:00 开始、10:00 结束字段齐全', addInit.title === '添加会议' && addInit.inputs === 5 && addInit.selects === 2 && addInit.start === today + 'T09:00' && addInit.end === today + 'T10:00', JSON.stringify(addInit));
+  await clickDlgPrimary();
+  await sleep(100);
+  check('会议标题必填：空标题拦截并提示', (await dlgTitle()) === '添加会议' && (await dlgErr()).indexOf('请填写会议标题') !== -1, await dlgErr());
+  await run("(function(){ var ns=document.querySelectorAll('.wb-dialog .lc-input'); var ss=document.querySelectorAll('.wb-dialog .lc-select'); ns[0].value='客户评审会'; ns[1].value=" + JSON.stringify(today + 'T10:00') + "; ns[2].value=" + JSON.stringify(today + 'T09:00') + "; ns[3].value='腾讯会议'; ns[4].value='张三、李四'; ss[0].value='video'; ss[1].value='p1'; document.querySelector('.wb-dialog .cal-notes').value='确认 DFM 节点'; return true; })()");
+  await clickDlgPrimary();
+  await sleep(120);
+  check('会议结束早于开始：弹窗内拦截并提示', (await dlgErr()).indexOf('结束时间不能早于开始时间') !== -1, await dlgErr());
+  await run("(function(){ var ns=document.querySelectorAll('.wb-dialog .lc-input'); ns[2].value=" + JSON.stringify(today + 'T11:00') + "; return true; })()");
+  await clickDlgPrimary();
+  const savedMeeting = await waitFor(async () => { const ms = disk().meetings || []; return ms.length === 1 && ms[0].title === '客户评审会' ? ms[0] : null; }, 4000);
+  check('会议保存落盘：标题/类型/时间/地点/参会人/关联项目/纪要齐全', !!savedMeeting && savedMeeting.type === 'video' && savedMeeting.start === today + ' 10:00' && savedMeeting.end === today + ' 11:00' && savedMeeting.place === '腾讯会议' && savedMeeting.attendees === '张三、李四' && savedMeeting.projectId === 'p1' && savedMeeting.notes === '确认 DFM 节点' && !!savedMeeting.notesAt && !!savedMeeting.createdAt, JSON.stringify(savedMeeting));
+  await sleep(160);
+  const meetingRows = await run("[].slice.call(document.querySelectorAll('.cal-list .cal-row')).filter(function(r){ return (r.querySelector('.cal-row-title')||{}).textContent === '客户评审会'; }).map(function(r){ return (r.querySelector('.cal-row-status')||{}).textContent; })");
+  check('会议出现在日历台账列表（已写纪要）', meetingRows.length === 1 && meetingRows[0] === '已写纪要', JSON.stringify(meetingRows));
+
+  // 5. 搜索纪要正文 / 参会人命中会议
+  await setVal('.cal-search', 'dfm 节点');
+  await sleep(120);
+  const noteHits = await run("[].slice.call(document.querySelectorAll('.cal-list .cal-row .cal-row-title')).map(function(x){ return x.textContent; })");
+  check('搜索纪要正文命中会议', noteHits.length === 1 && noteHits[0] === '客户评审会', JSON.stringify(noteHits));
+  await setVal('.cal-search', '李四');
+  await sleep(120);
+  check('搜索参会人命中也命中会议', (await count('.cal-list .cal-row')) === 1);
+  await setVal('.cal-search', '');
+  await sleep(100);
+
+  // 6. 编辑会议 + 单条导出 + 删除
+  await click('.cal-row[data-act="open-meeting"]');
+  await sleep(180);
+  const editTitle = await dlgTitle();
+  const editBtns = await run("[].slice.call(document.querySelectorAll('.wb-dialog-foot button')).map(function(b){ return b.textContent.trim(); })");
+  check('点击日历会议行打开编辑弹窗（含删除/导出/复制纪要）', editTitle === '编辑会议' && editBtns.indexOf('删除') !== -1 && editBtns.indexOf('导出') !== -1 && editBtns.indexOf('复制纪要') !== -1, JSON.stringify({ editTitle, editBtns }));
+  await run("document.querySelector('.wb-dialog .cal-notes').value='确认 DFM 节点并安排下一步'; document.querySelector('.wb-dialog .cal-notes').dispatchEvent(new Event('input',{bubbles:true})); true");
+  await clickDlgPrimary();
+  const edited = await waitFor(async () => { const m = (disk().meetings || [])[0]; return m && m.notes === '确认 DFM 节点并安排下一步' ? m : null; }, 4000);
+  check('编辑会议纪要保存落盘（notesAt 更新）', !!edited && edited.notes === '确认 DFM 节点并安排下一步' && !!edited.notesAt, JSON.stringify(edited));
+  await dialogClosed();
+  await click('.cal-row[data-act="open-meeting"]');
+  await sleep(180);
+  exportCalls = [];
+  await clickDlgBtn('导出');
+  await waitFor(async () => exportCalls.length === 1, 4000);
+  await sleep(120);
+  const singleCall = exportCalls[0] || { payload: {} };
+  check('单条导出经主进程 IPC：传 Markdown（含纪要）/日期_标题文件名', singleCall.kind === 'single' && singleCall.payload.fileName === today + '_客户评审会.md' && String(singleCall.payload.text || '').indexOf('# 客户评审会') === 0 && String(singleCall.payload.text || '').indexOf('确认 DFM 节点并安排下一步') !== -1 && String(singleCall.payload.text || '').indexOf('- 类型：视频会议') !== -1, JSON.stringify(singleCall));
+  await run("window.WBOverlay.ui.closeTransient(); true");
+  await sleep(100);
+  await click('.cal-row[data-act="open-meeting"]');
+  await sleep(180);
+  await clickDlgBtn('删除');
+  await sleep(120);
+  const confirmDate = await dlgTitle();
+  await clickDlgBtn('删除');
+  const gone = await waitFor(async () => (disk().meetings || []).length === 0, 4000);
+  await sleep(160);
+  check('删除会议需页面内二次确认并落盘，受控列表不再有该会议', confirmDate === '删除会议' && !!gone && (await run("[].slice.call(document.querySelectorAll('.cal-row-title')).some(function(x){ return x.textContent === '客户评审会'; })")) === false, confirmDate);
+  await dialogClosed();
+
+  // 7. 批量导出筛选会议（重新加两条会议后导出）
+  await run("window.Workbench.storage.update(function(d){ d.meetings = [{ id:'mA', title:'视频周会', type:'video', start:" + JSON.stringify(today + ' 09:00') + ", end:" + JSON.stringify(today + ' 10:00') + ", place:'', attendees:'', projectId:'', notes:'', notesAt:'', createdAt:'' }, { id:'mB', title:'客户评审', type:'offline', start:" + JSON.stringify(today + ' 14:00') + ", end:" + JSON.stringify(today + ' 15:00') + ", place:'会议室', attendees:'', projectId:'p1', notes:'结论', notesAt:new Date().toISOString(), createdAt:'' }]; }, { source:'smoke:meetings' }).then(function(){ return true; })");
+  await sleep(260);
+  exportCalls = [];
+  const exportBtnShown = await run("(function(){ var b=document.querySelector('[data-cal-export]'); return b ? { hidden:b.hidden, text:b.textContent } : null; })()");
+  await click('[data-act="export-meetings"]');
+  await waitFor(async () => exportCalls.length === 1, 4000);
+  await sleep(100);
+  const batchCall = exportCalls[0] || { payload: {} };
+  const bf = batchCall.payload.files || [];
+  const byName = {}; bf.forEach((f) => { byName[f.fileName] = f.text; });
+  check('批量导出：按钮显示筛选会议数，IPC 收到两个文件（含纪要/文件名）', exportBtnShown && exportBtnShown.hidden === false && exportBtnShown.text === '导出筛选会议（2）' && batchCall.kind === 'batch' && bf.length === 2 && !!byName[today + '_视频周会.md'] && !!byName[today + '_客户评审.md'] && byName[today + '_客户评审.md'].indexOf('结论') !== -1 && byName[today + '_视频周会.md'].indexOf('会议纪要') !== -1, JSON.stringify({ exportBtnShown, batchCall }));
+  await run("window.WBOverlay.ui.closeTransient(); true");
+  await sleep(100);
+
+  // 8. 子版块：新增 / 改名 / 标签归入 / 删除（标签回主版块，不建目录不写索引）
+  await run("window.Workbench.kernel.open('project')");
+  const projReady = await waitFor(async () => (await count('.proj-sec')) >= 1, 10000);
+  check('项目管理加载，主版块含标签且出现「+ 子版块」入口', !!projReady && (await count('.proj-sub-add')) >= 1 && (await count('.proj-card[data-tag="t1"]')) === 1, JSON.stringify({ projReady, cards: await count('.proj-card'), add: await count('.proj-sub-add') }));
+  const tagPath0 = disk().projects[0].tags[0].path;
+  await click('.proj-sec[data-section="sec1"] .proj-sub-add');
+  await sleep(160);
+  check('点「+ 子版块」打开添加弹窗', (await dlgTitle()) === '添加子版块', await dlgTitle());
+  await run("var n=document.querySelector('.wb-dialog .lc-input'); n.value='2D图纸'; n.dispatchEvent(new Event('input',{bubbles:true})); true");
+  await clickDlgPrimary();
+  await waitFor(async () => (await count('.proj-sub[data-subsection]')) === 1, 4000);
+  await sleep(140);
+  const subDom = await run("(function(){ var s=document.querySelector('.proj-sub[data-subsection]'); return s ? { title:(s.querySelector('.proj-sub-title')||{}).textContent||'', count:(s.querySelector('.proj-sub-count')||{}).textContent||'' } : null; })()");
+  const subDisk = disk().projects[0].subsections || [];
+  check('子版块落盘并显示在版块内（空子版块显示暂无标签，不建目录不写索引）', subDisk.length === 1 && subDisk[0].section === 'sec1' && subDisk[0].name === '2D图纸' && subDom && subDom.title === '2D图纸' && subDom.count === '暂无标签' && disk().projects[0].tags[0].path === tagPath0, JSON.stringify({ subDisk, subDom, path: disk().projects[0].tags[0].path, tagPath0 }));
+  const subId = subDisk[0].id;
+  await click('.proj-sub-tool[title="重命名子版块"]');
+  await sleep(160);
+  check('点子版块「改名」打开重命名弹窗并预填原名', (await dlgTitle()) === '重命名子版块' && (await run("document.querySelector('.wb-dialog .lc-input').value")) === '2D图纸', await dlgTitle());
+  await run("var n=document.querySelector('.wb-dialog .lc-input'); n.value='3D数模'; n.dispatchEvent(new Event('input',{bubbles:true})); true");
+  await clickDlgPrimary();
+  await waitFor(async () => ((disk().projects[0].subsections || [])[0] || {}).name === '3D数模', 4000);
+  await sleep(140);
+  check('子版块改名落盘且不触碰标签/索引', ((disk().projects[0].subsections || [])[0] || {}).name === '3D数模' && (await run("(document.querySelector('.proj-sub-title')||{}).textContent")) === '3D数模' && disk().projects[0].tags[0].subsection === undefined, JSON.stringify({ diskSubs: disk().projects[0].subsections, domTitle: await run("(document.querySelector('.proj-sub-title')||{}).textContent"), dlgs: await count('.wb-dialog'), dlgTitle: await dlgTitle() }));
+  // 标签归入子版块：右键已有标签卡片 → 修改 → 所属子版块下拉选子版块 → 保存
+  await run("(function(){ var c=document.querySelector('.proj-card[data-tag=\"t1\"]'); if(!c) return false; var r=c.getBoundingClientRect(); c.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:r.left+4,clientY:r.top+4})); return true; })()");
+  await waitFor(async () => (await run("document.querySelectorAll('.wb-menu .wb-menu-item').length")) > 0, 3000);
+  await run("[].slice.call(document.querySelectorAll('.wb-menu .wb-menu-item')).filter(function(b){ return b.textContent.trim()==='修改'; })[0].click(); true");
+  await sleep(180);
+  const tagDlg = await run("(function(){ var ss=document.querySelectorAll('.wb-dialog select.fd-input'); return { title:(document.querySelector('.wb-dialog-title')||{}).textContent||'', optionCount:ss.length ? ss[0].options.length : 0, opts:ss.length ? [].slice.call(ss[0].options).map(function(o){ return o.textContent; }) : [] }; })()");
+  check('标签修改弹窗出现「所属子版块」下拉（含不归入 + 本版块子版块）', tagDlg.title === '修改标签' && tagDlg.optionCount === 2 && tagDlg.opts[0].indexOf('不归入子版块') !== -1 && tagDlg.opts[1] === '3D数模', JSON.stringify(tagDlg));
+  await run("(function(){ var s=document.querySelector('.wb-dialog select.fd-input'); s.value=" + JSON.stringify(subId) + "; s.dispatchEvent(new Event('change',{bubbles:true})); return true; })()");
+  const tagBtns = await run("[].slice.call(document.querySelectorAll('.wb-dialog-foot button')).map(function(b){ return b.textContent.trim(); })");
+  const tagClick = await clickDlgBtn('保存');
+  await sleep(250);
+  const tagAfter = await run("(function(){ return { dlgs:document.querySelectorAll('.wb-dialog').length, errs:[].slice.call(document.querySelectorAll('.proj-field-err:not([hidden])')).map(function(x){ return x.textContent; }) }; })()");
+  const assigned = await waitFor(async () => disk().projects[0].tags[0].subsection === subId, 4000);
+  await sleep(200);
+  check('所属子版块下拉变更保存后标签归入子版块（弹窗关闭无报错）', tagBtns.join(',') === '取消,保存' && tagClick === true && tagAfter.dlgs === 0 && tagAfter.errs.length === 0 && !!assigned, JSON.stringify({ tagBtns, tagClick, tagAfter, assigned }));
+  await sleep(200);
+  const subDom2 = await run("(function(){ var s=document.querySelector('.proj-sub[data-subsection]'); return { count:(s.querySelector('.proj-sub-count')||{}).textContent||'', cards:s.querySelectorAll('.proj-card[data-tag=\"t1\"]').length, main:document.querySelectorAll('.proj-cards-main .proj-card').length }; })()");
+  check('标签归入子版块后显示在子版块内（主版块区不再重复）', !!assigned && subDom2.count === '1 个标签' && subDom2.cards === 1 && subDom2.main === 0, JSON.stringify({ assigned, subDom2 }));
+  await click('.proj-sub-tool[title^="删除子版块"]');
+  await sleep(160);
+  const removeTitle = await dlgTitle();
+  await clickDlgBtn('删除');
+  const subGone = await waitFor(async () => (disk().projects[0].subsections || []).length === 0 && !('subsection' in disk().projects[0].tags[0]), 4000);
+  await sleep(180);
+  const delProbe = { removeTitle, subGone, subs: await count('.proj-sub[data-subsection]'), tagInMain: await count('.proj-cards .proj-card[data-tag="t1"]'), tags: disk().projects[0].tags };
+  check('删除子版块：二次确认后子版块移除，标签回到主版块且标签/路径不删', removeTitle === '删除子版块' && !!subGone && delProbe.subs === 0 && delProbe.tagInMain === 1 && delProbe.tags.length === 1 && delProbe.tags[0].path === tagPath0, JSON.stringify(delProbe));
+  check('无渲染进程报错', errors.length === 0, errors.join(' | '));
+  finish();
+}).catch((e) => { check('冒烟脚本执行', false, e && e.stack); finish(); });
+
+async function rowText(id) {
+  return run(`(function(){ var r=document.querySelector('.lc-item-row[data-item="${id}"]'); return r ? r.textContent : ''; })()`);
+}
+function finish() {
+  console.log('\n===== 日历 / 会议 / 子版块冒烟 =====');
+  console.log(failed ? failed + ' 项失败 / ' + results.length : '全部通过：' + results.length + ' 项');
+  if (errors.length) console.log('renderer errors: ' + errors.join(' | '));
+  try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (_) {}
+  app.exit(failed ? 1 : 0);
+}

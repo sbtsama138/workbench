@@ -9,9 +9,8 @@
  *   item = { id, groupId, name, desc, start, end, status }；持久化 status 仅 todo（未完成）|done（已完成），
  *   旧 doing 迁为 todo；展示进度（未开始/进行中/已完成）由 lifecycle-alerts.js 按今天自动判定。
  *   pins = [{ date, name, done }] 日期标记（lifecycle-pins.js 规范化，旧数据缺省补 []）。
- * 旧兼容：settings.deliverableTemplate 一次性迁到 template16949 并删旧键；
- *   lifecycle.currentStageId 规范化时清理；旧项目阶段缺日期按今天锚点顺序补齐；
- *   旧 item 的 req/progress 迁移为独立 start/end/status 后剥离，之后阶段改期不再联动条目。
+ * 旧兼容：deliverableTemplate 迁到 template16949 并删旧键；currentStageId 清理；旧阶段缺日期按今天补齐；
+ *   旧 item 的 req/progress 迁为 start/end/status 后剥离。item 可选 doneAt（完成 ISO 时刻）与 reschedules（改期历史），缺省不补键。
  */
 (function (root, factory) {
   'use strict';
@@ -21,10 +20,12 @@
   if (!cfg && typeof module !== 'undefined' && module.exports) cfg = require('./lifecycle-config.js');
   var pins = root && root.WBLifecyclePins ? root.WBLifecyclePins : null;
   if (!pins && typeof module !== 'undefined' && module.exports) pins = require('./lifecycle-pins.js');
-  var api = factory(dates, cfg, pins);
+  var rec = root && root.WBLifecycleRecord ? root.WBLifecycleRecord : null;
+  if (!rec && typeof module !== 'undefined' && module.exports) rec = require('./lifecycle-record.js');
+  var api = factory(dates, cfg, pins, rec);
   if (root) root.WBLifecycleModel = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-})(typeof window !== 'undefined' ? window : null, function (D, Cfg, Pins) {
+})(typeof window !== 'undefined' ? window : null, function (D, Cfg, Pins, Rec) {
   'use strict';
   var PROGS = ['todo', 'done'];
   var MAX_NAME = 40;
@@ -103,7 +104,6 @@
     }).join(',') + '}';
   }
 
-  // ---------------- 颜色与范围校验 ----------------
   function isHexColor(v) {
     return typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v);
   }
@@ -168,7 +168,6 @@
       .map(function (x) { return x.s; });
   }
 
-  // ---------------- 16949 检查表 ----------------
   function defaultTemplate16949() {
     var gid = {};
     GROUPS.forEach(function (g) { gid[g.code] = g.id; });
@@ -232,7 +231,6 @@
     return changed;
   }
 
-  // ---------------- 项目生命周期 ----------------
   function buildLifecycle(template, today, activeTreeId) {
     var tpl = normalizeTemplate16949(template);
     var anchor = anchorDate(today);
@@ -321,11 +319,16 @@
       var groupId = gset[it.groupId] ? it.groupId : groups.length ? groups[0].id : '';
       if (!groupId) return;
       var range = itemDates(it, stages);
-      items.push({
+      var st = itemStatus(it, stages);
+      var recItem = {
         id: id, groupId: groupId, name: str(it.name, MAX_NAME) || '未命名交付物',
-        desc: str(it.desc, MAX_DESC), start: range.start, end: range.end, status: itemStatus(it, stages),
+        desc: str(it.desc, MAX_DESC), start: range.start, end: range.end, status: st,
         path: Cfg.cleanRelPath(it.path),
-      });
+      };
+      if (st === 'done' && Rec && Rec.isValidStamp(it.doneAt)) recItem.doneAt = it.doneAt;
+      var history = Rec ? Rec.normalizeReschedules(it.reschedules, 'item') : [];
+      if (history.length) recItem.reschedules = history;
+      items.push(recItem);
     });
     // 不输出 currentStageId / req / progress：旧字段清理后 stable 比较会置一次 changed，之后幂等
     return { stages: stages, groups: groups, items: items, pins: Pins ? Pins.normalizePins(raw.pins) : [] };

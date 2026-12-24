@@ -193,12 +193,21 @@
     }
 
     boardHandle = Board.create({
-      onAddTag: ctx.safe(function (sectionId) {
-        openAddTag(sectionId);
+      onAddTag: ctx.safe(function (sectionId, subsectionId) {
+        openAddTag(sectionId, subsectionId);
       }, 'project:add-tag'),
       onAddSection: ctx.safe(function () {
         window.WBSectionAdmin.add();
       }, 'project:add-section'),
+      onAddSubsection: ctx.safe(function (sectionId) {
+        window.WBProjectSubsectionAdmin.add(sectionId);
+      }, 'project:add-subsection'),
+      onEditSubsection: ctx.safe(function (subId) {
+        window.WBProjectSubsectionAdmin.rename(subId);
+      }, 'project:edit-subsection'),
+      onDeleteSubsection: ctx.safe(function (subId) {
+        window.WBProjectSubsectionAdmin.remove(subId);
+      }, 'project:del-subsection'),
       onOpenTag: ctx.safe(function (tag) {
         openTagDir(tag);
       }, 'project:open-tag'),
@@ -384,7 +393,7 @@
 
   // ---------------- 标签 ----------------
 
-  function openAddTag(sectionId) {
+  function openAddTag(sectionId, subsectionId) {
     var p = project();
     if (!p) {
       D.message({ title: '请先新建项目' });
@@ -397,12 +406,12 @@
     D.openTagDialog({
       mode: 'create',
       section: sectionId,
+      subsection: subsectionId || '',
       onSubmit: ctx.safe(function (values) {
         createTag(sectionId, values);
       }, 'project:tag-create'),
     });
   }
-
   function createTag(sectionId, values) {
     var b = needBridge();
     if (!b) return;
@@ -428,6 +437,7 @@
           path: values.path,
           createdAt: Date.now(),
         };
+        if (values.subsection && window.WBProjectSubsections && window.WBProjectSubsections.find(project(), values.subsection)) tag.subsection = values.subsection;
         mutateProject(
           function (proj) {
             proj.tags.push(tag);
@@ -450,11 +460,9 @@
       }
     );
   }
-
   function saveTagEdit(tag, values) {
     var b = needBridge();
     if (!b) return;
-
     function apply() {
       mutateProject(
         function (proj) {
@@ -465,6 +473,8 @@
           t.name = values.name;
           t.index = values.index;
           t.path = values.path;
+          if (values.subsection && window.WBProjectSubsections && window.WBProjectSubsections.find(proj, values.subsection)) t.subsection = values.subsection;
+          else delete t.subsection;
           // 改到「曾经删掉后留下的索引」上同理：这不是残留，从台账里摘掉
           dropOrphan(proj, values.path, values.index);
         },
@@ -479,7 +489,6 @@
         validatePaths();
       });
     }
-
     // 无论路径 / 索引名改没改都要走 ensureIndex：改名时首行要跟着换（旧格式带时间戳的
     // 首行与用户手写首行都不动；第 4 个参数是编辑前的旧名，首行等于它才改写）
     Promise.resolve(b.ensureIndex(values.path, values.index, values.name, tag.name)).then(
@@ -503,7 +512,6 @@
       }
     );
   }
-
   function deleteTag(tag) {
     D.confirm({
       title: '删除标签', message: '删除标签「' + (tag.name || '未命名') + '」？', confirmLabel: '删除', danger: true,
@@ -530,7 +538,6 @@
       });
     });
   }
-
   function repointTag(tag) {
     var b = needBridge();
     if (!b) return;
@@ -576,7 +583,6 @@
       }
     );
   }
-
   function openTagMenu(tag, anchor) {
     O.ui.dropdown(anchor, [
       {
@@ -613,7 +619,6 @@
       },
     ]);
   }
-
   function openInvalidMenu(tag, anchor) {
     O.ui.dropdown(anchor, [
       {
@@ -631,13 +636,10 @@
       },
     ]);
   }
-
   function openHistory(tag) {
     Hist.open({ tag: tag });
   }
-
   // ---------------- 设置 / 清理 ----------------
-
   var DOCK_ACTIONS = {
     'add-section': function () {
       window.WBSectionAdmin.add();
@@ -652,7 +654,6 @@
   function handleDockAction(id) {
     if (typeof DOCK_ACTIONS[id] === 'function') DOCK_ACTIONS[id]();
   }
-
   function openSettingsPanel() {
     var p = project();
     if (!p) {
@@ -679,19 +680,16 @@
       },
     });
   }
-
   /** 显隐落盘交给 project/sections.js（每项目独立，写 project.hiddenSections） */
   function toggleSection(sectionId, visible) {
     window.WBSections.toggleHidden(sectionId, visible).then(function (r) {
       if (!r.ok) D.message({ title: '设置保存失败', text: r.error || '未知错误' });
     });
   }
-
   /** 台账项判等：与 dropOrphan 同一口径（model.orphanKey），不再单独比 removedAt */
   function sameOrphan(a, b) {
     return !!a && !!b && M.orphanKey(a) === M.orphanKey(b);
   }
-
   function openCleanup() {
     var p = project();
     if (!p) return;
@@ -711,9 +709,7 @@
       },
     });
   }
-
   // ---------------- 事件 ----------------
-
   function bindBus() {
     bus.on(
       'store:changed',
@@ -731,7 +727,6 @@
       }, 'project:store-changed'),
       { owner: ctx.id }
     );
-
     bus.on(
       'kernel:module:entered',
       ctx.safe(function (m) {
@@ -744,22 +739,18 @@
       { owner: ctx.id }
     );
   }
-
   WB.register({
     id: 'project',
     title: '项目管理',
     order: 20,
-
     mount: function (moduleCtx) {
       ctx = moduleCtx;
       root = ctx.container;
       root.classList.add('mod-project');
-
       O.ui.closeTransient();
       invalid = {};
       var p = project();
       lastProjectId = p ? p.id : '';
-
       buildShell();
       mountOverlays();
       Drop.mount();
@@ -768,7 +759,6 @@
       validatePaths();
       ctx.log('项目管理已挂载');
     },
-
     unmount: function () {
       validateToken++;
       Drop.unmount();

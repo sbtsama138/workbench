@@ -14,6 +14,7 @@ const projectIndex = require('./lib/project-index');
 const treePreset = require('./lib/tree-preset');
 const treeScan = require('./lib/tree-scan');
 const settingsIo = require('./lib/settings-io');
+const meetingIo = require('./lib/meeting-io');
 const trayManager = require('./lib/tray-manager');
 const knowledgeManager = require('./lib/knowledge-manager');
 const knowledgeObsidian = require('./lib/knowledge-obsidian');
@@ -189,6 +190,9 @@ function registerIpc() {
   ipcMain.handle('wb-settings:import', (evt) =>
     settingsIoApi.importFile(BrowserWindow.fromWebContents(evt.sender))
   );
+  const meetingIoApi = meetingIo.createMeetingIo();
+  ipcMain.handle('wb-calendar:export-meeting', (evt, payload) => meetingIoApi.exportSingle(payload, BrowserWindow.fromWebContents(evt.sender)));
+  ipcMain.handle('wb-calendar:export-meetings', (evt, payload) => meetingIoApi.exportBatch(payload, BrowserWindow.fromWebContents(evt.sender)));
   ipcMain.handle('wb-project:ensure-index', (_evt, dirPath, indexName, title, prevTitle) =>
     projectFs.ensureIndex(dirPath, indexName, title, prevTitle)
   );

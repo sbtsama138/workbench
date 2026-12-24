@@ -11,10 +11,12 @@
   'use strict';
   var D = root && root.WBLifecycleDates ? root.WBLifecycleDates : null;
   if (!D && typeof module !== 'undefined' && module.exports) D = require('./lifecycle-dates.js');
-  var api = factory(D);
+  var R = root && root.WBLifecycleRecord ? root.WBLifecycleRecord : null;
+  if (!R && typeof module !== 'undefined' && module.exports) R = require('./lifecycle-record.js');
+  var api = factory(D, R);
   if (root) root.WBLifecyclePins = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-})(typeof window !== 'undefined' ? window : null, function (D) {
+})(typeof window !== 'undefined' ? window : null, function (D, R) {
   'use strict';
   var MAX_NAME = 40;
 
@@ -27,7 +29,13 @@
     if (!D.isValidDate(raw.date)) return null;
     var name = cleanName(raw.name);
     if (!name) return null;
-    return { date: raw.date, name: name, done: raw.done === true };
+    var out = { date: raw.date, name: name, done: raw.done === true };
+    if (out.done && R && R.isValidStamp(raw.doneAt)) out.doneAt = raw.doneAt;
+    if (R) {
+      var hist = R.normalizeReschedules(raw.reschedules, 'pin');
+      if (hist.length) out.reschedules = hist;
+    }
+    return out;
   }
   function byDate(a, b) {
     return a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
@@ -64,10 +72,34 @@
     if (!found) arr.push(c);
     return normalizePins(arr);
   }
-  function setPinDone(list, date, done) {
+  /** 切换完成：now 为 ISO 时刻（省略则保留原 doneAt，旧测试无 now 不新增键）；取消完成清掉 doneAt */
+  function setPinDone(list, date, done, now) {
     return normalizePins(list).map(function (p) {
-      return p.date === date ? { date: p.date, name: p.name, done: done === true } : p;
+      if (p.date !== date) return p;
+      var on = done === true;
+      var out = { date: p.date, name: p.name, done: on };
+      if (on) {
+        var at = R && R.isValidStamp(now) ? now : p.doneAt || '';
+        if (at) out.doneAt = at;
+      }
+      if (p.reschedules && p.reschedules.length) out.reschedules = p.reschedules.slice();
+      return out;
     });
+  }
+  /** 改期：移除旧日期并写入新日期（新日期已有 pin 时返回原列表，不覆盖；同步保留 doneAt / 改期历史） */
+  function movePin(list, fromDate, toDate, record) {
+    var arr = normalizePins(list);
+    if (!D.isValidDate(fromDate) || !D.isValidDate(toDate)) return arr;
+    var src = findPin(arr, fromDate);
+    if (!src) return arr;
+    if (fromDate === toDate) return arr;
+    if (findPin(arr, toDate)) return arr;
+    var moved = { date: toDate, name: src.name, done: src.done === true };
+    if (src.done && src.doneAt) moved.doneAt = src.doneAt;
+    var hist = R ? R.normalizeReschedules(src.reschedules, 'pin') : [];
+    if (record && R) hist = R.appendReschedule(hist, record, 'pin');
+    if (hist.length) moved.reschedules = hist;
+    return normalizePins(arr.map(function (p) { return p.date === fromDate ? moved : p; }));
   }
   function removePin(list, date) {
     return normalizePins(list).filter(function (p) {
@@ -75,5 +107,5 @@
     });
   }
 
-  return { MAX_NAME: MAX_NAME, normalizePins: normalizePins, findPin: findPin, upsertPin: upsertPin, setPinDone: setPinDone, removePin: removePin };
+  return { MAX_NAME: MAX_NAME, normalizePins: normalizePins, findPin: findPin, upsertPin: upsertPin, setPinDone: setPinDone, movePin: movePin, removePin: removePin };
 });

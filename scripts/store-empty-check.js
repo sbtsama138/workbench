@@ -67,6 +67,7 @@ function projectData(name) {
     layout: { home: { panels: { mindmap: { span: 12, height: 600 }, overdue: { span: 12, height: 240 } } } },
     todos: [],
     customers: [],
+    meetings: [],
     projects: [
       {
         id: 'p1',

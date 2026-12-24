@@ -61,7 +61,7 @@
       storage
         .update(
           function (draft) {
-            draft.todos = Todos.addTodo(Todos.normalizeTodos(draft.todos), text, storage.uid('td'));
+            draft.todos = Todos.addTodo(Todos.normalizeTodos(draft.todos), text, storage.uid('td'), new Date().toISOString());
           },
           { source: 'tray:todo-add' }
         )

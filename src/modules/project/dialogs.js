@@ -184,6 +184,27 @@
     );
 
     body.appendChild(row('所属版块', el('div', 'proj-static', secInfo ? secInfo.name : '未归属版块（原版块已移除）')));
+    // 子版块纯展示分组（不建目录不写索引）：可选归入本版块下某个子版块，留空即留在主版块
+    var subList = [];
+    try {
+      var activeP = root.Workbench.storage.activeProject();
+      if (root.WBProjectSubsections && activeP) subList = root.WBProjectSubsections.ofSection(activeP, section);
+    } catch (_) {}
+    var subSel = null;
+    if (subList.length) {
+      subSel = el('select', 'fd-input');
+      var noneSub = el('option', null, '不归入子版块（留在主版块）');
+      noneSub.value = '';
+      subSel.appendChild(noneSub);
+      subList.forEach(function (sub) {
+        var op = el('option', null, sub.name);
+        op.value = sub.id;
+        subSel.appendChild(op);
+      });
+      var wantSub = options.subsection !== undefined ? options.subsection : initial.subsection || '';
+      subSel.value = subList.some(function (sub) { return sub.id === wantSub; }) ? wantSub : '';
+      body.appendChild(fieldRow('所属子版块', subSel, null));
+    }
 
     var nameInput = el('input', 'fd-input');
     nameInput.type = 'text';
@@ -280,7 +301,10 @@
       }
       dialog.close();
       if (typeof options.onSubmit === 'function') {
-        options.onSubmit({ name: check.value.name, index: check.value.index, path: check.value.path, section: section });
+        options.onSubmit({
+          name: check.value.name, index: check.value.index, path: check.value.path, section: section,
+          subsection: subSel && subSel.value ? subSel.value : '',
+        });
       }
     }
 

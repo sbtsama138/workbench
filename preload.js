@@ -95,6 +95,14 @@ if (process.argv.indexOf('--wb-knowledge') !== -1) {
 }
 
 /**
+ * 会议纪要导出（主进程实现见 lib/meeting-io.js）：只传文本与默认文件名，保存位置由主进程对话框决定。
+ */
+contextBridge.exposeInMainWorld('wbCalendar', {
+  exportMeeting: (payload) => ipcRenderer.invoke('wb-calendar:export-meeting', payload),
+  exportMeetings: (payload) => ipcRenderer.invoke('wb-calendar:export-meetings', payload),
+});
+
+/**
  * 托盘 / 悬浮球桥接（主进程实现见 lib/tray-manager.js）。
  * 只暴露待办快照上行与新增请求应答，不暴露任何文件或任意 IPC 能力。
  */

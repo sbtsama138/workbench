@@ -389,7 +389,7 @@ app.whenReady().then(async () => {
   const pinDate = add(-10);
   await clickDay(pinDate, 0.5);
   const addPinInit = await waitFor(async () => (await dlgTitle()) === '添加标记' ? run("({ title:(document.querySelector('.wb-dialog-title')||{}).textContent, date:(document.querySelector('.wb-dialog .lc-pin-date')||{}).value, ro:(document.querySelector('.wb-dialog .lc-pin-date')||{}).readOnly, name:(document.querySelector('.wb-dialog .lc-pin-name')||{}).value })") : null, 4000);
-  check('点击日期格打开添加标记弹窗：固定日期只读、名称输入为空', !!addPinInit && addPinInit.date === pinDate && addPinInit.ro === true && addPinInit.name === '', JSON.stringify(addPinInit));
+  check('点击日期格打开添加标记弹窗：日期可改（非只读、type=date）、名称输入为空', !!addPinInit && addPinInit.date === pinDate && addPinInit.ro === false && (await run("(document.querySelector('.wb-dialog .lc-pin-date')||{}).type")) === 'date' && addPinInit.name === '', JSON.stringify(addPinInit));
   await clickDlgPrimary();
   await sleep(140);
   const pinEmptyErr = await dlgErr();

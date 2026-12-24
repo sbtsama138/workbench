@@ -17,6 +17,7 @@
 
   var LM = root.WBLifecycleModel;
   var ALERTS = root.WBLifecycleAlerts;
+  var REC = root.WBLifecycleRecord;
   var PROG_LABEL = { todo: '未开始', doing: '进行中', overdue: '已超期', done: '已完成' };
   var PAD_DAYS = 7;
   var MAX_TICKS = 720; // 日期刻度最多渲染的格数，长跨度自动加大步长
@@ -233,18 +234,25 @@
 
   function renderPinTrack(tl, pins, today) {
     if (!pins || !pins.length) return '';
+    var hasResult = false;
     var html = pins
       .map(function (p) {
         var cls = p.done === true ? ' is-done' : today > p.date ? ' is-overdue' : ' is-open';
         var x = tl.xOf(p.date) + tl.dayW / 2;
-        var label = '标记：' + p.name + '（' + p.date + '）' + (p.done === true ? ' 已完成' : '');
+        var info = REC && p.done === true ? REC.completionOf(p.date, true, p.doneAt, today) : null;
+        var badge = '';
+        if (info && info.onTime !== null) {
+          hasResult = true;
+          badge = '<span class="lc-pin-result is-' + (info.onTime ? 'ok' : 'late') + '" title="' + esc(info.label + (info.doneDate ? '（完成 ' + info.doneDate + '）' : '')) + '">' + esc(info.short) + '</span>';
+        }
+        var label = '标记：' + p.name + '（' + p.date + '）' + (p.done === true ? ' 已完成' : '') + (info && info.onTime !== null ? ' · ' + info.label : '');
         return (
-          '<button class="lc-pin' + cls + '" type="button" data-pin="' + esc(p.date) + '" data-pin-date="' + esc(p.date) + '" style="left:' + px(x) + '" aria-label="' + esc(label) + '">' +
-            '<span class="lc-pin-dot" aria-hidden="true"></span><span class="lc-pin-tip" role="tooltip">' + esc(p.name) + '</span></button>'
+          '<button class="lc-pin' + cls + (badge ? ' has-result' : '') + '" type="button" data-pin="' + esc(p.date) + '" data-pin-date="' + esc(p.date) + '" style="left:' + px(x) + '" aria-label="' + esc(label) + '">' +
+            '<span class="lc-pin-dot" aria-hidden="true"></span><span class="lc-pin-tip" role="tooltip">' + esc(p.name) + '</span>' + badge + '</button>'
         );
       })
       .join('');
-    return '<div class="lc-pins" data-pin-track>' + html + '</div>';
+    return '<div class="lc-pins' + (hasResult ? ' has-result' : '') + '" data-pin-track>' + html + '</div>';
   }
 
   function renderTimelineHead(tl, stages, summary, pins, today) {
@@ -299,7 +307,11 @@
     var width = spanWidth(tl, it.start, it.end);
     var label = PROG_LABEL[progress] || '未开始';
     var rangeText = shortDate(it.start) + ' ~ ' + shortDate(it.end);
-    var tip = it.name + '：' + label + '（点状态点切换完成；拖两端改起止，拖中段整体平移）';
+    var result = REC && status === 'done' ? REC.completionOf(it.end, true, it.doneAt, today) : null;
+    var resultBadge = result && result.onTime !== null
+      ? '<span class="lc-item-result is-' + (result.onTime ? 'ok' : 'late') + '" title="' + esc(result.label + (result.doneDate ? '（完成 ' + result.doneDate + '）' : '')) + '">' + esc(result.short) + '</span>'
+      : '';
+    var tip = it.name + '：' + label + (result && result.onTime !== null ? ' · ' + result.label : '') + '（点状态点切换完成；拖两端改起止，拖中段整体平移）';
     var out = [];
     var dirPath = typeof it.path === 'string' ? it.path.trim() : '';
     var dirBtn = dirPath
@@ -312,6 +324,7 @@
         dirBtn +
         '<button class="lc-item-name" type="button" data-act="item-edit" data-item="' + esc(it.id) + '" title="' + esc(it.desc || '点击编辑交付物') + '">' +
           esc(it.name) + '</button>' +
+        resultBadge +
         '<span class="lc-item-range" data-start="' + esc(it.start) + '" data-end="' + esc(it.end) + '" title="' +
           esc(it.start + ' ~ ' + it.end) + '">' + esc(rangeText) + '</span>' +
         '</div>'

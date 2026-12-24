@@ -403,6 +403,7 @@
       p.sections = M.listSections(p).filter(function (s) {
         return ids.indexOf(s.id) === -1;
       });
+      if (Array.isArray(p.subsections)) p.subsections = p.subsections.filter(function (s) { return s && ids.indexOf(s.section) === -1; });
       // 顺序 / 显隐里顺手摘掉已删 id，数据别留悬空引用
       ['sectionOrder', 'hiddenSections'].forEach(function (field) {
         if (Array.isArray(p[field]))

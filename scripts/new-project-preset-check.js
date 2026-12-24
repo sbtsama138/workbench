@@ -317,6 +317,7 @@ async function main() {
     const kept = legacyData();
     kept.todos = [];
     kept.customers = [];
+    kept.meetings = [];
     kept.settings.newProjectPreset = samplePreset();
     const migKept = store.migrate(kept);
     eq('已有合法预设原样保留且不置 changed', [migKept.changed, migKept.data.settings.newProjectPreset], [false, samplePreset()]);

@@ -77,7 +77,7 @@
     sideCtl.mount(host);
     sideCtl.update({
       alerts: ALERTS ? ALERTS.collectAlerts(lc, today) : [],
-      todos: TODOS ? TODOS.normalizeTodos(data && data.todos) : [],
+      todos: TODOS ? TODOS.visibleTodos(data && data.todos, today) : [],
       today: today,
     });
   }
@@ -270,6 +270,9 @@
       actions = ACTIONS.create({
         onItemAdded: function (projectId, groupId) {
           collapsed[projectId + ':' + groupId] = false;
+        },
+        onRefresh: function () {
+          render();
         },
       });
       handlers = {

@@ -137,28 +137,97 @@
         var head = el('header', 'proj-sec-head');
         head.appendChild(el('h2', 'proj-sec-title', sec.name));
         head.appendChild(el('span', 'proj-sec-count', mine.length ? mine.length + ' 个标签' : ''));
+        var subAdd = el('button', 'proj-sub-add', '+ 子版块');
+        subAdd.type = 'button';
+        subAdd.title = '在此版块内添加子版块（只做归类展示，不建文件夹、不写索引）';
+        O.pressClick(subAdd, function () {
+          call('onAddSubsection', sec.id);
+        });
+        head.appendChild(subAdd);
         section.appendChild(head);
 
-        if (mine.length) {
-          var cards = el('div', 'proj-cards');
-          mine.forEach(function (tag) {
-            cards.appendChild(buildCard(tag, !!invalid[tag.id]));
-          });
-          section.appendChild(cards);
+        var SM = root.WBProjectSubsections;
+        var subs = SM ? SM.ofSection(project, sec.id) : [];
 
-          var addInline = el('button', 'proj-add is-inline', '+ 添加标签');
-          addInline.type = 'button';
-          O.pressClick(addInline, function () {
-            call('onAddTag', sec.id);
+        function appendAddTag(parent, subId) {
+          var btn = el('button', 'proj-add is-inline', '+ 添加标签');
+          btn.type = 'button';
+          O.pressClick(btn, function () {
+            call('onAddTag', sec.id, subId || '');
           });
-          section.appendChild(addInline);
+          parent.appendChild(btn);
+        }
+
+        if (!subs.length) {
+          if (mine.length) {
+            var cards = el('div', 'proj-cards');
+            mine.forEach(function (tag) {
+              cards.appendChild(buildCard(tag, !!invalid[tag.id]));
+            });
+            section.appendChild(cards);
+            appendAddTag(section, '');
+          } else {
+            var addEmpty = el('button', 'proj-add is-empty', '+ 添加标签');
+            addEmpty.type = 'button';
+            O.pressClick(addEmpty, function () {
+              call('onAddTag', sec.id, '');
+            });
+            section.appendChild(addEmpty);
+          }
         } else {
-          var addEmpty = el('button', 'proj-add is-empty', '+ 添加标签');
-          addEmpty.type = 'button';
-          O.pressClick(addEmpty, function () {
-            call('onAddTag', sec.id);
+          var subIds = {};
+          subs.forEach(function (sub) { subIds[sub.id] = sub; });
+          var mainTags = [];
+          var buckets = {};
+          subs.forEach(function (sub) { buckets[sub.id] = []; });
+          mine.forEach(function (tag) {
+            var sid = SM.subOfTag(project, tag);
+            if (sid && subIds[sid]) buckets[sid].push(tag);
+            else mainTags.push(tag);
           });
-          section.appendChild(addEmpty);
+          if (mainTags.length) {
+            var mainCards = el('div', 'proj-cards proj-cards-main');
+            mainTags.forEach(function (tag) {
+              mainCards.appendChild(buildCard(tag, !!invalid[tag.id]));
+            });
+            section.appendChild(mainCards);
+          }
+          subs.forEach(function (sub) {
+            var box = el('div', 'proj-sub');
+            box.dataset.subsection = sub.id;
+            var sh = el('header', 'proj-sub-head');
+            sh.appendChild(el('h3', 'proj-sub-title', sub.name));
+            var n = buckets[sub.id].length;
+            sh.appendChild(el('span', 'proj-sub-count', n ? n + ' 个标签' : '暂无标签'));
+            var tools = el('span', 'proj-sub-tools');
+            function tool(label, title, fn) {
+              var b = el('button', 'proj-sub-tool', label);
+              b.type = 'button';
+              b.title = title;
+              O.pressClick(b, fn);
+              return b;
+            }
+            tools.appendChild(tool('+ 标签', '在此子版块下添加标签', function () {
+              call('onAddTag', sec.id, sub.id);
+            }));
+            tools.appendChild(tool('改名', '重命名子版块', function () {
+              call('onEditSubsection', sub.id);
+            }));
+            tools.appendChild(tool('删除', '删除子版块（标签回到主版块）', function () {
+              call('onDeleteSubsection', sub.id);
+            }));
+            sh.appendChild(tools);
+            box.appendChild(sh);
+            if (buckets[sub.id].length) {
+              var scards = el('div', 'proj-cards');
+              buckets[sub.id].forEach(function (tag) {
+                scards.appendChild(buildCard(tag, !!invalid[tag.id]));
+              });
+              box.appendChild(scards);
+            }
+            section.appendChild(box);
+          });
+          appendAddTag(section, '');
         }
 
         rootEl.appendChild(section);

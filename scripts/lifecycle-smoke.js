@@ -1,5 +1,4 @@
 'use strict';
-
 /**
  * 首页阶段甘特图冒烟（真实 Electron，show:false，WB_DATA_DIR 临时目录）
  * ---------------------------------------------------------------
@@ -13,24 +12,19 @@
  *   删除阶段（至少保留 1 个、条目日期不联动）→ 空态渲染 → 无渲染报错。
  * 运行：npm run smoke
  */
-
 require('./smoke-stdio'); const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-lifecycle-smoke-'));
 process.env.WB_DATA_DIR = path.join(tmpRoot, 'Workbench');
-
 const store = require('../lib/store');
 const LM = require('../src/modules/home/lifecycle-model');
 const inst = store.init({ getPath: () => process.env.WB_DATA_DIR });
-
 const today = LM.todayStr();
 function addDays(ymd, n) {
   return LM.addDays(ymd, n);
 }
-
 // 旧数据：项目没有 lifecycle、settings 没有 template16949，由 migrate 补齐默认检查表与阶段日期/颜色/条目
 const legacy = {
   version: 4,
@@ -42,12 +36,10 @@ const legacy = {
 };
 fs.mkdirSync(process.env.WB_DATA_DIR, { recursive: true });
 fs.writeFileSync(path.join(process.env.WB_DATA_DIR, 'workbench-data.json'), JSON.stringify(legacy), 'utf8');
-
 let win = null;
 const errors = [];
 const results = [];
 let failed = 0;
-
 function check(name, ok, detail) {
   results.push({ name: name, ok: !!ok, detail: detail === undefined ? '' : String(detail) });
   if (!ok) failed++;
@@ -142,13 +134,16 @@ async function dragCancel(sel, x) {
   await sleep(30);
   return run(`(function(){ var n = document.querySelector(${JSON.stringify(sel)}); return n ? { left: n.style.left, width: n.style.width, dragging: n.classList.contains('is-dragging') } : null; })()`);
 }
-
+async function resolveReschedule(choice) {
+  await waitFor(async () => (await dlgTitle()) === '记录此次改期？', 3000);
+  await clickDlgBtn(choice || '记录');
+  await sleep(80);
+}
 app.on('window-all-closed', () => {});
 ipcMain.handle('store:load', () => inst.load());
 ipcMain.handle('store:save', (_e, payload) => inst.save(payload));
 ipcMain.handle('wb-project:dirs-have-files', async (_e, rootPath, relPaths) => require('../lib/dir-files').dirsHaveFiles(rootPath, relPaths));
 ipcMain.handle('wb-project:open-path', async () => ({ ok: true }));
-
 app.whenReady().then(async () => {
   win = new BrowserWindow({
     width: 1440,
@@ -361,7 +356,6 @@ app.whenReady().then(async () => {
   win.setSize(1440, 900);
   await waitFor(async () => (await run('window.innerHeight')) > 780, 4000);
   await sleep(150);
-
   // 3. 自动进度（今天>=开始日 → 进行中）+ 二态状态点（未完成空心圆 ⇄ 已完成绿勾）
   const autoProg = await run(`(function(){
     var b=document.querySelector('.lc-item-bar[data-item="ti_1"]'); var p=document.querySelector('.lc-prog[data-item="ti_1"]');
@@ -539,10 +533,12 @@ app.whenReady().then(async () => {
   const ti1Prev = await dragMove('.lc-item-bar[data-item="ti_1"]', 1000 + 3 * dw);
   const ti1Mid = itemDisk('ti_1');
   await dragUp('.lc-item-bar[data-item="ti_1"]', 1000 + 3 * dw, '.lc-prog[data-item="ti_1"]');
+  const ti1Prompt = await dlgTitle();
+  await resolveReschedule('记录');
   await waitFor(async () => itemDisk('ti_1').start === addDays(today, 3), 3000);
   const ti1AfterMove = itemDisk('ti_1');
   await sleep(140);
-  check('拖交付物条中段 +3 天：预览不落盘（is-dragging、left 192px、宽 224px），松手后整体平移保留 14 天且持久化状态仍为 todo', ti1Prev && ti1Prev.dragging === true && ti1Prev.left === '192px' && ti1Prev.width === '224px' && ti1Mid.start === today && ti1Mid.end === addDays(today, 13) && ti1AfterMove.start === addDays(today, 3) && ti1AfterMove.end === addDays(today, 16) && ti1AfterMove.status === 'todo', JSON.stringify({ prev: ti1Prev, mid: ti1Mid.start, after: ti1AfterMove }));
+  check('拖交付物条中段 +3 天：先弹「记录此次改期？」确认，选记录后整体平移保留 14 天且写入改期记录、状态仍 todo', ti1Prompt === '记录此次改期？' && ti1Prev && ti1Prev.dragging === true && ti1Prev.left === '192px' && ti1Prev.width === '224px' && ti1Mid.start === today && ti1Mid.end === addDays(today, 13) && ti1AfterMove.start === addDays(today, 3) && ti1AfterMove.end === addDays(today, 16) && ti1AfterMove.status === 'todo' && ti1AfterMove.reschedules && ti1AfterMove.reschedules.length === 1 && ti1AfterMove.reschedules[0].fromStart === today && ti1AfterMove.reschedules[0].toStart === addDays(today, 3), JSON.stringify({ prompt: ti1Prompt, prev: ti1Prev, mid: ti1Mid.start, after: ti1AfterMove }));
   check('交付物条拖动结束后紧随的状态点 click 被抑制（状态仍为 todo，不误切）', itemDisk('ti_1').status === 'todo' && (await run("document.querySelector('.lc-item-bar[data-item=\"ti_1\"]').style.left")) === '192px' && (await count('.wb-dialog')) === 0, itemDisk('ti_1').status);
   await sleep(450);
 
@@ -550,24 +546,27 @@ app.whenReady().then(async () => {
   await dragStart('.lc-item-bar[data-item="ti_2"] .lc-drag-edge.is-left', 1000);
   await dragMove('.lc-item-bar[data-item="ti_2"]', 1000 + 3 * dw);
   await dragUp('.lc-item-bar[data-item="ti_2"]', 1000 + 3 * dw, '');
+  await resolveReschedule('不记录');
   await waitFor(async () => itemDisk('ti_2').start === addDays(today, 3), 3000);
   const ti2Left = itemDisk('ti_2');
-  check('拖交付物条左端 +3 天：只改 start、end 不变（左 192px / 宽 11 天=176px）', ti2Left.start === addDays(today, 3) && ti2Left.end === addDays(today, 13) && (await run("(function(){ var b=document.querySelector('.lc-item-bar[data-item=\"ti_2\"]'); return b.style.left + '/' + b.style.width; })()")) === '192px/176px', JSON.stringify(ti2Left));
+  check('拖交付物条左端 +3 天：只改 start、end 不变（左 192px / 宽 11 天=176px）', ti2Left.start === addDays(today, 3) && ti2Left.end === addDays(today, 13) && !ti2Left.reschedules && (await run("(function(){ var b=document.querySelector('.lc-item-bar[data-item=\"ti_2\"]'); return b.style.left + '/' + b.style.width; })()")) === '192px/176px', JSON.stringify(ti2Left));
   await sleep(450);
 
   // 右端 +4 天
   await dragStart('.lc-item-bar[data-item="ti_2"] .lc-drag-edge.is-right', 1000);
   await dragMove('.lc-item-bar[data-item="ti_2"]', 1000 + 4 * dw);
   await dragUp('.lc-item-bar[data-item="ti_2"]', 1000 + 4 * dw, '');
+  await resolveReschedule('记录');
   await waitFor(async () => itemDisk('ti_2').end === addDays(today, 17), 3000);
   const ti2Right = itemDisk('ti_2');
-  check('拖交付物条右端 +4 天：只改 end、start 不变（宽 15 天=240px）', ti2Right.start === addDays(today, 3) && ti2Right.end === addDays(today, 17) && (await run("document.querySelector('.lc-item-bar[data-item=\"ti_2\"]').style.width")) === '240px', JSON.stringify(ti2Right));
+  check('拖交付物条右端 +4 天：只改 end、start 不变（宽 15 天=240px）', ti2Right.start === addDays(today, 3) && ti2Right.end === addDays(today, 17) && ti2Right.reschedules && ti2Right.reschedules.length === 1 && ti2Right.reschedules[0].fromEnd === addDays(today, 13) && ti2Right.reschedules[0].toEnd === addDays(today, 17) && (await run("document.querySelector('.lc-item-bar[data-item=\"ti_2\"]').style.width")) === '240px', JSON.stringify(ti2Right));
   await sleep(450);
 
   // 按天吸附（+2.4 天 → +2 天）
   await dragStart('.lc-item-bar[data-item="ti_3"]', 1000);
   await dragMove('.lc-item-bar[data-item="ti_3"]', 1000 + 2.4 * dw);
   await dragUp('.lc-item-bar[data-item="ti_3"]', 1000 + 2.4 * dw, '');
+  await resolveReschedule('不记录');
   await waitFor(async () => itemDisk('ti_3').start === addDays(today, 2), 3000);
   const ti3After = itemDisk('ti_3');
   check('拖交付物条按天吸附：位移 2.4 天取整为 +2 天（宽度不变 14 天=224px）', ti3After.start === addDays(today, 2) && ti3After.end === addDays(today, 15) && ti3After.status === 'todo' && (await run("document.querySelector('.lc-item-bar[data-item=\"ti_3\"]').style.width")) === '224px', JSON.stringify(ti3After));
@@ -593,11 +592,12 @@ app.whenReady().then(async () => {
   await setVal('.wb-dialog .lc-date-start', addDays(today, 5));
   await setVal('.wb-dialog .lc-date-end', addDays(today, 25));
   await clickDlgPrimary();
+  await resolveReschedule('记录');
   await dialogClosed();
   await waitFor(async () => itemDisk('ti_1').start === addDays(today, 5), 3000);
   const ti1Edited = itemDisk('ti_1');
   const ti1EditedDom = await run("(function(){ var b=document.querySelector('.lc-item-bar[data-item=\"ti_1\"]'); var r=document.querySelector('.lc-item-row[data-item=\"ti_1\"] .lc-item-range'); return { left: b.style.left, width: b.style.width, range: r.textContent, single: document.querySelectorAll('.lc-item-bar[data-item=\"ti_1\"]').length }; })()");
-  check('交付物日期合法修改落盘（独立于阶段）并刷新单条位置/宽度与左侧范围文本，状态仍 todo', ti1Edited.start === addDays(today, 5) && ti1Edited.end === addDays(today, 25) && ti1Edited.status === 'todo' && ti1EditedDom.left === '224px' && ti1EditedDom.width === '336px' && ti1EditedDom.range.indexOf(addDays(today, 5).slice(5) + ' ~ ' + addDays(today, 25).slice(5)) !== -1 && ti1EditedDom.single === 1, JSON.stringify({ it: ti1Edited, dom: ti1EditedDom }));
+  check('交付物日期合法修改落盘（独立于阶段）并刷新单条位置/宽度与左侧范围文本，状态仍 todo', ti1Edited.start === addDays(today, 5) && ti1Edited.end === addDays(today, 25) && ti1Edited.status === 'todo' && ti1Edited.reschedules && ti1Edited.reschedules.length === 2 && ti1Edited.reschedules[1].fromStart === addDays(today, 3) && ti1Edited.reschedules[1].toEnd === addDays(today, 25) && ti1EditedDom.left === '224px' && ti1EditedDom.width === '336px' && ti1EditedDom.range.indexOf(addDays(today, 5).slice(5) + ' ~ ' + addDays(today, 25).slice(5)) !== -1 && ti1EditedDom.single === 1, JSON.stringify({ it: ti1Edited, dom: ti1EditedDom }));
 
   // 9. 添加交付物（默认首阶段区间）与删除交付物
   await click('.lc-group-tools [data-act="group-add-item"][data-group="tg_a"]');

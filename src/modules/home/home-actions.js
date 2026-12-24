@@ -6,8 +6,7 @@
  * 弹窗统一走 lifecycle-dialogs.js（WBOverlay），写盘前经 normalizeLifecycle 规范化。
  * 对外：window.WBHomeActions = { create({ onItemAdded }) -> { activeProject, templateOf, currentLc, mutate,
  *   switchProject, toggleDone, commitDrag, openItemDialog, openGroupDialog, openStageDialog,
- *   openPinDialog, pinMenu, todoAdd, todoToggle, todoRename, todoRemove } }
- */
+ *   openPinDialog, pinMenu, todoAdd, todoToggle, todoRename, todoRemove }；opts.onRefresh 供改期取消后刷新预览 */
 (function (root) {
   'use strict';
   var WB = root.Workbench;
@@ -18,6 +17,7 @@
   var O = root.WBOverlay;
   var Pins = root.WBLifecyclePins;
   var Todos = root.WBLifecycleTodos;
+  var REC = root.WBLifecycleRecord;
 
   function create(opts) {
     var o = opts || {};
@@ -74,7 +74,6 @@
       });
     }
 
-    // ---------------- 项目 / 状态 ----------------
     function switchProject(id) {
       storage
         .update(
@@ -96,12 +95,12 @@
         var it = findDraftItem(p, itemId);
         if (!it) return;
         it.status = it.status === 'done' ? 'todo' : 'done';
+        if (it.status === 'done') it.doneAt = REC.nowIso();
+        else delete it.doneAt;
       }, 'home:status');
     }
 
-    // ---------------- 交付物 / 类别 / 阶段 ----------------
-    function saveItem(itemId, data) {
-      if (LM.itemRangeError(data.start, data.end)) return;
+    function writeItem(itemId, data, record) {
       mutate(function (p) {
         var lc = p.lifecycle;
         if (itemId) {
@@ -112,6 +111,7 @@
           if (lc.groups.some(function (g) { return g.id === data.groupId; })) it.groupId = data.groupId;
           it.start = data.start;
           it.end = data.end;
+          if (record) it.reschedules = REC.appendReschedule(it.reschedules, record, 'item');
           return;
         }
         var gid = lc.groups.some(function (g) { return g.id === data.groupId; })
@@ -120,16 +120,28 @@
         if (!gid) return;
         var def = LM.itemDefaults(lc);
         lc.items.push({
-          id: storage.uid('li'),
-          groupId: gid,
-          name: data.name,
-          desc: data.desc,
-          start: data.start || def.start,
-          end: data.end || def.end,
-          status: 'todo',
+          id: storage.uid('li'), groupId: gid, name: data.name, desc: data.desc,
+          start: data.start || def.start, end: data.end || def.end, status: 'todo',
         });
         if (typeof o.onItemAdded === 'function') o.onItemAdded(p.id, gid);
       }, 'home:item-save');
+    }
+    /** 已有交付物改期：先确认是否记录此次改期（记录 / 不记录 / 取消），取消不保存 */
+    function saveItem(itemId, data) {
+      if (LM.itemRangeError(data.start, data.end)) return;
+      var lc = currentLc();
+      var exist = itemId && lc ? lc.items.find(function (it) { return it.id === itemId; }) : null;
+      if (exist && (exist.start !== data.start || exist.end !== data.end)) {
+        DLG.confirmReschedule({
+          kind: 'item', fromStart: exist.start, fromEnd: exist.end, toStart: data.start, toEnd: data.end,
+        }).then(function (choice) {
+          if (choice === 'cancel') return;
+          var record = choice === 'record' ? REC.itemRecord(REC.nowIso(), exist.start, exist.end, data.start, data.end) : null;
+          writeItem(itemId, data, record);
+        });
+        return;
+      }
+      writeItem(itemId, data, null);
     }
     function deleteItem(itemId) {
       mutate(function (p) {
@@ -221,33 +233,52 @@
         lc.stages = lc.stages.filter(function (s) { return s.id !== stageId; });
       }, 'home:stage-delete');
     }
-    /** 拖拽改期落盘：阶段按链模块一次原子写回多阶段 / 交付物只改自身起止日期，不联动对方 */
+    /** 拖拽改期落盘：阶段按链模块一次原子写回多阶段 / 交付物改期先确认是否记录，取消则刷新回原位 */
     function commitDrag(info) {
       if (!info || !info.kind || !info.id) return;
+      if (info.kind === 'item') {
+        var lc = currentLc();
+        var exist = lc ? lc.items.find(function (it) { return it.id === info.id; }) : null;
+        if (exist && (exist.start !== info.start || exist.end !== info.end)) {
+          DLG.confirmReschedule({
+            kind: 'item', fromStart: exist.start, fromEnd: exist.end, toStart: info.start, toEnd: info.end,
+          }).then(function (choice) {
+            if (choice === 'cancel') {
+              if (typeof o.onRefresh === 'function') o.onRefresh();
+              return;
+            }
+            mutate(function (p) {
+              var it = findDraftItem(p, info.id);
+              if (!it || LM.itemRangeError(info.start, info.end)) return;
+              it.start = info.start;
+              it.end = info.end;
+              if (choice === 'record') {
+                it.reschedules = REC.appendReschedule(it.reschedules, REC.itemRecord(REC.nowIso(), exist.start, exist.end, info.start, info.end), 'item');
+              }
+            }, 'home:drag-schedule');
+          });
+          return;
+        }
+      }
       mutate(function (p) {
-        var lc = p.lifecycle;
+        var lc2 = p.lifecycle;
         if (info.kind === 'stage') {
           if (Array.isArray(info.stages) && info.stages.length) {
             var map = {};
             var bad = false;
-            info.stages.forEach(function (r) {
-              if (r && r.id) map[r.id] = r;
-            });
-            lc.stages.forEach(function (s) {
+            info.stages.forEach(function (r) { if (r && r.id) map[r.id] = r; });
+            lc2.stages.forEach(function (s) {
               var r = map[s.id];
               if (r && LM.stageRangeError(r.start, r.end)) bad = true;
             });
             if (bad) return;
-            lc.stages.forEach(function (s) {
+            lc2.stages.forEach(function (s) {
               var r = map[s.id];
-              if (r) {
-                s.start = r.start;
-                s.end = r.end;
-              }
+              if (r) { s.start = r.start; s.end = r.end; }
             });
             return;
           }
-          var s2 = lc.stages.find(function (x) { return x.id === info.id; });
+          var s2 = lc2.stages.find(function (x) { return x.id === info.id; });
           if (!s2 || LM.stageRangeError(info.start, info.end)) return;
           s2.start = info.start;
           s2.end = info.end;
@@ -260,7 +291,6 @@
       }, 'home:drag-schedule');
     }
 
-    // ---------------- 弹窗入口：交付物 / 类别 / 阶段 ----------------
     function openItemDialog(itemId, defaultGroupId) {
       var lc = currentLc();
       if (!lc) return;
@@ -338,16 +368,34 @@
         mode: pin ? 'edit' : 'add',
         date: date,
         pin: pin,
+        validateDate: function (nextDate) {
+          if (nextDate === date) return '';
+          return Pins.findPin(lc.pins, nextDate) ? '该日期已有标记「' + Pins.findPin(lc.pins, nextDate).name + '」，请先处理原标记或换一个日期' : '';
+        },
         onSave: function (data) {
           var name = data && data.name;
+          var nextDate = (data && data.date) || date;
           if (!name) return;
+          if (nextDate !== date) {
+            DLG.confirmReschedule({ kind: 'pin', from: date, to: nextDate }).then(function (choice) {
+              if (choice === 'cancel') return;
+              mutate(function (p) {
+                var record = choice === 'record' ? REC.pinRecord(REC.nowIso(), date, nextDate) : null;
+                p.lifecycle.pins = Pins.movePin(p.lifecycle.pins || [], date, nextDate, record);
+                if (name !== pin.name) {
+                  var moved = Pins.findPin(p.lifecycle.pins, nextDate);
+                  if (moved) p.lifecycle.pins = Pins.upsertPin(p.lifecycle.pins, Object.assign({}, moved, { name: name }));
+                }
+              }, 'home:pin-reschedule');
+            });
+            return;
+          }
           mutate(function (p) {
             var cur = Pins.findPin(p.lifecycle.pins || [], date);
-            p.lifecycle.pins = Pins.upsertPin(p.lifecycle.pins || [], {
-              date: date,
-              name: name,
-              done: cur ? cur.done === true : false,
-            });
+            var next = { date: date, name: name, done: cur ? cur.done === true : false };
+            if (cur && cur.doneAt) next.doneAt = cur.doneAt;
+            if (cur && cur.reschedules && cur.reschedules.length) next.reschedules = cur.reschedules.slice();
+            p.lifecycle.pins = Pins.upsertPin(p.lifecycle.pins || [], next);
           }, pin ? 'home:pin-edit' : 'home:pin-add');
         },
         onDelete: function () {
@@ -359,7 +407,7 @@
     }
     function setPinDone(date, done) {
       mutate(function (p) {
-        p.lifecycle.pins = Pins.setPinDone(p.lifecycle.pins || [], date, done === true);
+        p.lifecycle.pins = Pins.setPinDone(p.lifecycle.pins || [], date, done === true, done === true ? REC.nowIso() : '');
       }, 'home:pin-done');
     }
     function removePin(date) {
@@ -406,12 +454,12 @@
       var t = cleanTodoText(text);
       if (!t) return Promise.resolve({ ok: false, error: '' });
       return todoMutate(function (d) {
-        d.todos = Todos.addTodo(d.todos, t, storage.uid('td'));
+        d.todos = Todos.addTodo(d.todos, t, storage.uid('td'), REC.nowIso());
       }, 'home:todo-add');
     }
     function todoToggle(id, done) {
       todoMutate(function (d) {
-        d.todos = Todos.toggleTodo(d.todos, id, done);
+        d.todos = Todos.toggleTodo(d.todos, id, done, REC.nowIso());
       }, 'home:todo-toggle');
     }
     function todoRename(id, text) {

@@ -5,14 +5,16 @@
  * 只收集表单并回调，不直接读写 storage；写盘由 home/module.js 统一 mutate。
  * 交付物弹窗：名称 / 所属类别 / 起止日期（独立于阶段）/ 描述，校验 itemRangeError。
  * 阶段弹窗：名称 / 起止日期 / 颜色（颜色选择器 + #rrggbb 文本输入），校验 stageRangeError 与颜色格式。
- * 标记弹窗：固定日期（只读）+ 名称（必填、trim、最长 40）；编辑时带删除按钮；不提供改日期（每个日期最多一个 pin）。
- * 对外：window.WBLifecycleDialogs = { openItem, openGroup, openStage, openPin }
+ * 标记弹窗：日期可改期（下拉选日期；目标日期已有标记时由上层 validateDate 拦下）+ 名称；编辑时展示完成情况与改期记录。
+ * 交付物 / 标记详情：完成情况（按时完成 / 超期 N 天完成）+ 改期记录列表；改期确认三选（记录 / 不记录 / 取消）。
+ * 对外：window.WBLifecycleDialogs = { openItem, openGroup, openStage, openPin, confirmReschedule }
  */
 (function (root) {
   'use strict';
 
   var O = root.WBOverlay;
   var LM = root.WBLifecycleModel;
+  var REC = root.WBLifecycleRecord;
 
   function el(tag, cls, text) {
     var node = document.createElement(tag);
@@ -84,6 +86,36 @@
     if (nodes[0] && typeof nodes[0].focus === 'function') nodes[0].focus();
   }
 
+
+  /** 改期确认三选：resolve 'record' | 'skip' | 'cancel'（关窗/Esc 视为 cancel） */
+  function confirmReschedule(opts) {
+    var o = opts || {};
+    var from = o.kind === 'item'
+      ? (o.fromStart === o.fromEnd ? o.fromStart : o.fromStart + ' ~ ' + o.fromEnd)
+      : o.from;
+    var to = o.kind === 'item'
+      ? (o.toStart === o.toEnd ? o.toStart : o.toStart + ' ~ ' + o.toEnd)
+      : o.to;
+    var what = o.kind === 'item' ? '交付物' : '标记';
+    return new Promise(function (resolve) {
+      var settled = false;
+      function done(v) { if (settled) return; settled = true; resolve(v); }
+      var body = el('div', 'lc-form');
+      body.appendChild(el('p', 'lc-form-hint', what + '计划日期从 ' + from + ' 改为 ' + to + '。是否记录此次改期？记录后会在详情里显示改期记录。'));
+      var dlg = O.ui.openDialog({
+        title: '记录此次改期？',
+        body: body,
+        width: 420,
+        onClose: function () { done('cancel'); },
+        footer: [
+          { label: '记录', primary: true, onClick: function () { done('record'); dlg.close(); } },
+          { label: '不记录', onClick: function () { done('skip'); dlg.close(); } },
+          { label: '取消', onClick: function () { done('cancel'); dlg.close(); } },
+        ],
+      });
+    });
+  }
+
   function openItem(opts) {
     var o = opts || {};
     var item = o.item || null;
@@ -121,6 +153,10 @@
     body.appendChild(field('开始日期', startInput));
     body.appendChild(field('结束日期', endInput));
     body.appendChild(field('描述', descInput));
+    if (item) {
+      var hist = root.WBLifecycleHistoryUI ? root.WBLifecycleHistoryUI.historyBlock(item, 'item', item.end, o.today) : null;
+      if (hist) body.appendChild(hist);
+    }
     body.appendChild(err);
     body.appendChild(
       el('p', 'lc-form-hint', '交付物在时间轴上显示为一条连续进度条，起止日期独立于阶段；之后调整阶段日期不会联动交付物。')
@@ -368,10 +404,8 @@
     var o = opts || {};
     var isEdit = o.mode === 'edit' && !!o.pin;
     var date = o.date || (o.pin && o.pin.date) || '';
-    var dateInput = input(date, 10);
-    dateInput.className = 'lc-input lc-pin-date';
-    dateInput.readOnly = true;
-    dateInput.tabIndex = -1;
+    var dateField = dateInput(date, 'lc-pin-date');
+    dateField.title = '选择新的计划日期';
     var nameInput = input(isEdit ? o.pin.name : '', MAX_NAME);
     nameInput.className = 'lc-input lc-pin-name';
     nameInput.placeholder = '例如：样件评审';
@@ -380,12 +414,18 @@
     var err = el('div', 'lc-form-err');
     err.hidden = true;
     var body = el('div', 'lc-form');
-    body.appendChild(field('日期', dateInput));
+    body.appendChild(field('日期（可改期）', dateField));
     body.appendChild(field('标记名称', nameInput));
-    body.appendChild(err);
+    if (isEdit) {
+      var hist = root.WBLifecycleHistoryUI ? root.WBLifecycleHistoryUI.historyBlock(o.pin, 'pin', o.pin.date, o.today) : null;
+      if (hist) body.appendChild(hist);
+    } else {
+      body.appendChild(err);
+    }
+    if (isEdit) body.appendChild(err);
     body.appendChild(
       el('p', 'lc-form-hint', isEdit
-        ? '每个日期只有一个标记：可修改名称或删除；在时间轴图钉上右键可切换 已完成 / 未完成 / 删除。'
+        ? '每个日期只有一个标记：改日期后原图钉移到新日期并重新计算完成/超期；在时间轴图钉上右键可切换 已完成 / 未完成 / 删除。'
         : '标记显示在日期行下方的图钉轨上；今日晚于标记日期且未完成时会进入右侧超期报警。')
     );
 
@@ -421,8 +461,24 @@
             nameInput.focus();
             return;
           }
+          var nextDate = dateField.value.trim();
+          if (!LM.isValidDate(nextDate)) {
+            err.textContent = '日期须为 1970–2100 年间的 YYYY-MM-DD';
+            err.hidden = false;
+            dateField.focus();
+            return;
+          }
+          if (nextDate !== date && typeof o.validateDate === 'function') {
+            var dateErr = o.validateDate(nextDate);
+            if (dateErr) {
+              err.textContent = dateErr;
+              err.hidden = false;
+              dateField.focus();
+              return;
+            }
+          }
           dlg.close();
-          if (typeof o.onSave === 'function') o.onSave({ name: name.slice(0, MAX_NAME), date: date });
+          if (typeof o.onSave === 'function') o.onSave({ name: name.slice(0, MAX_NAME), date: nextDate });
         },
       });
       return footer;
@@ -433,5 +489,5 @@
     nameInput.select();
   }
 
-  root.WBLifecycleDialogs = { openItem: openItem, openGroup: openGroup, openStage: openStage, openPin: openPin };
+  root.WBLifecycleDialogs = { openItem: openItem, openGroup: openGroup, openStage: openStage, openPin: openPin, confirmReschedule: confirmReschedule };
 })(window);
