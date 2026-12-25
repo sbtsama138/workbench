@@ -7,28 +7,7 @@
     <link rel="stylesheet" href="tray.css" />
   </head>
   <body>
-    <div id="root" class="tray-root" data-h="left" data-v="top">
-      <section class="tray-panel" aria-label="待办清单">
-        <header class="tray-head">
-          <span class="tray-title">待办</span>
-          <span class="tray-count" id="count"></span>
-        </header>
-        <form class="tray-add" id="add-form" hidden>
-          <input
-            id="add-input"
-            class="tray-input"
-            type="text"
-            maxlength="200"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="添加待办，回车保存"
-            aria-label="添加待办"
-          />
-          <div class="tray-err" id="err" hidden></div>
-          <div class="tray-hint">回车保存 · Esc 取消</div>
-        </form>
-        <div class="tray-list" id="list" role="list"></div>
-      </section>
+    <div id="root" class="tray-root">
       <button class="tray-ball" id="ball" type="button" title="待办：悬停查看，单击添加；按住拖动" aria-label="待办悬浮球">
         <img class="tray-ball-ico" src="../../assets/emblem.png" alt="" draggable="false" />
       </button>

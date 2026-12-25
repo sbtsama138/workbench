@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>工作台待办面板</title>
+    <link rel="stylesheet" href="tray.css" />
+  </head>
+  <body>
+    <section class="tray-panel" id="panel" aria-label="待办清单">
+      <header class="tray-head">
+        <span class="tray-title">待办</span>
+        <span class="tray-count" id="count"></span>
+      </header>
+      <form class="tray-add" id="add-form" hidden>
+        <input
+          id="add-input"
+          class="tray-input"
+          type="text"
+          maxlength="200"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="添加待办，回车保存"
+          aria-label="添加待办"
+        />
+        <div class="tray-err" id="err" hidden></div>
+        <div class="tray-hint">回车保存 · Esc 取消</div>
+      </form>
+      <div class="tray-list" id="list" role="list"></div>
+    </section>
+    <script src="panel.js"></script>
+  </body>
+</html>

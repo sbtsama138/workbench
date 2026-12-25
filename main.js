@@ -79,6 +79,15 @@ function cancelBallOnBlur() {
   }
 }
 
+/** 主窗口真正可见且非最小化时才收起悬浮球；任务栏关闭补发的迟到 focus/show 不误销毁球 */
+function hideBallIfMainShown(win) {
+  if (!win || win.isDestroyed()) return;
+  if (typeof win.isVisible === 'function' && !win.isVisible()) return;
+  if (typeof win.isMinimized === 'function' && win.isMinimized()) return;
+  cancelBallOnBlur();
+  if (trayMgr) trayMgr.hideBall();
+}
+
 /** 主窗口失焦/最小化后稍等片刻再显示悬浮球（短促闪失焦不打扰，系统弹框期间不显示） */
 function scheduleBallOnBlur() {
   if (isQuitting || nativeDialogDepth > 0) return;
@@ -307,12 +316,10 @@ function createWindow() {
   });
 
   win.on('show', () => {
-    cancelBallOnBlur();
-    if (trayMgr) trayMgr.hideBall();
+    hideBallIfMainShown(win);
   });
   win.on('focus', () => {
-    cancelBallOnBlur();
-    if (trayMgr) trayMgr.hideBall();
+    hideBallIfMainShown(win);
   });
   win.on('blur', () => {
     if (isQuitting) return;
@@ -383,6 +390,7 @@ app.whenReady().then(() => {
     iconPath: path.join(__dirname, 'assets', 'emblem.png'),
     preloadPath: path.join(__dirname, 'src', 'tray', 'preload.js'),
     htmlPath: path.join(__dirname, 'src', 'tray', 'index.html'),
+    panelHtmlPath: path.join(__dirname, 'src', 'tray', 'panel.html'),
     prefsPath: path.join(store.dir, 'tray-prefs.json'),
     getMainWindow: () => mainWindow,
     onShowMain: showMainWindow,

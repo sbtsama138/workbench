@@ -3,9 +3,10 @@
 /**
  * 托盘悬浮球纯逻辑与主进程管理器检查（Node，无窗口、无系统托盘）
  * ---------------------------------------------------------------
- * 覆盖：球默认位置/夹取/展开 bounds、tray-prefs 读写、待办快照规范化、
- *       管理器 showBall/hideBall、sender 校验、展开/收起、快捷新增请求-响应、
- *       拖动超阈值才移动并记住位置、未超阈值视为单击、隐藏时清理挂起请求。
+ * 覆盖：球窗/独立面板窗几何、tray-prefs 读写、待办快照规范化、
+ *       管理器两窗创建（球窗固定 64×64 不缩放、面板窗 260×300 贴靠）、sender 校验、
+ *       悬停面板打开/球与面板 hover 协调收起、快捷新增请求-响应、
+ *       拖动超阈值才移动并记住位置、未超阈值视为单击、隐藏时清理挂起请求并销毁两窗。
  * 运行：node scripts/tray-check.js
  */
 
@@ -14,7 +15,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const M = require('../lib/tray-model');
-const { createTrayManager, BALL_SIZE, EXPANDED_W, PANEL_H } = require('../lib/tray-manager');
+const { createTrayManager, BALL_SIZE, PANEL_W, PANEL_H, EXPANDED_W } = require('../lib/tray-manager');
 
 let failed = 0;
 let total = 0;
@@ -36,24 +37,36 @@ function check(name, ok, detail) {
 
   const rightTop = M.expandedLayout({ x: 1840, y: 100 }, wa);
   check(
-    '球在右上：面板向左展开、球槽贴右上，球屏幕位置不变',
+    '球在右上：面板向左展开、dirH=left、球屏幕位置不变',
     rightTop.dirH === 'left' && rightTop.dirV === 'top' && rightTop.width === EXPANDED_W && rightTop.height === PANEL_H &&
-      rightTop.x === 1840 - (EXPANDED_W - BALL_SIZE) && rightTop.y === 100 &&
-      rightTop.x + EXPANDED_W - BALL_SIZE === 1840 && rightTop.y === 100,
+      rightTop.x === 1840 - (EXPANDED_W - BALL_SIZE) && rightTop.y === 100,
     JSON.stringify(rightTop)
   );
 
   const leftBottom = M.expandedLayout({ x: 100, y: 900 }, wa);
   check(
-    '球在左下：面板向右展开、球槽贴左下，球屏幕位置不变',
+    '球在左下：面板向右展开、dirH=right',
     leftBottom.dirH === 'right' && leftBottom.dirV === 'bottom' && leftBottom.x === 100 &&
-      leftBottom.y === 900 - (PANEL_H - BALL_SIZE) && leftBottom.y + PANEL_H - BALL_SIZE === 900,
+      leftBottom.y === 900 - (PANEL_H - BALL_SIZE),
     JSON.stringify(leftBottom)
   );
 
+  const results = [
+    ['右上球 → 面板在球左侧、顶对齐', M.panelLayout({ x: 1840, y: 100 }, wa), { x: 1840 - (PANEL_W + M.PANEL_GAP), y: 100, dirH: 'left', dirV: 'top' }],
+    ['左下球 → 面板在球右侧、底对齐', M.panelLayout({ x: 100, y: 900 }, wa), { x: 100 + BALL_SIZE + M.PANEL_GAP, y: 900 - (PANEL_H - BALL_SIZE), dirH: 'right', dirV: 'bottom' }],
+    ['左上半球 → 面板在右、顶对齐', M.panelLayout({ x: 500, y: 100 }, wa), { x: 500 + BALL_SIZE + M.PANEL_GAP, y: 100, dirH: 'right', dirV: 'top' }],
+  ];
+  for (const [name, pl, exp] of results) {
+    check(
+      name + '（宽高固定 260×300）',
+      pl.width === PANEL_W && pl.height === PANEL_H && pl.x === exp.x && pl.y === exp.y && pl.dirH === exp.dirH && pl.dirV === exp.dirV,
+      JSON.stringify(pl)
+    );
+  }
+
   const tiny = M.expandedLayout({ x: 0, y: 0 }, { x: 0, y: 0, width: 300, height: 260 });
   check(
-    '超小工作区：展开 bounds 不出现负坐标/越界崩溃',
+    '超小工作区：面板 bounds 不出现负坐标/越界崩溃',
     tiny.width === EXPANDED_W && tiny.height === PANEL_H && tiny.x >= 0 && tiny.y >= 0,
     JSON.stringify(tiny)
   );
@@ -96,12 +109,8 @@ function makeFakeElectron(screenState) {
   const ipcHandle = {};
   const created = { windows: [], trays: [], popupCalls: [] };
   const ipcMain = {
-    on: (ch, fn) => {
-      ipcOn[ch] = fn;
-    },
-    handle: (ch, fn) => {
-      ipcHandle[ch] = fn;
-    },
+    on: (ch, fn) => { ipcOn[ch] = fn; },
+    handle: (ch, fn) => { ipcHandle[ch] = fn; },
   };
   class FakeWC extends EventEmitter {
     constructor(win) {
@@ -110,12 +119,8 @@ function makeFakeElectron(screenState) {
       this.sent = [];
       this.destroyed = false;
     }
-    send(ch, payload) {
-      this.sent.push({ ch, payload });
-    }
-    isDestroyed() {
-      return this.destroyed;
-    }
+    send(ch, payload) { this.sent.push({ ch, payload }); }
+    isDestroyed() { return this.destroyed; }
     focus() {}
   }
   class FakeWin extends EventEmitter {
@@ -129,30 +134,21 @@ function makeFakeElectron(screenState) {
       this.focused = false;
       created.windows.push(this);
     }
-    isDestroyed() {
-      return this.destroyed;
-    }
+    isDestroyed() { return this.destroyed; }
+    isVisible() { return this.visible; }
     loadFile() {
       this.emit('ready-to-show');
       this.webContents.emit('did-finish-load');
     }
-    setBounds(b) {
-      this.bounds = { x: b.x, y: b.y, width: b.width, height: b.height };
-    }
+    setBounds(b) { this.bounds = { x: b.x, y: b.y, width: b.width, height: b.height }; }
+    getBounds() { return Object.assign({}, this.bounds); }
     setAlwaysOnTop() {}
-    showInactive() {
-      this.visible = true;
-    }
+    showInactive() { this.visible = true; }
+    hide() { this.visible = false; }
     advance() {}
-    focus() {
-      this.focused = true;
-    }
-    blur() {
-      this.focused = false;
-    }
-    isFocused() {
-      return this.focused;
-    }
+    focus() { this.focused = true; }
+    blur() { this.focused = false; }
+    isFocused() { return this.focused; }
     destroy() {
       if (this.destroyed) return;
       this.destroyed = true;
@@ -168,22 +164,14 @@ function makeFakeElectron(screenState) {
       this.tooltip = '';
       created.trays.push(this);
     }
-    setToolTip(v) {
-      this.tooltip = v;
-    }
-    setContextMenu(m) {
-      this.menu = m;
-    }
-    destroy() {
-      this.destroyed = true;
-    }
+    setToolTip(v) { this.tooltip = v; }
+    setContextMenu(m) { this.menu = m; }
+    destroy() { this.destroyed = true; }
   }
   const Menu = {
     buildFromTemplate: (tpl) => {
       const arr = tpl.slice();
-      arr.popup = function (opts) {
-        created.popupCalls.push({ menu: arr, opts: opts });
-      };
+      arr.popup = function (opts) { created.popupCalls.push({ menu: arr, opts: opts }); };
       return arr;
     },
   };
@@ -198,6 +186,7 @@ function makeFakeElectron(screenState) {
   };
   return { ipcMain, ipcOn, ipcHandle, created, FakeWin, FakeTray, Menu, nativeImage, screen };
 }
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function managerFlow() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-tray-mgr-'));
@@ -219,6 +208,7 @@ async function managerFlow() {
     iconPath: 'assets/emblem.png',
     preloadPath: 'src/tray/preload.js',
     htmlPath: 'src/tray/index.html',
+    panelHtmlPath: 'src/tray/panel.html',
     prefsPath,
     getMainWindow: () => (mainAlive ? mainWin : null),
     onShowMain: () => showMainCalls++,
@@ -233,8 +223,8 @@ async function managerFlow() {
   mgr.showBall();
   const ball = fake.created.windows[1];
   check(
-    '显示悬浮球：透明置顶 64×64、skipTaskbar、无边框、默认在右侧中部',
-    !!ball && ball.opts.transparent === true && ball.opts.alwaysOnTop === true && ball.opts.skipTaskbar === true && ball.opts.frame === false &&
+    '显示悬浮球：透明置顶固定 64×64、skipTaskbar、无边框、默认在右侧中部',
+    !!ball && fake.created.windows.length === 2 && ball.opts.transparent === true && ball.opts.alwaysOnTop === true && ball.opts.skipTaskbar === true && ball.opts.frame === false &&
       ball.bounds.width === 64 && ball.bounds.height === 64 && ball.bounds.x === 1840 && ball.bounds.y === 508,
     JSON.stringify(ball && { bounds: ball.bounds, opts: { t: ball.opts.transparent, f: ball.opts.frame } })
   );
@@ -258,45 +248,88 @@ async function managerFlow() {
     ballMenu.menu[2].click();
   }
   check('悬浮球右键菜单：打开工作台/退出工作台复用主进程回调', showMainCalls === beforeMenuShow + 1 && quitCalls === beforeMenuQuit + 1, JSON.stringify({ showMainCalls, quitCalls }));
+
+  // 快照来源校验与推送
   fake.ipcOn['tray:renderer-todos']({ sender: ballSender }, [{ id: 'hack', text: '非法来源', done: false }]);
   const ready0 = fake.ipcHandle['tray:ball-ready']({ sender: ballSender });
-  check('非主窗口发来的待办快照被忽略', ready0.ok === true && ready0.todos.length === 0, JSON.stringify(ready0));
+  check('非主窗口发来的待办快照被忽略，球窗就绪返回空快照', ready0.ok === true && ready0.todos.length === 0 && ready0.open === false && ready0.mode === '', JSON.stringify(ready0));
 
   fake.ipcOn['tray:renderer-todos']({ sender: mainSender }, [
     { id: 't1', text: '未完成一', done: false },
     { id: 't2', text: '已完成二', done: true },
   ]);
-  check('主窗口快照转发到已就绪悬浮球', ballSender.sent.some((m) => m.ch === 'tray:todos' && m.payload.length === 2 && m.payload[0].text === '未完成一'));
+  check('主窗口快照转发到已就绪球窗', ballSender.sent.some((m) => m.ch === 'tray:todos' && m.payload.length === 2 && m.payload[0].text === '未完成一'));
 
+  // 悬停展开：球窗不缩放，另建独立面板窗
   const exp = fake.ipcHandle['tray:ball-expand']({ sender: ballSender }, 'hover');
-  check('悬停展开：bounds 扩为 332×300 且球锚点不变、方向来自左侧', exp.ok === true && exp.dirH === 'left' && exp.dirV === 'top' && ball.bounds.width === EXPANDED_W && ball.bounds.height === PANEL_H && ball.bounds.x === 1840 - (EXPANDED_W - BALL_SIZE) && ball.bounds.y === 508, JSON.stringify({ exp, bounds: ball.bounds }));
-  const col = fake.ipcHandle['tray:ball-collapse']({ sender: ballSender });
-  check('收起恢复 64×64 且回到原锚点', col.ok === true && ball.bounds.width === 64 && ball.bounds.height === 64 && ball.bounds.x === 1840 && ball.bounds.y === 508, JSON.stringify(ball.bounds));
+  const panel = fake.created.windows[2];
+  check(
+    '悬停展开：球窗保持 64×64，另建 260×300 面板窗并贴靠左侧',
+    exp.ok === true && exp.dirH === 'left' && exp.dirV === 'top' && exp.mode === 'hover' &&
+      ball.bounds.width === 64 && ball.bounds.height === 64 && ball.bounds.x === 1840 && ball.bounds.y === 508 &&
+      !!panel && panel.opts.transparent === true && panel.opts.alwaysOnTop === true && panel.opts.skipTaskbar === true &&
+      panel.bounds.width === PANEL_W && panel.bounds.height === PANEL_H &&
+      panel.bounds.x === 1840 - (PANEL_W + M.PANEL_GAP) && panel.bounds.y === 508 && panel.isVisible() === true,
+    JSON.stringify({ exp, ball: ball.bounds, panel: panel && panel.bounds })
+  );
+  check('面板窗使用独立页面与 preload', panel.opts.webPreferences.preload === 'src/tray/preload.js' && panel.opts.webPreferences.contextIsolation === true && panel.opts.webPreferences.nodeIntegration === false);
+  const panelSender = panel.webContents;
+  check('打开面板后通知球窗当前状态', ballSender.sent.some((m) => m.ch === 'tray:ball-state' && m.payload.open === true && m.payload.mode === 'hover'));
+
+  const badPr = fake.ipcHandle['tray:panel-ready']({ sender: ballSender });
+  check('非面板来源的就绪调用被拒', badPr.ok === false);
+  const pr = fake.ipcHandle['tray:panel-ready']({ sender: panelSender });
+  check('面板就绪返回当前待办快照与模式', pr.ok === true && pr.todos.length === 2 && pr.mode === 'hover', JSON.stringify(pr));
+  fake.ipcOn['tray:renderer-todos']({ sender: mainSender }, [{ id: 't3', text: '面板新增', done: false }]);
+  check('主窗口快照转发到已就绪面板窗', panelSender.sent.some((m) => m.ch === 'tray:todos' && m.payload.length === 1 && m.payload[0].text === '面板新增'));
+
+  // 球/面板 hover 协调收起
+  fake.ipcOn['tray:ball-hover']({ sender: ballSender }, false);
+  await wait(170);
+  check('球与面板都离开 hover 后面板延时收起（球窗保留）', panel.isVisible() === false && mgr.isExpanded() === '' && ball.isDestroyed() === false);
+
+  fake.ipcHandle['tray:ball-expand']({ sender: ballSender }, 'hover');
+  check('再次悬停复用同一面板窗并重新显示', fake.created.windows.length === 3 && panel.isVisible() === true && mgr.isExpanded() === 'hover');
+  fake.ipcOn['tray:panel-hover']({ sender: panelSender }, true);
+  fake.ipcOn['tray:ball-hover']({ sender: ballSender }, false);
+  await wait(170);
+  check('指针在面板上时球离开 hover 不收起面板', panel.isVisible() === true && mgr.isExpanded() === 'hover');
+  fake.ipcOn['tray:panel-hover']({ sender: panelSender }, false);
+  await wait(170);
+  check('指针离开面板后延时收起面板', panel.isVisible() === false && mgr.isExpanded() === '');
+
+  fake.ipcHandle['tray:ball-expand']({ sender: ballSender }, 'add');
+  check('add 模式：面板显示且球窗尺寸不变', panel.isVisible() === true && mgr.isExpanded() === 'add' && ball.bounds.width === 64 && ball.bounds.height === 64);
+  const col = fake.ipcHandle['tray:ball-collapse']({ sender: panelSender });
+  check('面板 Esc/失焦收起走面板来源，隐藏面板且球窗保留', col.ok === true && panel.isVisible() === false && mgr.isExpanded() === '' && ball.isDestroyed() === false);
+  check('主窗口来源的面板收起调用被拒', fake.ipcHandle['tray:ball-collapse']({ sender: mainSender }).ok === false);
+  check('非球窗来源的展开调用被拒', fake.ipcHandle['tray:ball-expand']({ sender: panelSender }, 'hover').ok === false);
 
   // 快捷新增请求 -> 主窗口响应
-  const addPromise = fake.ipcHandle['tray:add-todo']({ sender: ballSender }, '  新待办  ');
+  const addPromise = fake.ipcHandle['tray:add-todo']({ sender: panelSender }, '  新待办  ');
   const reqMsg = mainSender.sent.filter((m) => m.ch === 'tray:add-request').pop();
   check('快捷新增：校验来源后转发主窗口渲染层，文本已 trim', !!reqMsg && reqMsg.payload.text === '新待办' && /^tr_/.test(reqMsg.payload.reqId), JSON.stringify(reqMsg && reqMsg.payload));
-  fake.ipcOn['tray:add-response']({ sender: ballSender }, { reqId: reqMsg.payload.reqId, ok: true });
+  fake.ipcOn['tray:add-response']({ sender: panelSender }, { reqId: reqMsg.payload.reqId, ok: true });
   fake.ipcOn['tray:add-response']({ sender: mainSender }, { reqId: reqMsg.payload.reqId + '_x', ok: false, error: '未知请求' });
   fake.ipcOn['tray:add-response']({ sender: mainSender }, { reqId: reqMsg.payload.reqId, ok: true });
   const addRes = await addPromise;
   check('非主窗口/未知 reqId 应答被忽略，主窗口正确应答返回成功', addRes.ok === true, JSON.stringify(addRes));
 
   const denied = await fake.ipcHandle['tray:add-todo']({ sender: mainWin.webContents }, '越权');
-  check('非悬浮球来源调用新增被拒', denied.ok === false && denied.error === '无权限', JSON.stringify(denied));
-  const blank = await fake.ipcHandle['tray:add-todo']({ sender: ballSender }, '   ');
+  check('非悬浮球/面板来源调用新增被拒', denied.ok === false && denied.error === '无权限', JSON.stringify(denied));
+  const blank = await fake.ipcHandle['tray:add-todo']({ sender: panelSender }, '   ');
   check('空白待办不转发、直接提示', blank.ok === false && blank.error === '请输入待办内容', JSON.stringify(blank));
 
-  // 主窗口不在时立即失败
   mainAlive = false;
-  const noMain = await fake.ipcHandle['tray:add-todo']({ sender: ballSender }, '离线');
+  const noMain = await fake.ipcHandle['tray:add-todo']({ sender: panelSender }, '离线');
   check('主窗口不可用（未就绪/关闭）时新增快速失败', noMain.ok === false && noMain.error.indexOf('主窗口') !== -1, JSON.stringify(noMain));
   mainAlive = true;
 
-  // 拖动：未超阈值不移动
+  // 拖动：未超阈值不移动；拖动时先收起面板
+  fake.ipcHandle['tray:ball-expand']({ sender: ballSender }, 'hover');
   screenState.cursor = { x: 1860, y: 540 };
   fake.ipcOn['tray:ball-drag-start']({ sender: ballSender });
+  check('按下拖动先收起已展开的面板', panel.isVisible() === false && mgr.isExpanded() === '');
   const endClick = fake.ipcHandle['tray:ball-drag-end']({ sender: ballSender });
   check('按下未拖动：判定为单击，不写位置偏好', endClick.ok === true && endClick.moved === false && !fs.existsSync(prefsPath), JSON.stringify(endClick));
 
@@ -304,31 +337,36 @@ async function managerFlow() {
   screenState.cursor = { x: 1860, y: 540 };
   fake.ipcOn['tray:ball-drag-start']({ sender: ballSender });
   screenState.cursor = { x: 300, y: 260 };
-  await new Promise((r) => setTimeout(r, 45));
+  await wait(45);
   const endDrag = fake.ipcHandle['tray:ball-drag-end']({ sender: ballSender });
   const pref = M.loadPrefs(prefsPath);
   check(
-    '按住拖动：窗口随光标移动，松手夹回工作区并写入 tray-prefs.json',
-    endDrag.ok === true && endDrag.moved === true && ball.bounds.x === 300 - 20 && ball.bounds.y === 260 - 32 &&
+    '按住拖动：球窗随光标移动，松手夹回工作区并写入 tray-prefs.json',
+    endDrag.ok === true && endDrag.moved === true && ball.bounds.x === 300 - 20 && ball.bounds.y === 260 - 32 && ball.bounds.width === 64 &&
       !!pref && pref.x === ball.bounds.x && pref.y === ball.bounds.y,
     JSON.stringify({ endDrag, bounds: ball.bounds, pref })
   );
 
-  // 隐藏球 -> 清理并销毁
+  // 隐藏球 -> 两窗销毁并清理挂起请求
+  const pendingAdd = fake.ipcHandle['tray:add-todo']({ sender: panelSender }, '挂起待办');
   mgr.hideBall();
-  check('隐藏悬浮球：销毁窗口、释放球渲染进程', ball.isDestroyed() === true);
+  const pendingRes = await pendingAdd;
+  check('隐藏悬浮球：挂起的新增请求被拒绝并清理', pendingRes.ok === false && pendingRes.error === '悬浮球已关闭', JSON.stringify(pendingRes));
+  check('隐藏悬浮球：球窗与面板窗一起销毁、释放渲染进程', ball.isDestroyed() === true && panel.isDestroyed() === true);
   mgr.dispose();
   check('dispose 销毁托盘实例', tray.destroyed === true);
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
-// ---------------- 5. 悬浮球悬停延时（源码约束） ----------------
+// ---------------- 5. 悬浮球悬停延时与球窗交互（源码约束） ----------------
 {
   const ballSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'tray', 'ball.js'), 'utf8');
   const m = /HOVER_OPEN_DELAY\s*=\s*(\d+)/.exec(ballSrc);
   check('悬停展开有停留延时（≥250ms）', !!m && Number(m[1]) >= 250, m ? m[1] : 'missing');
   check('延时到期才调用 openHover', /hoverTimer\s*=\s*setTimeout\(function \(\) \{[\s\S]{0,240}?openHover\(\);[\s\S]{0,40}?\}, HOVER_OPEN_DELAY\);/.test(ballSrc));
-  check('按下鼠标/离开/收起都会取消悬停定时器', /ball\.addEventListener\('pointerdown'[\s\S]{0,220}?clearHoverTimer\(\);/.test(ballSrc) && /root\.addEventListener\('pointerleave'[\s\S]{0,120}?clearHoverTimer\(\);/.test(ballSrc) && /function collapseLocal[\s\S]{0,80}?clearHoverTimer\(\);/.test(ballSrc));
+  check('按下鼠标/离开球窗都会取消悬停定时器', /ball\.addEventListener\('pointerdown'[\s\S]{0,220}?clearHoverTimer\(\);/.test(ballSrc) && /root\.addEventListener\('pointerleave'[\s\S]{0,120}?clearHoverTimer\(\);/.test(ballSrc) && /ball\.addEventListener\('pointerleave'[\s\S]{0,120}?clearHoverTimer\(\);/.test(ballSrc));
+  const panelSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'tray', 'panel.js'), 'utf8');
+  check('面板接入就绪/模式/悬停/快捷新增与 Esc 收起', /panelReady\(\)/.test(panelSrc) && /onPanelMode/.test(panelSrc) && /panelHover\(true\)/.test(panelSrc) && /panelHover\(false\)/.test(panelSrc) && /api\.addTodo\(/.test(panelSrc) && /key === 'Escape'/.test(panelSrc));
 }
 
 // ---------------- 5.5 右键菜单 / 光标 / 失焦联动（源码约束） ----------------
@@ -338,9 +376,12 @@ async function managerFlow() {
   const trayPreload = srcOf('src/tray/preload.js');
   const trayCss = srcOf('src/tray/tray.css');
   const mainJs = srcOf('main.js');
+  const mgrJs = srcOf('lib/tray-manager.js');
   check('悬浮球右键事件与 preload 菜单通道已接线', /addEventListener\('contextmenu'/.test(ballJs) && /api\.showMenu\(\)/.test(ballJs) && /showMenu:.*tray:ball-menu/.test(trayPreload));
   check('悬浮球悬停不再变手形（仅拖动时抓取）', /\.tray-ball \{[^}]*cursor: default;/.test(trayCss) && /\.tray-ball:hover \{[^}]*cursor: default;/.test(trayCss) && !/\.tray-ball \{[^}]*cursor: grab;/.test(trayCss) && /\.tray-ball\.is-dragging \{[^}]*cursor: grabbing;/.test(trayCss) && /classList\.add\('is-dragging'\)/.test(ballJs));
-  check('主窗口失焦/最小化显示悬浮球、聚焦收起，系统弹框期间不触发', /win\.on\('blur'/.test(mainJs) && /win\.on\('minimize'/.test(mainJs) && /win\.on\('focus'[\s\S]{0,120}?hideBall\(\)/.test(mainJs) && /wrapNativeDialogs\(\)/.test(mainJs) && /scheduleBallOnBlur/.test(mainJs));
+  check('主窗口失焦/最小化显示悬浮球、聚焦收起，系统弹框期间不触发', /function hideBallIfMainShown[\s\S]{0,320}?isVisible[\s\S]{0,220}?isMinimized[\s\S]{0,160}?hideBall\(\)/.test(mainJs) && /win\.on\('focus'[\s\S]{0,80}?hideBallIfMainShown\(win\)/.test(mainJs) && /win\.on\('show'[\s\S]{0,80}?hideBallIfMainShown\(win\)/.test(mainJs) && /win\.on\('blur'/.test(mainJs) && /win\.on\('minimize'/.test(mainJs) && /wrapNativeDialogs\(\)/.test(mainJs) && /scheduleBallOnBlur/.test(mainJs));
+  check('两窗分离：球窗不再缩放、面板按 panelLayout 定位、主进程接线 panel.html', /panelLayout\(pos/.test(mgrJs) && /makeTrayWindow\(PANEL_W, PANEL_H/.test(mgrJs) && !/width: EXPANDED_W/.test(mgrJs) && /panelHtmlPath/.test(mainJs) && /makeTrayWindow\(BALL_SIZE, BALL_SIZE/.test(mgrJs));
+  check('两窗 IPC 覆盖球/面板 hover、就绪与状态推送', /tray:ball-hover/.test(mgrJs) && /tray:panel-hover/.test(mgrJs) && /tray:panel-ready/.test(mgrJs) && /tray:ball-state/.test(mgrJs) && /tray:panel-mode/.test(mgrJs) && /panelReady:/.test(trayPreload) && /onPanelMode:/.test(trayPreload));
 }
 
 (async function () {
