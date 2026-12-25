@@ -272,7 +272,7 @@ app.whenReady().then(async () => {
   check('title 同时显示相对路径与绝对路径', st.files.title.indexOf('2_WIP/01_2D') !== -1 && st.files.title.indexOf(absFiles) !== -1, st.files.title);
   check('无 path 的条目不渲染文件夹按钮', dom1.nopathBtn === false && dom1.hasDirClass === true && dom1.labelW === '272px', JSON.stringify({ nopath: dom1.nopathBtn, labelW: dom1.labelW }));
   check('文件夹按钮位于左侧缩进内且不重叠名称/日期（名称/日期保持不重叠）', dom1.layout.folderLeft >= dom1.layout.labelLeft && dom1.layout.folderRight <= dom1.layout.nameLeft + 0.5 && dom1.layout.nameRight <= dom1.layout.rangeLeft + 0.5 && dom1.layout.labelRight > dom1.layout.rangeLeft, JSON.stringify(dom1.layout));
-  check('交付物条自动进度 todo/doing/done 颜色与状态类不受目录按钮影响', dom1.bars.it_files.cls.indexOf('is-doing') !== -1 && dom1.bars.it_files.bg === 'rgb(254, 243, 199)' && dom1.bars.it_empty.cls.indexOf('is-done') !== -1 && dom1.bars.it_empty.bg === 'rgb(220, 252, 231)' && dom1.bars.it_nested.cls.indexOf('is-todo') !== -1 && dom1.bars.it_nested.bg === 'rgb(239, 246, 255)', JSON.stringify(dom1.bars));
+  check('交付物条自动进度 todo/doing/done 颜色与状态类不受目录按钮影响', dom1.bars.it_files.cls.indexOf('is-doing') !== -1 && dom1.bars.it_files.bg === 'rgb(246, 239, 228)' && dom1.bars.it_empty.cls.indexOf('is-done') !== -1 && dom1.bars.it_empty.bg === 'rgb(233, 241, 235)' && dom1.bars.it_nested.cls.indexOf('is-todo') !== -1 && dom1.bars.it_nested.bg === 'rgb(237, 243, 246)', JSON.stringify(dom1.bars));
   const dirTextLeft = dom1.layout.nameLeft + dom1.namePad;
   const nopathTextLeft = dom1.nopathLayout.nameLeft + dom1.nopathPad;
   check('有/无文件夹图标的交付物名称文字左端对齐（固定图标槽 44px），日期范围右对齐，文件夹不压文字',

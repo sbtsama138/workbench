@@ -205,7 +205,7 @@ async function managerFlow() {
     nativeImage: fake.nativeImage,
     ipcMain: fake.ipcMain,
     screen: fake.screen,
-    iconPath: 'assets/emblem.png',
+    iconPath: 'assets/app-icon.png',
     preloadPath: 'src/tray/preload.js',
     htmlPath: 'src/tray/index.html',
     panelHtmlPath: 'src/tray/panel.html',
@@ -382,6 +382,27 @@ async function managerFlow() {
   check('主窗口失焦/最小化显示悬浮球、聚焦收起，系统弹框期间不触发', /function hideBallIfMainShown[\s\S]{0,320}?isVisible[\s\S]{0,220}?isMinimized[\s\S]{0,160}?hideBall\(\)/.test(mainJs) && /win\.on\('focus'[\s\S]{0,80}?hideBallIfMainShown\(win\)/.test(mainJs) && /win\.on\('show'[\s\S]{0,80}?hideBallIfMainShown\(win\)/.test(mainJs) && /win\.on\('blur'/.test(mainJs) && /win\.on\('minimize'/.test(mainJs) && /wrapNativeDialogs\(\)/.test(mainJs) && /scheduleBallOnBlur/.test(mainJs));
   check('两窗分离：球窗不再缩放、面板按 panelLayout 定位、主进程接线 panel.html', /panelLayout\(pos/.test(mgrJs) && /makeTrayWindow\(PANEL_W, PANEL_H/.test(mgrJs) && !/width: EXPANDED_W/.test(mgrJs) && /panelHtmlPath/.test(mainJs) && /makeTrayWindow\(BALL_SIZE, BALL_SIZE/.test(mgrJs));
   check('两窗 IPC 覆盖球/面板 hover、就绪与状态推送', /tray:ball-hover/.test(mgrJs) && /tray:panel-hover/.test(mgrJs) && /tray:panel-ready/.test(mgrJs) && /tray:ball-state/.test(mgrJs) && /tray:panel-mode/.test(mgrJs) && /panelReady:/.test(trayPreload) && /onPanelMode:/.test(trayPreload));
+
+  // E2 图标方案落地：主图标/悬浮球资源接线、球体外观去蓝底、打包排除设计存档
+  const hasFile = (rel) => fs.existsSync(path.join(__dirname, '..', rel));
+  check(
+    '图标资源接线：侧栏徽标 app-icon / 悬浮球 tray-orb / 托盘 iconPath，旧 emblem 已移除',
+    /class="brand-emblem" src="\.\.\/assets\/app-icon\.png"/.test(srcOf('src/index.html')) &&
+      /class="tray-ball-ico" src="\.\.\/\.\.\/assets\/tray-orb\.png"/.test(srcOf('src/tray/index.html')) &&
+      /iconPath:\s*path\.join\(__dirname, 'assets', 'app-icon\.png'\)/.test(mainJs) &&
+      hasFile('assets/app-icon.png') && hasFile('assets/tray-orb.png') && !hasFile('assets/emblem.png'),
+    JSON.stringify({ appIcon: hasFile('assets/app-icon.png'), trayOrb: hasFile('assets/tray-orb.png'), oldEmblem: hasFile('assets/emblem.png') })
+  );
+  const ballRule = (/\.tray-ball \{([^}]*)\}/.exec(trayCss) || [])[1] || '';
+  const ballIcoRule = (/\.tray-ball-ico \{([^}]*)\}/.exec(trayCss) || [])[1] || '';
+  check(
+    '悬浮球换米白圆底 E2：球体透明底无蓝渐变/白边、52px 填满，pack 排除 icon-options 存档',
+    !/radial-gradient/.test(trayCss) && !/#2563eb|#1d4ed8|#60a5fa/.test(ballRule) && !/border:\s*2px/.test(ballRule) &&
+      /background:\s*transparent/.test(ballRule) && /drop-shadow\(/.test(ballRule) && /\.tray-ball:hover \{[^}]*drop-shadow\(/.test(trayCss) &&
+      /width:\s*52px/.test(ballIcoRule) && /height:\s*52px/.test(ballIcoRule) &&
+      /const IGNORE = \/[^\n]*icon-options[^\n]*\/;/.test(srcOf('scripts/pack.js')),
+    JSON.stringify({ ballRule: ballRule.replace(/\s+/g, ' ').trim().slice(0, 140) })
+  );
 }
 
 (async function () {

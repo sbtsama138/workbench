@@ -12,3 +12,4 @@ build/*.lnk
 
 # 本机 AI 工作记忆，不入仓；跨会话有用的约定写进 AGENTS.md
 .workbuddy/
+.oil-ui/

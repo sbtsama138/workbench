@@ -44,7 +44,7 @@
       var p = document.createElement('p');
       p.className = 'sf-hint';
       p.textContent =
-        '将把工作台名称、导航栏配色、新建项目预设恢复为默认值，并清空所有自定义目录树（只保留默认的 Default 目录树）。这些改动在点「保存」后才生效。';
+        '将把工作台名称、外观（恢复 A 晨雾蓝灰 · 浅色）、新建项目预设恢复为默认值，并清空所有自定义目录树（只保留默认的 Default 目录树）。这些改动在点「保存」后才生效。';
       body.appendChild(p);
       var dialog = O.ui.openDialog({
         title: '恢复默认设置',

@@ -8,6 +8,7 @@
 
 const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, dialog, shell } = require('electron');
 const path = require('node:path');
+const fs = require('node:fs');
 const createStore = require('./lib/store');
 const projectFs = require('./lib/project-fs');
 const projectIndex = require('./lib/project-index');
@@ -100,6 +101,50 @@ function scheduleBallOnBlur() {
     if (typeof mainWindow.isFocused === 'function' && mainWindow.isFocused()) return;
     trayMgr.showBall();
   }, 180);
+}
+
+/** 外观 → 窗口外壳：右上角窗口按钮区底色 / 符号色、窗口启动底色（渲染层 theme.js 同步） */
+const THEME_HEX_RE = /^#[0-9a-fA-F]{6}$/;
+function themePrefsPath() {
+  try {
+    return path.join((store && store.dir) || app.getPath('userData'), 'theme-prefs.json');
+  } catch (_) {
+    return null;
+  }
+}
+function cleanTheme(p) {
+  if (!p || typeof p !== 'object') return null;
+  const out = {};
+  for (const k of ['bg', 'overlay', 'symbol']) {
+    const v = typeof p[k] === 'string' ? p[k].trim() : '';
+    if (!THEME_HEX_RE.test(v)) return null;
+    out[k] = v.toLowerCase();
+  }
+  return out;
+}
+function readThemePrefs() {
+  try {
+    const file = themePrefsPath();
+    if (!file) return null;
+    return cleanTheme(JSON.parse(fs.readFileSync(file, 'utf8')));
+  } catch (_) {
+    return null;
+  }
+}
+function saveThemePrefs(p) {
+  try {
+    const file = themePrefsPath();
+    if (file) fs.writeFileSync(file, JSON.stringify(p), 'utf8');
+  } catch (_) {}
+}
+function applyWindowTheme(win, p) {
+  if (!win || win.isDestroyed() || !p) return;
+  try {
+    win.setBackgroundColor(p.bg);
+  } catch (_) {}
+  try {
+    if (typeof win.setTitleBarOverlay === 'function') win.setTitleBarOverlay({ color: p.overlay, symbolColor: p.symbol, height: 54 });
+  } catch (_) {}
 }
 
 function pickTreeDirs(data) {
@@ -233,6 +278,15 @@ function registerIpc() {
     pendingOpenTarget = null;
     return t;
   });
+
+  // 主题同步（仅主窗口）：更新窗口底色与右上角按钮区颜色，并记到数据目录 theme-prefs.json 供下次启动先铺底
+  ipcMain.on('theme:sync', (evt, payload) => {
+    if (!mainWindow || mainWindow.isDestroyed() || evt.sender !== mainWindow.webContents) return;
+    const p = cleanTheme(payload);
+    if (!p) return;
+    applyWindowTheme(mainWindow, p);
+    saveThemePrefs(p);
+  });
 }
 
 /** 把待处理的项目回跳目标送进渲染层；窗口未就绪时留给 get-open-target 读取 */
@@ -265,6 +319,7 @@ function createWindow() {
   const width = Math.min(1520, Math.max(1080, Math.round(workArea.width * 0.94)));
   const height = Math.min(980, Math.max(700, Math.round(workArea.height * 0.94)));
 
+  const tp = readThemePrefs();
   const win = new BrowserWindow({
     width,
     height,
@@ -273,11 +328,11 @@ function createWindow() {
     title: APP_TITLE,
     // 开发期窗口与任务栏也用应用图标；打包后的 exe 图标由 pack.js 的 icon 决定
     icon: path.join(__dirname, 'build', 'icon.ico'),
-    backgroundColor: '#f6f7f9',
+    backgroundColor: tp ? tp.bg : '#f6f7f9',
     show: false,
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#ffffff', symbolColor: '#5b6675', height: 54 },
+    titleBarOverlay: { color: tp ? tp.overlay : '#ffffff', symbolColor: tp ? tp.symbol : '#5b6675', height: 54 },
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -387,7 +442,7 @@ app.whenReady().then(() => {
     nativeImage,
     ipcMain,
     screen,
-    iconPath: path.join(__dirname, 'assets', 'emblem.png'),
+    iconPath: path.join(__dirname, 'assets', 'app-icon.png'),
     preloadPath: path.join(__dirname, 'src', 'tray', 'preload.js'),
     htmlPath: path.join(__dirname, 'src', 'tray', 'index.html'),
     panelHtmlPath: path.join(__dirname, 'src', 'tray', 'panel.html'),

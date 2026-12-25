@@ -1,0 +1,200 @@
+/* ============================================================
+   浅色主题：四套莫兰迪配色方案（A 晨雾蓝灰 = 默认）
+   ------------------------------------------------------------
+   由 html[data-scheme="a|b|c|d"][data-theme="light"] 命中；
+   深色覆盖见 theme-dark.css（同选择器，加载在后）。
+   不写具体组件样式，只定义变量。
+   ============================================================ */
+html {
+  color-scheme: light;
+  --radius: 10px;
+  --sidebar-w: 176px;
+}
+
+html[data-theme="light"] {
+  --app-text-selection: color-mix(in srgb, var(--brand) 22%, transparent);
+}
+
+html[data-scheme="a"][data-theme="light"] {
+  /* 浅色 · 晨雾蓝灰 */
+  --bg: #E9EFF2; --panel: #FFFFFF; --panel-2: #F5F8FA; --panel-3: #EEF4F7; --nav-surface: #F6FAFB;
+  --side-surface: #F6FAFB; --nav-card-bg: #FFFFFF; --topbar-bg: #F5F9FA; --field-bg: #FFFFFF;
+  --field-focus-bg: #FFFFFF; --line: #DFE7EC; --line-soft: #EBF0F3; --line-strong: #B9D0DC; --text: #2B3944;
+  --text-2: #546672; --text-3: #586975;
+  --brand: #5B8199; --brand-solid: #54778d; --brand-solid-hover: #4a697c; --brand-dark: #42657B;
+  --brand-soft: #E1ECF2; --brand-border: #B9D0DC; --focus-ring: rgba(91,129,153,.16); --on-brand: #ffffff;
+  --on-green: #ffffff;
+  --shadow-sm: 0 1px 2px rgba(43,57,68,.05); --shadow-md: 0 4px 14px rgba(43,57,68,.08); --card-border: none;
+  --card-shadow: none; --row-border: none; --scroll-border: none;
+  --green: #4b6f5b; --green-ink: #4b6f5b; --green-soft: #E9F1EB; --green-line: #c2d3c8; --amber: #77644a;
+  --amber-ink: #77644a; --amber-strong: #62523d; --amber-soft: #F6EFE4; --amber-hover: #eee3d3; --amber-bg: #faf6f0;
+  --amber-line: #e5d7c4; --amber-line-strong: #d8c2a6; --red: #945656; --red-ink: #945656; --red-strong: #7c4848;
+  --red-soft: #F8EBEB; --red-line: #e3c5c5; --red-line-strong: #d9b0b0; --danger-bg: #fcf6f6; --gray: #586975;
+  --gray-soft: #EEF4F7; --ok-bg: #E9F1EB; --ok-line: #c2d3c8; --ok-ink: #4b6f5b; --warn-bg: #f9f4ec;
+  --warn-line: #e5d7c4; --warn-ink: #77644a; --chip-bg: #EAF0F3; --chip-ink: #546672;
+  --mask-bg: rgba(18,26,34,.42); --glass-bg: rgba(255,255,255,0.78); --glass-bg-strong: rgba(255,255,255,0.92);
+  --glass-btn: rgba(255,255,255,0.94); --tooltip-bg: rgba(28,38,46,.92); --tooltip-ink: #ffffff; --code-bg: #F5F8FA;
+  --code-ink: #546672; --star-off: #DFE7EC; --star-on: #e0b060; --scroll-thumb: #e9eef2;
+  --scroll-thumb-hover: #929ea5;
+  --sidebar-bg: #DDE6EC; --sidebar-fg: #2E3D49; --sidebar-fg-2: #4E6272; --sidebar-hover: rgba(46,61,73,.06);
+  --sidebar-active-bg: #F3F8FA; --sidebar-active-fg: #2E3D49; --sidebar-line: rgba(46,61,73,.10);
+  --sidebar-bar: #5B8199; --sidebar-dot-idle: #A9BAC6; --sidebar-dot-ok: #5B8199;
+  --sidebar-dot-ok-halo: rgba(91,129,153,.18); --sidebar-dot-crashed: #D08A84;
+  --sidebar-dot-crashed-halo: rgba(208,138,132,0.18);
+  --gantt-bg: #FFFFFF; --gantt-head-bg: #FFFFFF; --gantt-track-bg: #F5F8FA; --gantt-group-bg: #F5F8FA;
+  --gantt-weekend-bg: #F7FAFB; --gantt-weekend-ink: #5E6F7C; --gantt-today-bg: #E4EFF5; --gantt-day-line: #f3f6f8;
+  --gantt-row-line: #f6f8fa; --gantt-row-hover: #F6FAFC; --gantt-group-hover: #EEF4F7; --pin: #5B8199;
+  --pin-halo: rgba(91,129,153,.26); --pin-done: #4b6f5b; --pin-done-halo: rgba(132,167,145,0.3);
+  --pin-overdue: #945656; --pin-overdue-halo: rgba(197,135,135,0.34); --prog-bg: #ffffff;
+  --prog-border: rgba(43,57,68,.22); --check-border: #A7B6C2; --check-ring: rgba(43,57,68,.22);
+  --prog-hollow: #9FB0BC; --stage-ring-gap: #FFFFFF; --stage-cur-ring: #42657B;
+  --stage-now-bg: rgba(255,255,255,.86); --stage-now-ink: #2F4D60; --stage-ink: #24333E;
+  --todo-bg: #EDF3F6; --todo-fill: #DCE9EF; --todo-border: #93B0C0; --doing-bg: #F6EFE4; --doing-1: #C6A67C;
+  --doing-2: #D8BE99; --doing-3: #e6d5bd; --overdue-bg: #F8EBEB; --overdue-1: #C58787; --overdue-2: #D8A4A4;
+  --overdue-3: #e6c4c4; --overdue-ink: #9A5A5A; --done-bg: #E9F1EB; --done-1: #84A791; --done-2: #9EBEA9;
+  --done-3: #c0d5c7; --done-ink: #4E745F; --badge-doing-bg: #D6E5EE; --badge-doing-ink: #3C5D72;
+  --badge-done-bg: #DCEBE0; --badge-done-ink: #46705A; --tag-item-ink: var(--text-2); --tag-item-bg: var(--chip-bg);
+  --ev-item: #5B8199; --ev-item-bg: #E1ECF2; --ev-item-ink: #42657B; --ev-pin: #8B7EA6; --ev-pin-bg: #eeecf2;
+  --ev-pin-ink: #6f6585; --ev-todo: #4E918B; --ev-todo-bg: #e4eeee; --ev-todo-ink: #3b6e6a; --ev-meeting: #e5d7c4;
+  --ev-meeting-bg: #F6EFE4; --ev-meeting-ink: #77644a; --ev-stage: #546672; --ev-stage-bg: #F5F8FA;
+  --ev-stage-ink: #546672; --cal-out-bg: #fafbfc; --cal-out-ink: #a3acb3; --ref-ext: #6f6585; --ref-ext-bg: #eeecf2;
+  --ref-std: #3b6e6a; --ref-std-bg: #eaf2f1;
+}
+
+html[data-scheme="b"][data-theme="light"] {
+  /* 浅色 · 暖砂陶土 */
+  --bg: #EFE8DE; --panel: #FFFDF9; --panel-2: #F7F1E8; --panel-3: #F1E9DE; --nav-surface: #FBF8F2;
+  --side-surface: #FBF8F2; --nav-card-bg: #FFFDF9; --topbar-bg: #F9F5EF; --field-bg: #FFFDF9;
+  --field-focus-bg: #FFFDF9; --line: #E6DCCE; --line-soft: #EFE7DC; --line-strong: #D8BCA8; --text: #3A322B;
+  --text-2: #6B5F54; --text-3: #6F6357;
+  --brand: #A8745A; --brand-solid: #9b6b53; --brand-solid-hover: #885e49; --brand-dark: #8A5B43;
+  --brand-soft: #F0E2D8; --brand-border: #D8BCA8; --focus-ring: rgba(168,116,90,.16); --on-brand: #ffffff;
+  --on-green: #ffffff;
+  --shadow-sm: 0 1px 2px rgba(58,50,43,.05); --shadow-md: 0 4px 14px rgba(58,50,43,.08); --card-border: none;
+  --card-shadow: none; --row-border: none; --scroll-border: none;
+  --green: #5E6F50; --green-ink: #5E6F50; --green-soft: #ECF0E5; --green-line: #c6cebb; --amber: #7f6646;
+  --amber-ink: #7f6646; --amber-strong: #685439; --amber-soft: #F6EDDF; --amber-hover: #eee1cd; --amber-bg: #faf4eb;
+  --amber-line: #e5d3ba; --amber-line-strong: #d8bd9a; --red: #95594E; --red-ink: #95594E; --red-strong: #7d4b42;
+  --red-soft: #F8EBE8; --red-line: #e1c3bc; --red-line-strong: #d6aea5; --danger-bg: #fcf5f1; --gray: #6F6357;
+  --gray-soft: #F1E9DE; --ok-bg: #ECF0E5; --ok-line: #c6cebb; --ok-ink: #5E6F50; --warn-bg: #f9f2e7;
+  --warn-line: #e5d3ba; --warn-ink: #7f6646; --chip-bg: #EFE7DB; --chip-ink: #6B5F54;
+  --mask-bg: rgba(18,26,34,.42); --glass-bg: rgba(255,253,249,0.78); --glass-bg-strong: rgba(255,253,249,0.92);
+  --glass-btn: rgba(255,253,249,0.94); --tooltip-bg: rgba(28,38,46,.92); --tooltip-ink: #ffffff; --code-bg: #F7F1E8;
+  --code-ink: #6B5F54; --star-off: #E6DCCE; --star-on: #e0b060; --scroll-thumb: #eee6db;
+  --scroll-thumb-hover: #a19990;
+  --sidebar-bg: #4B433C; --sidebar-fg: #F3ECE2; --sidebar-fg-2: #C9BEB1; --sidebar-hover: rgba(255,255,255,.07);
+  --sidebar-active-bg: rgba(255,255,255,.13); --sidebar-active-fg: #FFFBF5; --sidebar-line: rgba(255,255,255,.10);
+  --sidebar-bar: #DFC2AE; --sidebar-dot-idle: rgba(255,255,255,.28); --sidebar-dot-ok: #D9C3A8;
+  --sidebar-dot-ok-halo: rgba(217,195,168,.18); --sidebar-dot-crashed: #D08A84;
+  --sidebar-dot-crashed-halo: rgba(208,138,132,0.18);
+  --gantt-bg: #FFFDF9; --gantt-head-bg: #FFFDF9; --gantt-track-bg: #F7F1E8; --gantt-group-bg: #F7F1E8;
+  --gantt-weekend-bg: #F8F2E9; --gantt-weekend-ink: #786C60; --gantt-today-bg: #F0E2D6; --gantt-day-line: #f5f0e8;
+  --gantt-row-line: #f8f3ec; --gantt-row-hover: #FAF4EB; --gantt-group-hover: #F1E9DE; --pin: #A8745A;
+  --pin-halo: rgba(168,116,90,.26); --pin-done: #5E6F50; --pin-done-halo: rgba(142,160,125,0.3);
+  --pin-overdue: #95594E; --pin-overdue-halo: rgba(193,133,121,0.34); --prog-bg: #ffffff;
+  --prog-border: rgba(58,50,43,.22); --check-border: #B6A999; --check-ring: rgba(58,50,43,.22);
+  --prog-hollow: #A89C8E; --stage-ring-gap: #FFFDF9; --stage-cur-ring: #8A5B43;
+  --stage-now-bg: rgba(255,253,249,.88); --stage-now-ink: #6F4A36; --stage-ink: #33291F;
+  --todo-bg: #F1F1EF; --todo-fill: #E4E5E1; --todo-border: #A3A9A6; --doing-bg: #F6EDDF; --doing-1: #C69F6E;
+  --doing-2: #D7B98C; --doing-3: #e5d1b2; --overdue-bg: #F8EBE8; --overdue-1: #C18579; --overdue-2: #D4A297;
+  --overdue-3: #e3c2b9; --overdue-ink: #95594E; --done-bg: #ECF0E5; --done-1: #8EA07D; --done-2: #A8B897;
+  --done-3: #c6d0b9; --done-ink: #5E6F50; --badge-doing-bg: #EEDFD3; --badge-doing-ink: #7E5239;
+  --badge-done-bg: #E4EBD9; --badge-done-ink: #556646; --tag-item-ink: var(--text-2); --tag-item-bg: var(--chip-bg);
+  --ev-item: #A8745A; --ev-item-bg: #F0E2D8; --ev-item-ink: #8A5B43; --ev-pin: #9E7F8E; --ev-pin-bg: #f0eae9;
+  --ev-pin-ink: #78616c; --ev-todo: #5B9180; --ev-todo-bg: #e6ede7; --ev-todo-ink: #456e61; --ev-meeting: #e5d3ba;
+  --ev-meeting-bg: #F6EDDF; --ev-meeting-ink: #7f6646; --ev-stage: #6B5F54; --ev-stage-bg: #F7F1E8;
+  --ev-stage-ink: #6B5F54; --cal-out-bg: #fbf6f0; --cal-out-ink: #b0a8a0; --ref-ext: #78616c; --ref-ext-bg: #f0eae9;
+  --ref-std: #456e61; --ref-std-bg: #ebf0ea;
+}
+
+html[data-scheme="c"][data-theme="light"] {
+  /* 浅色 · 鼠尾草 */
+  --bg: #E6ECE4; --panel: #FFFFFF; --panel-2: #F4F7F3; --panel-3: #EAF0EA; --nav-surface: #F8FAF7;
+  --side-surface: #F8FAF7; --nav-card-bg: #FFFFFF; --topbar-bg: #F8FAF7; --field-bg: #FFFFFF;
+  --field-focus-bg: #FFFFFF; --line: #DCE4DC; --line-soft: #E9EFE8; --line-strong: #BAD0C1; --text: #2C3731;
+  --text-2: #5C6A62; --text-3: #5C6B64;
+  --brand: #6D8C79; --brand-solid: #607b6a; --brand-solid-hover: #546c5d; --brand-dark: #4E6A59;
+  --brand-soft: #E1ECE4; --brand-border: #BAD0C1; --focus-ring: rgba(109,140,121,.16); --on-brand: #ffffff;
+  --on-green: #ffffff;
+  --shadow-sm: 0 1px 2px rgba(44,55,49,.05); --shadow-md: 0 4px 14px rgba(44,55,49,.08); --card-border: none;
+  --card-shadow: none; --row-border: none; --scroll-border: none;
+  --green: #446A53; --green-ink: #446A53; --green-soft: #E8F1EA; --green-line: #b7cbbf; --amber: #7c6946;
+  --amber-ink: #7c6946; --amber-strong: #665639; --amber-soft: #F6EFE2; --amber-hover: #eee3cf; --amber-bg: #faf6ef;
+  --amber-line: #e4d6be; --amber-line-strong: #d6c19c; --red: #905658; --red-ink: #905658; --red-strong: #79484a;
+  --red-soft: #F8EAEA; --red-line: #e1c4c5; --red-line-strong: #d5aeb0; --danger-bg: #fcf6f6; --gray: #5C6B64;
+  --gray-soft: #EAF0EA; --ok-bg: #E8F1EA; --ok-line: #b7cbbf; --ok-ink: #446A53; --warn-bg: #f9f4eb;
+  --warn-line: #e4d6be; --warn-ink: #7c6946; --chip-bg: #E9EFE9; --chip-ink: #5C6A62;
+  --mask-bg: rgba(18,26,34,.42); --glass-bg: rgba(255,255,255,0.78); --glass-bg-strong: rgba(255,255,255,0.92);
+  --glass-btn: rgba(255,255,255,0.94); --tooltip-bg: rgba(28,38,46,.92); --tooltip-ink: #ffffff; --code-bg: #F4F7F3;
+  --code-ink: #5C6A62; --star-off: #DCE4DC; --star-on: #e0b060; --scroll-thumb: #e6ece6;
+  --scroll-thumb-hover: #959f9a;
+  --sidebar-bg: #3F4C45; --sidebar-fg: #ECF1EB; --sidebar-fg-2: #AEBDB3; --sidebar-hover: rgba(255,255,255,.07);
+  --sidebar-active-bg: rgba(255,255,255,.12); --sidebar-active-fg: #F7FAF6; --sidebar-line: rgba(255,255,255,.10);
+  --sidebar-bar: #BFD5C6; --sidebar-dot-idle: rgba(255,255,255,.25); --sidebar-dot-ok: #CBE0D3;
+  --sidebar-dot-ok-halo: rgba(203,224,211,.16); --sidebar-dot-crashed: #D08A84;
+  --sidebar-dot-crashed-halo: rgba(208,138,132,0.18);
+  --gantt-bg: #FFFFFF; --gantt-head-bg: #FFFFFF; --gantt-track-bg: #F4F7F3; --gantt-group-bg: #F4F7F3;
+  --gantt-weekend-bg: #F6F9F5; --gantt-weekend-ink: #62716A; --gantt-today-bg: #E3EEE6; --gantt-day-line: #f2f5f1;
+  --gantt-row-line: #f5f8f5; --gantt-row-hover: #F5F9F5; --gantt-group-hover: #EAF0EA; --pin: #6D8C79;
+  --pin-halo: rgba(109,140,121,.26); --pin-done: #446A53; --pin-done-halo: rgba(111,151,127,0.3);
+  --pin-overdue: #905658; --pin-overdue-halo: rgba(192,133,135,0.34); --prog-bg: #ffffff;
+  --prog-border: rgba(44,55,49,.22); --check-border: #A5B3A9; --check-ring: rgba(44,55,49,.22);
+  --prog-hollow: #9AAA9F; --stage-ring-gap: #FFFFFF; --stage-cur-ring: #557362;
+  --stage-now-bg: rgba(255,255,255,.88); --stage-now-ink: #46614F; --stage-ink: #26332C;
+  --todo-bg: #EDF2F4; --todo-fill: #DEE8EC; --todo-border: #96ACB4; --doing-bg: #F6EFE2; --doing-1: #C2A46E;
+  --doing-2: #D6BC8B; --doing-3: #e4d3b4; --overdue-bg: #F8EAEA; --overdue-1: #C08587; --overdue-2: #D6A0A1;
+  --overdue-3: #e4c1c2; --overdue-ink: #965A5C; --done-bg: #E8F1EA; --done-1: #6F977F; --done-2: #8FB39B;
+  --done-3: #b6cebe; --done-ink: #446A53; --badge-doing-bg: #D8E5DC; --badge-doing-ink: #46624F;
+  --badge-done-bg: #E0EDE3; --badge-done-ink: #3F654E; --tag-item-ink: var(--text-2); --tag-item-bg: var(--chip-bg);
+  --ev-item: #6D8C79; --ev-item-bg: #E1ECE4; --ev-item-ink: #4E6A59; --ev-pin: #7E8F9E; --ev-pin-bg: #eceef0;
+  --ev-pin-ink: #5b6772; --ev-todo: #4F8F86; --ev-todo-bg: #e5eeed; --ev-todo-ink: #3f726b; --ev-meeting: #e4d6be;
+  --ev-meeting-bg: #F6EFE2; --ev-meeting-ink: #7c6946; --ev-stage: #5C6A62; --ev-stage-bg: #F4F7F3;
+  --ev-stage-ink: #5C6A62; --cal-out-bg: #f9fbf8; --cal-out-ink: #a5aeaa; --ref-ext: #5b6772; --ref-ext-bg: #eceef0;
+  --ref-std: #3f726b; --ref-std-bg: #eaf2f0;
+}
+
+html[data-scheme="d"][data-theme="light"] {
+  /* 浅色 · 藕荷 */
+  --bg: #ECE8F0; --panel: #FFFFFF; --panel-2: #F6F3F9; --panel-3: #F0EBF3; --nav-surface: #F8F5FB;
+  --side-surface: #F8F5FB; --nav-card-bg: #FFFFFF; --topbar-bg: #F8F5FB; --field-bg: #FFFFFF;
+  --field-focus-bg: #FFFFFF; --line: #E2DCE8; --line-soft: #EEEAF2; --line-strong: #C9B9D5; --text: #342E3E;
+  --text-2: #655C70; --text-3: #6A6178;
+  --brand: #847196; --brand-solid: #7f6c90; --brand-solid-hover: #705f7f; --brand-dark: #5F4D70;
+  --brand-soft: #ECE5F1; --brand-border: #C9B9D5; --focus-ring: rgba(132,113,150,.16); --on-brand: #ffffff;
+  --on-green: #ffffff;
+  --shadow-sm: 0 1px 2px rgba(52,46,62,.05); --shadow-md: 0 4px 14px rgba(52,46,62,.08); --card-border: none;
+  --card-shadow: none; --row-border: none; --scroll-border: none;
+  --green: #4a705f; --green-ink: #4a705f; --green-soft: #EAF2EF; --green-line: #bfd2c9; --amber: #77624c;
+  --amber-ink: #77624c; --amber-strong: #62503e; --amber-soft: #F6EEE3; --amber-hover: #eee2d3; --amber-bg: #faf6f0;
+  --amber-line: #e5d6c5; --amber-line-strong: #d8c1a8; --red: #8E5465; --red-ink: #8E5465; --red-strong: #774755;
+  --red-soft: #F8EAED; --red-line: #e1c4cd; --red-line-strong: #d5aeba; --danger-bg: #fcf6f7; --gray: #6A6178;
+  --gray-soft: #F0EBF3; --ok-bg: #EAF2EF; --ok-line: #bfd2c9; --ok-ink: #4a705f; --warn-bg: #f9f3eb;
+  --warn-line: #e5d6c5; --warn-ink: #77624c; --chip-bg: #EDE8F1; --chip-ink: #655C70;
+  --mask-bg: rgba(18,26,34,.42); --glass-bg: rgba(255,255,255,0.78); --glass-bg-strong: rgba(255,255,255,0.92);
+  --glass-btn: rgba(255,255,255,0.94); --tooltip-bg: rgba(28,38,46,.92); --tooltip-ink: #ffffff; --code-bg: #F6F3F9;
+  --code-ink: #655C70; --star-off: #E2DCE8; --star-on: #e0b060; --scroll-thumb: #ebe6ef;
+  --scroll-thumb-hover: #9e98a7;
+  --sidebar-bg: #E7E1EC; --sidebar-fg: #3F3749; --sidebar-fg-2: #695F77; --sidebar-hover: rgba(63,55,73,.06);
+  --sidebar-active-bg: #F7F4FA; --sidebar-active-fg: #3A3245; --sidebar-line: rgba(63,55,73,.10);
+  --sidebar-bar: #8B789C; --sidebar-dot-idle: #B6AEC0; --sidebar-dot-ok: #8B789C;
+  --sidebar-dot-ok-halo: rgba(139,120,156,.18); --sidebar-dot-crashed: #D08A84;
+  --sidebar-dot-crashed-halo: rgba(208,138,132,0.18);
+  --gantt-bg: #FFFFFF; --gantt-head-bg: #FFFFFF; --gantt-track-bg: #F6F3F9; --gantt-group-bg: #F6F3F9;
+  --gantt-weekend-bg: #F8F6FA; --gantt-weekend-ink: #6A6178; --gantt-today-bg: #EAE3F0; --gantt-day-line: #f5f2f7;
+  --gantt-row-line: #f7f6f9; --gantt-row-hover: #F8F5FB; --gantt-group-hover: #F0EBF3; --pin: #847196;
+  --pin-halo: rgba(132,113,150,.26); --pin-done: #4a705f; --pin-done-halo: rgba(127,165,147,0.3);
+  --pin-overdue: #8E5465; --pin-overdue-halo: rgba(192,132,151,0.34); --prog-bg: #ffffff;
+  --prog-border: rgba(52,46,62,.22); --check-border: #B3A8BF; --check-ring: rgba(52,46,62,.22);
+  --prog-hollow: #A8A0B4; --stage-ring-gap: #FFFFFF; --stage-cur-ring: #6B587D;
+  --stage-now-bg: rgba(255,255,255,.88); --stage-now-ink: #5B476D; --stage-ink: #2E2638;
+  --todo-bg: #EEF1F4; --todo-fill: #E1E7EC; --todo-border: #9DAAB8; --doing-bg: #F6EEE3; --doing-1: #C6A47F;
+  --doing-2: #D8BC9D; --doing-3: #e6d3bf; --overdue-bg: #F8EAED; --overdue-1: #C08497; --overdue-2: #D5A3B1;
+  --overdue-3: #e4c3cc; --overdue-ink: #8E5465; --done-bg: #EAF2EF; --done-1: #7FA593; --done-2: #9CBDAE;
+  --done-3: #bfd4ca; --done-ink: #507A67; --badge-doing-bg: #E3D8EC; --badge-doing-ink: #5F4B72;
+  --badge-done-bg: #E1EFEA; --badge-done-ink: #476E5C; --tag-item-ink: var(--text-2); --tag-item-bg: var(--chip-bg);
+  --ev-item: #847196; --ev-item-bg: #ECE5F1; --ev-item-ink: #5F4D70; --ev-pin: #957FAD; --ev-pin-bg: #efecf3;
+  --ev-pin-ink: #716183; --ev-todo: #4E8E97; --ev-todo-bg: #e4eeef; --ev-todo-ink: #3b6c73; --ev-meeting: #e5d6c5;
+  --ev-meeting-bg: #F6EEE3; --ev-meeting-ink: #77624c; --ev-stage: #655C70; --ev-stage-bg: #F6F3F9;
+  --ev-stage-ink: #655C70; --cal-out-bg: #faf8fc; --cal-out-ink: #ada8b5; --ref-ext: #716183; --ref-ext-bg: #efecf3;
+  --ref-std: #3b6c73; --ref-std-bg: #eaf1f3;
+}

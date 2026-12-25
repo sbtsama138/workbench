@@ -43,7 +43,7 @@ app.on('window-all-closed', () => {});
 // 初始数据：自定义 mindmap / dockOrder / layout / 项目，用来验证导入与恢复默认只动 4 个设置键
 const seedData = store.defaultData();
 seedData.settings.appName = '初始名称';
-seedData.settings.appearance = { sidebarBg: '#141b27', sidebarFg: '#cdd5e0' };
+seedData.settings.appearance = { scheme: 'a', mode: 'light' };
 seedData.settings.mindmap = { currentColor: '#123456', normalColor: '#abcdef' };
 seedData.settings.project = { dockOrder: ['settings', 'project'] };
 seedData.settings.standardTrees = defaults;
@@ -128,7 +128,7 @@ function makeFile(name, obj) {
 function importFileObj(settings) {
   return {
     kind: 'workbench-settings',
-    version: 1,
+    version: 2,
     exportedAt: '2026-12-16T10:00:00.000Z',
     settings: settings,
   };
@@ -483,21 +483,22 @@ async function mainFlow() {
   const delThird = await deleteTreeViaUi('Third');
   const afterDelPending = await waitFor(async () => (await treeNames()).join(',') === 'Default,Mine', 4000);
   check(S2, '删除非生效树只改草稿：磁盘仍是 3 棵', delThird && afterDelPending && diskSettings().standardTrees.trees.length === 3, JSON.stringify(await treeNames()));
-  const cssVar = (name) => run(`document.documentElement.style.getPropertyValue(${JSON.stringify(name)})`);
-  const bgBefore = await cssVar('--sidebar-bg');
+  const attr = (name) => run(`document.documentElement.getAttribute(${JSON.stringify(name)})`);
+  const schemeBefore = await attr('data-scheme');
+  const themeBefore = await attr('data-theme');
   const brandBefore = await run("(document.querySelector('.brand-text strong') || {}).textContent || ''");
   await setInput('input.set-input:not(.is-num)', '临时预览名');
-  const colorChanged = await run("(function(){ var i = document.querySelector('input.set-input.is-num'); if (!i) return false; i.value = '200'; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
-  const previewChanged = (await cssVar('--sidebar-bg')) !== bgBefore && (await run("document.querySelector('.brand-text strong').textContent")) === '临时预览名';
+  const colorChanged = await run("(function(){ var b = document.querySelector('.set-scheme-card[data-scheme=\"b\"]'); if (!b) return false; b.click(); return true; })()");
+  const previewChanged = (await attr('data-scheme')) === 'b' && (await run("document.querySelector('.brand-text strong').textContent")) === '临时预览名';
   await footClick(1);
   const discarded = await waitFor(async () => (await treeNames()).join(',') === 'Default,Mine,Third', 5000);
-  const previewRestored = (await cssVar('--sidebar-bg')) === bgBefore && (await run("document.querySelector('.brand-text strong').textContent")) === brandBefore && (await run("document.title")) === brandBefore;
-  check(S2, '放弃修改立即回滚名称/配色预览并恢复已保存的 3 棵树草稿', !!discarded && colorChanged && previewChanged && previewRestored, JSON.stringify({ discarded, colorChanged, previewChanged, previewRestored, brandBefore }));
+  const previewRestored = (await attr('data-scheme')) === schemeBefore && (await attr('data-theme')) === themeBefore && (await run("document.querySelector('.brand-text strong').textContent")) === brandBefore && (await run("document.title")) === brandBefore;
+  check(S2, '放弃修改立即回滚名称/方案预览并恢复已保存的 3 棵树草稿', !!discarded && colorChanged && previewChanged && previewRestored, JSON.stringify({ discarded, colorChanged, previewChanged, previewRestored, schemeBefore, brandBefore }));
   // ---- 段 3：导入同结构不同名 → 现有改名不新增 ----
   sec('3', '导入：同结构不同名');
   const file1 = makeFile('import1.json', importFileObj({
     appName: '套用名称一',
-    appearance: { sidebarBg: '#102030', sidebarFg: '#F0F0F0' },
+    appearance: { scheme: 'c', mode: 'dark' },
     standardTrees: {
       trees: [{ id: 'imp1', name: 'Design', dirs: defaultDirs.slice().reverse() }],
       activeId: 'imp1',
@@ -512,21 +513,21 @@ async function mainFlow() {
   await importViaUi(file1);
   const sumShown = await waitFor(async () => (await dialogTitle()) === '确认套用设置', 5000);
   const sumText1 = await dialogText();
-  check(S3, '同结构不同名走摘要确认（改名提示、不新增）', !!sumShown && sumText1.indexOf('套用名称一') !== -1 && sumText1.indexOf('Default → Design') !== -1 && sumText1.indexOf('新增目录树') === -1 && sumText1.indexOf('Design、Mine、Third') !== -1 && sumText1.indexOf('版块 1 个 · 标签 2 个') !== -1, sumText1);
+  check(S3, '同结构不同名走摘要确认（改名提示、不新增）', !!sumShown && sumText1.indexOf('套用名称一') !== -1 && sumText1.indexOf('夜鼠尾草 · 深色') !== -1 && sumText1.indexOf('Default → Design') !== -1 && sumText1.indexOf('新增目录树') === -1 && sumText1.indexOf('Design、Mine、Third') !== -1 && sumText1.indexOf('版块 1 个 · 标签 2 个') !== -1, sumText1);
   await clickDialogPrimary();
   const applied1 = await waitFor(() => {
     const s = diskSettings();
     return s.appName === '套用名称一' && s.standardTrees.trees[0].name === 'Design' ? s : null;
   }, 8000);
   check(S3, '确认后落盘：现有 Default 改名 Design 保留 id、不新增树', !!applied1 && applied1.standardTrees.trees.length === 3 && applied1.standardTrees.trees[0].id === 'default' && applied1.standardTrees.trees[0].name === 'Design' && applied1.standardTrees.activeId === 'default', JSON.stringify(applied1 && applied1.standardTrees));
-  check(S3, '外观/预设/名称一并覆盖，其它设置与项目保留', !!applied1 && applied1.appearance.sidebarBg === '#102030' && applied1.appearance.sidebarFg === '#f0f0f0' && applied1.newProjectPreset.sections[0].name === '前期' && preservedOk());
+  check(S3, '外观/预设/名称一并覆盖，其它设置与项目保留', !!applied1 && applied1.appearance.scheme === 'c' && applied1.appearance.mode === 'dark' && applied1.newProjectPreset.sections[0].name === '前期' && preservedOk());
   const ui1 = await waitFor(async () => {
     const names = await treeNames();
     return names.join(',') === 'Design,Mine,Third' && (await activeTreeName()) === 'Design';
   }, 4000);
   const nameVal = await run("(function(){ var i = document.querySelector('input.set-input:not(.is-num)'); return i ? i.value : ''; })()");
   const cfgOk1 = (await cfgMsg()).indexOf('已套用设置文件') !== -1;
-  check(S3, '套用后设置页表单/树区/预设/消息同步刷新', !!ui1 && nameVal === '套用名称一' && cfgOk1 && (await run("[].slice.call(document.querySelectorAll('.np-card')).map(function(c){return c.dataset.name;}).join(',')")) === '前期', nameVal);
+  check(S3, '套用后设置页表单/树区/预设/消息同步刷新', !!ui1 && nameVal === '套用名称一' && cfgOk1 && (await attr('data-scheme')) === 'c' && (await attr('data-theme')) === 'dark' && (await run("[].slice.call(document.querySelectorAll('.np-card')).map(function(c){return c.dataset.name;}).join(',')")) === '前期', nameVal);
   await saveClick();
   await waitFor(async () => (await run("document.querySelector('.set-status').textContent")) === '已保存', 5000);
   check(S3, '套用后再保存不会盖回旧设置', diskSettings().appName === '套用名称一' && diskSettings().standardTrees.trees[0].name === 'Design' && preservedOk());
@@ -539,7 +540,7 @@ async function mainFlow() {
   check(S4, '删除 Third 并保存后磁盘 2 棵树', delThird2 && !!saved2 && saved2.trees.map((t) => t.name).join(',') === 'Design,Mine');
   const file2 = makeFile('import2.json', importFileObj({
     appName: '套用名称二',
-    appearance: { sidebarBg: '#223344', sidebarFg: '#eeeeee' },
+    appearance: { scheme: 'd', mode: 'system' },
     standardTrees: {
       trees: [{ id: 'imp2', name: 'NewOne', dirs: ['n', 'n/x'] }],
       activeId: 'imp2',
@@ -574,7 +575,7 @@ async function mainFlow() {
   sec('5', '导入：超 3 棵 3 选与预设重选');
   const file3 = makeFile('import3.json', importFileObj({
     appName: '套用名称三',
-    appearance: { sidebarBg: '#334455', sidebarFg: '#dddddd' },
+    appearance: { scheme: 'b', mode: 'light' },
     standardTrees: {
       trees: [
         { id: 'io1', name: 'Design', dirs: defaultDirs.slice() },
@@ -648,8 +649,8 @@ async function mainFlow() {
   const savedNow = diskSettings();
   check(S6, '导出成功提示路径并写出文件', !!exportMsg && (await cfgMsg()).indexOf(cleanPath) !== -1 && fs.existsSync(cleanPath), await cfgMsg());
   check(S6, '导出默认文件名/文档目录正确（json 过滤）', exportDialogCalls.length === 1 && exportDialogCalls[0].defaultPath === path.join(tmpRoot, 'workbench-settings-20261216-090507.json') && exportDialogCalls[0].filters[0].extensions.join(',') === 'json', JSON.stringify(exportDialogCalls[0]));
-  check(S6, '导出内容：kind/version/exportedAt/4 个设置键，不含项目/画布配色/dockOrder/layout', exportedObj.kind === 'workbench-settings' && exportedObj.version === 1 && !isNaN(Date.parse(exportedObj.exportedAt)) && JSON.stringify(Object.keys(exportedObj.settings)) === JSON.stringify(['appName', 'appearance', 'standardTrees', 'newProjectPreset']) && ['"projects"', '"mindmap"', '"dockOrder"', '"layout"'].every((k) => exportedText.indexOf(k) === -1), Object.keys(exportedObj.settings || {}).join(','));
-  check(S6, '导出值来自已保存设置且可被严格解析回读', parsedBack.ok === true && exportedObj.settings.appName === savedNow.appName && exportedObj.settings.appName === '套用名称三' && exportedObj.settings.appearance.sidebarBg === savedNow.appearance.sidebarBg && exportedObj.settings.standardTrees.activeId === savedNow.standardTrees.activeId && JSON.stringify(exportedObj.settings.standardTrees.trees.map((t) => t.name)) === JSON.stringify(['Design', 'NewOne', 'Other']) && exportedObj.settings.newProjectPreset.sections[0].tags[0].path === 'o/g', parsedBack.error || '');
+  check(S6, '导出内容：kind/version/exportedAt/4 个设置键，不含项目/画布配色/dockOrder/layout', exportedObj.kind === 'workbench-settings' && exportedObj.version === 2 && !isNaN(Date.parse(exportedObj.exportedAt)) && JSON.stringify(Object.keys(exportedObj.settings)) === JSON.stringify(['appName', 'appearance', 'standardTrees', 'newProjectPreset']) && ['"projects"', '"mindmap"', '"dockOrder"', '"layout"'].every((k) => exportedText.indexOf(k) === -1), Object.keys(exportedObj.settings || {}).join(','));
+  check(S6, '导出值来自已保存设置且可被严格解析回读', parsedBack.ok === true && exportedObj.settings.appName === savedNow.appName && exportedObj.settings.appName === '套用名称三' && JSON.stringify(exportedObj.settings.appearance) === JSON.stringify(savedNow.appearance) && exportedObj.settings.standardTrees.activeId === savedNow.standardTrees.activeId && JSON.stringify(exportedObj.settings.standardTrees.trees.map((t) => t.name)) === JSON.stringify(['Design', 'NewOne', 'Other']) && exportedObj.settings.newProjectPreset.sections[0].tags[0].path === 'o/g', parsedBack.error || '');
   saveDialogRes = { canceled: true };
   await click('.cfg-export');
   const expCancel = await waitFor(async () => (await cfgMsg()).indexOf('已取消导出') !== -1, 4000);
@@ -681,7 +682,7 @@ async function mainFlow() {
   await importViaUi(badJson);
   const badJsonMsg = await waitFor(async () => (await cfgMsg()).indexOf('不是有效的 JSON') !== -1, 4000);
   check(S6, '坏 JSON 整份拒绝并提示原因、数据不变', !!badJsonMsg && JSON.stringify(diskData()) === beforeBad && (await run("document.querySelectorAll('.wb-dialog').length")) === 0, await cfgMsg());
-  const badVersion = makeFile('bad-ver.json', Object.assign(importFileObj(JSON.parse(JSON.stringify(exportedObj.settings))), { version: 2 }));
+  const badVersion = makeFile('bad-ver.json', Object.assign(importFileObj(JSON.parse(JSON.stringify(exportedObj.settings))), { version: 3 }));
   await importViaUi(badVersion);
   const badVerMsg = await waitFor(async () => (await cfgMsg()).indexOf('版本') !== -1, 4000);
   check(S6, '版本不符整份拒绝并提示原因', !!badVerMsg && JSON.stringify(diskData()) === beforeBad, await cfgMsg());
@@ -713,7 +714,7 @@ async function mainFlow() {
     const s = diskSettings();
     return s.appName === '工作台' && s.standardTrees.trees.length === 1 ? s : null;
   }, 8000);
-  check(S7, '保存后落盘为单棵 Default 种子树（id default/45 目录/默认配色/空预设）', !!savedDefault && savedDefault.standardTrees.trees[0].id === 'default' && savedDefault.standardTrees.trees[0].name === 'Default' && savedDefault.standardTrees.trees[0].dirs.length === 45 && savedDefault.standardTrees.activeId === 'default' && savedDefault.appearance.sidebarBg === '#141b27' && savedDefault.appearance.sidebarFg === '#cdd5e0' && savedDefault.newProjectPreset.sections.length === 0, JSON.stringify(savedDefault && savedDefault.standardTrees));
+  check(S7, '保存后落盘为单棵 Default 种子树（id default/45 目录/默认配色/空预设）', !!savedDefault && savedDefault.standardTrees.trees[0].id === 'default' && savedDefault.standardTrees.trees[0].name === 'Default' && savedDefault.standardTrees.trees[0].dirs.length === 45 && savedDefault.standardTrees.activeId === 'default' && savedDefault.appearance.scheme === 'a' && savedDefault.appearance.mode === 'light' && savedDefault.newProjectPreset.sections.length === 0, JSON.stringify(savedDefault && savedDefault.standardTrees));
   check(S7, '恢复默认/保存仍保留 mindmap/dockOrder/layout/项目', preservedOk());
   // 未保存修改 + 打开弹窗 → 切走：先弹三按钮守卫（原有重命名弹窗仍在），选不保存并离开后卸载清理
   await setInput('input.set-input:not(.is-num)', '未保存名称');

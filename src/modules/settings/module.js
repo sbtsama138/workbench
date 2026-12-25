@@ -1,7 +1,7 @@
 /**
  * 设置模块（settings）
  * ---------------------------------------------------------------
- * 全局外观：工作台名称 + 左侧导航栏配色（背景 / 文字两项，RGB 输入）
+ * 全局外观：工作台名称 + 外观（四套莫兰迪配色方案 + 浅色 / 深色 / 跟随系统）
  * + 标准目录树（可视化编辑 / 上传 / 恢复默认）+ 新建项目预设（版块 / 标签 / 按日期归档）
  * + 16949 检查表 + 配置文件导出 / 导入。
  *   - 全部改动只改设置页草稿，保存时统一校验后一次 storage.update 写 5 键落盘
@@ -24,7 +24,7 @@
   var TU = window.WBTreeUI;
   var SF = window.WBSettingsFile;
   var FUI = window.WBSettingsFileUI;
-  var CR = window.WBSettingsColorRow;
+  var AU = window.WBSettingsAppearanceUI;
   var DR = window.WBDefaultReset;
   var T16949 = window.WBSettingsTemplate16949UI;
   var LM = window.WBLifecycleModel;
@@ -34,7 +34,6 @@
   var ctx = null;
   var root = null;
   var dom = {};
-  var rows = {};
   var loadToken = 0;
 
   function el(tag, cls, text) {
@@ -61,11 +60,8 @@
     return dom.template16949UI ? dom.template16949UI.get() : LM.normalizeTemplate16949((ctx.storage.get().settings || {}).template16949);
   }
   function draftAppearance() {
-    var out = {};
-    Object.keys(rows).forEach(function (key) {
-      out[key] = rows[key].get();
-    });
-    return out;
+    if (dom.appearanceUI) return dom.appearanceUI.get();
+    return saved().appearance;
   }
   function draftPreset() {
     return dom.presetUI ? dom.presetUI.get() : { sections: [] };
@@ -189,7 +185,7 @@
         function (res) {
           if (res && res.ok) {
             setStatus('已保存');
-            if (dom && dom.warn) renderPreview(payload.appearance);
+            renderPreview(payload.appearance);
             syncPresetDirs();
             syncTemplatePaths();
             return { ok: true };
@@ -248,32 +244,15 @@
   function setStatus(text) {
     if (dom.status) dom.status.textContent = text;
   }
-  // ---------------- 颜色行 / 预览 ----------------
-  function colorRow(key, label, value) {
-    var row = CR.create({
-      label: label,
-      value: value,
-      onInput: function () { preview(); },
-    });
-    rows[key] = row;
-    return row.el;
-  }
-  /** 输入即预览：只改 CSS 变量，名称跟着输入框走 */
+  // ---------------- 预览 ----------------
+  /** 点选即预览：主题写到 html 属性上，名称跟着输入框走 */
   function preview() {
     var appearance = draftAppearance();
     var name = dom.name ? dom.name.value : undefined;
     T.apply(appearance, name);
     renderPreview(appearance);
   }
-  function renderPreview(appearance) {
-    if (!dom.warn) return;
-    var problems = [];
-    var ratio = S.contrastRatio(appearance.sidebarFg, appearance.sidebarBg);
-    if (!S.isReadable(appearance.sidebarFg, appearance.sidebarBg)) {
-      problems.push('导航栏文字与背景的对比度只有 ' + ratio.toFixed(1) + '，建议 ≥4.5，字会看不清');
-    }
-    dom.warn.hidden = problems.length === 0;
-    dom.warn.textContent = problems.join('；');
+  function renderPreview() {
     if (dom.nameHint) {
       dom.nameHint.textContent = S.nameTooLong(dom.name.value) ? '超过 20 字，保存时会截断' : '最多 20 字';
       dom.nameHint.classList.toggle('is-warn', S.nameTooLong(dom.name.value));
@@ -286,7 +265,7 @@
     var page = el('div', 'set-page');
     page.appendChild(el('h2', 'set-title', '外观与名称'));
     page.appendChild(
-      el('p', 'set-sub', '只调整左侧导航栏的配色（背景、文字），右侧工作区的背景、卡片与正文不受影响。悬停与选中状态会自动跟着算。改完点「保存」才会记住。')
+      el('p', 'set-sub', '选一套配色方案和明暗模式，左侧导航栏与右侧工作区会一起变化；深色模式按所选方案配套。点选立即预览，改完点「保存」才会记住。')
     );
     // 名称
     var nameSec = el('section', 'set-sec');
@@ -303,12 +282,21 @@
     nameSec.appendChild(nameRow);
     nameSec.appendChild(el('p', 'set-hint', '显示在左上角与窗口标题上。'));
     page.appendChild(nameSec);
-    // 配色
-    var colorSec = el('section', 'set-sec');
-    colorSec.appendChild(el('h3', 'set-sec-title', '左侧导航栏配色'));
-    colorSec.appendChild(colorRow('sidebarBg', '导航栏背景', S.DEFAULT_APPEARANCE.sidebarBg));
-    colorSec.appendChild(colorRow('sidebarFg', '导航栏文字', S.DEFAULT_APPEARANCE.sidebarFg));
-    page.appendChild(colorSec);
+    // 外观：四套配色方案 + 明暗模式
+    var apprSec = el('section', 'set-sec');
+    apprSec.appendChild(el('h3', 'set-sec-title', '外观'));
+    if (AU) {
+      dom.appearanceUI = AU.create({
+        value: S.DEFAULT_APPEARANCE,
+        onInput: function () {
+          setStatus('');
+          hideSaveError();
+          preview();
+        },
+      });
+      apprSec.appendChild(dom.appearanceUI.el);
+    }
+    page.appendChild(apprSec);
     // 新建项目预设（草稿交互全在 preset-ui.js，保存前不写盘）
     if (PU) {
       dom.presetUI = PU.create({
@@ -378,9 +366,6 @@
       });
       page.appendChild(dom.fileUI.el);
     }
-    dom.warn = el('div', 'set-warn');
-    dom.warn.hidden = true;
-    page.appendChild(dom.warn);
     dom.saveErr = el('div', 'set-warn');
     dom.saveErr.hidden = true;
     page.appendChild(dom.saveErr);
@@ -408,7 +393,7 @@
   }
   function applyToForm(next) {
     var a = S.normalizeAppearance(next.appearance);
-    Object.keys(rows).forEach(function (key) { rows[key].set(a[key]); });
+    if (dom.appearanceUI) dom.appearanceUI.set(a);
     if (dom.name) dom.name.value = next.name === undefined ? S.DEFAULT_NAME : next.name;
     if (dom.treeUI) dom.treeUI.set(next.trees !== undefined ? next.trees : savedTrees());
     if (dom.presetUI && NP) dom.presetUI.set(NP.normalizePreset(next.preset));
@@ -479,7 +464,6 @@
         root.classList.remove('mod-settings');
         root.innerHTML = '';
       }
-      rows = {};
       dom = {};
     },
   });

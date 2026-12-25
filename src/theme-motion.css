@@ -1,0 +1,185 @@
+/* ============================================================
+   莫兰迪主题 · 动效层
+   ------------------------------------------------------------
+   每套方案一套节奏变量（时长 / 缓动 / 按下比例 / 悬停上浮），
+   通用微交互全部轻量、短促；系统开启「减少动态效果」时自动降级。
+   ============================================================ */
+html[data-scheme="a"] { --dur: 120ms; --ease: cubic-bezier(.2,.8,.2,1); --press: .97; --lift: -1px; --dur-slow: 200ms; }
+html[data-scheme="b"] { --dur: 150ms; --ease: cubic-bezier(.22,1,.36,1); --press: .975; --lift: -1px; --dur-slow: 220ms; }
+html[data-scheme="c"] { --dur: 150ms; --ease: cubic-bezier(.25,.75,.3,1); --press: .97; --lift: -1px; --dur-slow: 220ms; }
+html[data-scheme="d"] { --dur: 130ms; --ease: cubic-bezier(.2,.9,.3,1); --press: .965; --lift: -2px; --dur-slow: 190ms; }
+
+/* 按钮 / 小控件：按下轻缩 */
+.btn,
+.lc-add-group,
+.lc-mini,
+.pn-add,
+.pn-chip,
+.cal-chip,
+.cal-icon-btn,
+.cal-today-btn,
+.cal-view-btn,
+.ex-tool,
+.ex-act,
+.ex-mini,
+.np-mini,
+.set-mode-btn {
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    color var(--dur) var(--ease), transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.btn:not(:disabled):active,
+.lc-add-group:active,
+.lc-mini:active,
+.pn-add:active,
+.pn-chip:active,
+.cal-chip:active,
+.cal-icon-btn:active,
+.cal-today-btn:active,
+.cal-view-btn:active,
+.ex-tool:not(:disabled):active,
+.ex-act:not(:disabled):active,
+.ex-mini:active,
+.np-mini:not(:disabled):active,
+.set-mode-btn:active {
+  transform: scale(var(--press));
+}
+
+/* 卡片 / 列表项：悬停轻微浮起 */
+.pn-card,
+.cal-row,
+.cal-chip-ev,
+.sd-alert-row,
+.wb-menu-item {
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.pn-card:hover {
+  transform: translateY(var(--lift));
+  box-shadow: var(--shadow-sm);
+}
+.cal-chip-ev:hover {
+  transform: translateX(1px);
+}
+.sd-alert-row:hover {
+  transform: translateY(var(--lift));
+}
+
+/* 侧栏导航项 */
+.nav-item {
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+.nav-item:active {
+  transform: scale(var(--press));
+}
+
+/* 待办打勾：缩放回弹 */
+.sd-todo-check {
+  transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+.sd-todo-check:active {
+  transform: scale(.86);
+}
+.sd-todo-check i {
+  transition: transform var(--dur) var(--ease);
+}
+.sd-todo-row.is-done .sd-todo-check i {
+  animation: wb-tick var(--dur-slow) var(--ease);
+}
+@keyframes wb-tick {
+  0% { transform: rotate(-45deg) translate(0.5px, -1px) scale(.4); opacity: 0; }
+  60% { transform: rotate(-45deg) translate(0.5px, -1px) scale(1.12); opacity: 1; }
+  100% { transform: rotate(-45deg) translate(0.5px, -1px) scale(1); opacity: 1; }
+}
+
+/* 弹窗 / 菜单 / 模块切换 */
+.wb-dialog {
+  animation: wb-pop var(--dur-slow) var(--ease);
+}
+.wb-menu {
+  animation: wb-menu-in var(--dur) var(--ease);
+  transform-origin: top left;
+}
+@keyframes wb-menu-in {
+  from { opacity: 0; transform: translateY(-3px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+.module-host {
+  animation: fade-in var(--dur-slow) var(--ease);
+}
+.cal-chip-ev,
+.proj-card,
+.lc-card,
+.lc-nav,
+.sd-card {
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+
+/* 侧栏排序：拖起轻浮、让位顺滑 */
+.nav-item.is-nav-dragging {
+  opacity: .55;
+  transform: scale(1.02);
+}
+.nav-reorder-ghost {
+  position: fixed;
+  z-index: 1200;
+  margin: 0;
+  pointer-events: none;
+  border-radius: 8px;
+  background: var(--sidebar-active-bg);
+  color: var(--sidebar-active-fg);
+  box-shadow: var(--shadow-md);
+  transform: rotate(-1deg);
+  opacity: .96;
+  transition: none;
+}
+.nav-reorder-line {
+  position: fixed;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--sidebar-bar);
+  pointer-events: none;
+  z-index: 1201;
+}
+.nav-reorder-line::before {
+  content: "";
+  position: absolute;
+  left: -3px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sidebar-bar);
+}
+body.is-nav-reordering,
+body.is-nav-reordering * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+.nav-reorder-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 1300;
+  padding: 8px 14px;
+  font-size: 12.5px;
+  color: var(--tooltip-ink);
+  background: var(--tooltip-bg);
+  border-radius: 8px;
+  box-shadow: var(--shadow-md);
+}
+
+/* 系统「减少动态效果」：去掉位移与动画，只保留瞬时状态 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .pn-card:hover, .sd-alert-row:hover, .cal-chip-ev:hover, .btn:active,
+  .nav-item:active, .nav-item.is-nav-dragging {
+    transform: none !important;
+  }
+}

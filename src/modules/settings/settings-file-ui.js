@@ -63,7 +63,7 @@
       el(
         'p',
         'set-hint',
-        '把工作台名称、导航栏配色、标准目录树和新建项目预设导出为 JSON 文件，或从 JSON 文件套用。不包含项目数据、画布配色与首页布局。'
+        '把工作台名称、外观（配色方案与明暗模式）、标准目录树和新建项目预设导出为 JSON 文件，或从 JSON 文件套用。不包含项目数据、画布配色与首页布局。'
       )
     );
     var msgEl = el('div', 'cfg-msg');
@@ -349,9 +349,10 @@
     function openSummaryDialog(imported, standardTrees, merge) {
       var s = SF.buildImportSummary(imported, standardTrees, merge);
       var body = el('div', 'sf-body');
+      var SM = root.WBSettingsModel;
       var lines = [
         ['工作台名称', s.appName],
-        ['导航栏配色', '背景 ' + s.sidebarBg + ' / 文字 ' + s.sidebarFg],
+        ['外观', SM ? SM.appearanceLabel({ scheme: s.scheme, mode: s.mode }) : s.scheme + ' · ' + s.mode],
         ['生效目录树', s.activeTreeName + '（' + s.activeDirCount + ' 个目录）'],
         ['保留的目录树（' + s.treeNames.length + ' 棵）', s.treeNames.join('、')],
         ['新建项目预设', '版块 ' + s.sectionCount + ' 个 · 标签 ' + s.tagCount + ' 个'],

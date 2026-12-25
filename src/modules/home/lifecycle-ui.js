@@ -221,7 +221,7 @@
         return (
           '<div class="lc-stage-block' + (isCur ? ' is-cur' : '') + '" role="button" tabindex="0" data-stage-block data-act="stage-edit"' +
             ' data-drag-kind="stage" data-stage="' + esc(s.id) + '" data-start="' + esc(s.start) + '" data-end="' + esc(s.end) + '"' +
-            ' style="left:' + px(left) + ';width:' + px(width) + ';background:' + color + ';color:' + LM.stageInk(color) + '" title="' + esc(tip) + '">' +
+            ' style="left:' + px(left) + ';width:' + px(width) + ';--lc-stage-color:' + color + ';--lc-stage-ink:' + LM.stageInk(color) + '" title="' + esc(tip) + '">' +
             '<span class="lc-drag-edge is-left" data-edge="start" aria-hidden="true"></span>' +
             '<span class="lc-stage-title">' + esc(s.name) + '</span>' +
             (isCur ? '<span class="lc-stage-now">当前</span>' : '') +

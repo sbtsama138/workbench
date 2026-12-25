@@ -21,6 +21,7 @@
   let activeId = null;
   let navBuilt = false;
   let booted = false;
+  let navOverride = null; // 左侧导航运行时排序（拖拽/右键后先改这里，落盘失败再回滚）
 
   // ---------------- 模块注册 ----------------
 
@@ -218,10 +219,23 @@
 
   // ---------------- 导航 ----------------
 
+  /** 左侧导航显示顺序：settings.navOrder 经 nav-order 过滤/补齐；模块加载与启动顺序不变 */
+  function navIds() {
+    const base = order.filter((id) => reg.has(id));
+    const NO = root.WBNavOrder;
+    if (!NO || typeof NO.arrange !== 'function') return base;
+    let saved = navOverride;
+    if (!Array.isArray(saved)) {
+      const data = WB.storage && typeof WB.storage.get === 'function' ? WB.storage.get() : null;
+      saved = data && data.settings ? data.settings.navOrder : null;
+    }
+    return NO.arrange(base, saved);
+  }
+
   function buildNav() {
     if (!navEl) return;
     navEl.innerHTML = '';
-    order.forEach((id) => {
+    navIds().forEach((id) => {
       const rec = reg.get(id);
       if (!rec) return;
       const btn = document.createElement('button');
@@ -431,10 +445,25 @@
     false
   );
 
+  /** 重新渲染左侧导航（保持当前激活项） */
+  function refreshNav() {
+    if (!navBuilt) return;
+    buildNav();
+  }
+
+  /** 运行时设定导航顺序（先改界面，落盘失败由调用方传回旧顺序回滚） */
+  function setNavOrder(ids) {
+    navOverride = Array.isArray(ids) ? ids.slice() : null;
+    refreshNav();
+  }
+
   const kernel = {
     register,
     open,
     boot,
+    refreshNav,
+    setNavOrder,
+    defaultOrder: () => order.slice(),
     modules: () => order.slice(),
     health() {
       const out = {};

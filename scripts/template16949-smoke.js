@@ -326,11 +326,11 @@ app.whenReady().then(async () => {
   );
   const importPayload = {
     kind: 'workbench-settings',
-    version: 1,
+    version: 2,
     exportedAt: '2026-12-16T10:00:00.000Z',
     settings: {
       appName: '导入后名称',
-      appearance: { sidebarBg: '#223344', sidebarFg: '#eeeeee' },
+      appearance: { scheme: 'c', mode: 'dark' },
       standardTrees: expObj.settings.standardTrees,
       newProjectPreset: { sections: [] },
     },
@@ -344,7 +344,7 @@ app.whenReady().then(async () => {
   const applied = await waitFor(() => (diskSettings().appName === '导入后名称' ? diskSettings() : null), 6000);
   check(
     '导入设置文件只覆写 4 键：appName 生效，template16949 保留为已保存的 6 类 32 项',
-    !!applied && !('deliverableTemplate' in applied) && applied.appearance.sidebarBg === '#223344' && applied.template16949.groups.length === 6 && applied.template16949.items.length === 32 && applied.template16949.groups.some((g) => g.name === '新类别改') && applied.template16949.items.some((it) => it.name === '改名检查项'),
+    !!applied && !('deliverableTemplate' in applied) && applied.appearance.scheme === 'c' && applied.appearance.mode === 'dark' && applied.template16949.groups.length === 6 && applied.template16949.items.length === 32 && applied.template16949.groups.some((g) => g.name === '新类别改') && applied.template16949.items.some((it) => it.name === '改名检查项'),
     JSON.stringify(applied && [applied.appName, applied.template16949 && applied.template16949.groups.length])
   );
 
@@ -692,11 +692,11 @@ app.whenReady().then(async () => {
     importFile,
     JSON.stringify({
       kind: 'workbench-settings',
-      version: 1,
+      version: 2,
       exportedAt: '2026-12-16T10:00:00.000Z',
       settings: {
         appName: '导入清理后',
-        appearance: { sidebarBg: '#223344', sidebarFg: '#eeeeee' },
+        appearance: { scheme: 'b', mode: 'light' },
         standardTrees: {
           trees: [
             { id: 'imp_g', name: 'Gamma', dirs: ['g1', 'g1/sub'] },

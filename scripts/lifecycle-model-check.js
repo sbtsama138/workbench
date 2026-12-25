@@ -152,7 +152,8 @@ function main() {
       ['st5', '2026-05-10', '2026-05-23', LM.STAGE_PALETTE[5]],
     ]
   );
-  ok('色板前 5 色覆盖红/蓝/黄/绿/深色且互不相同', LM.STAGE_PALETTE.length >= 8 && new Set(LM.STAGE_PALETTE.slice(0, 5)).size === 5);
+  ok('莫兰迪默认色板 10 色且前 5 色互不相同', LM.STAGE_PALETTE.length >= 8 && new Set(LM.STAGE_PALETTE).size === LM.STAGE_PALETTE.length && LM.STAGE_PALETTE.slice(0, 5).every((c) => LM.isHexColor(c)));
+  ok('莫兰迪默认阶段色均配深字（可读）', LM.STAGE_PALETTE.every((c) => LM.stageInk(c) === '#1f2937'));
   ok('默认交付物：start/end = 首阶段区间、status=todo、无 req/progress', lc.items.every((it) => it.start === '2026-03-01' && it.end === '2026-03-14' && it.status === 'todo' && !('req' in it) && !('progress' in it)));
   eq('itemDefaults 取自然首阶段区间且状态未开始、path 默认空串', LM.itemDefaults(lc), { start: '2026-03-01', end: '2026-03-14', status: 'todo', path: '' });
   eq('itemDefaults 无阶段时回退 14 天且状态未开始', LM.itemDefaults({ stages: [] }, '2026-03-01'), { start: '2026-03-01', end: '2026-03-14', status: 'todo', path: '' });

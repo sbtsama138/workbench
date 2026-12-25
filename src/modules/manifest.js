@@ -61,7 +61,7 @@ window.WorkbenchManifest = {
     'knowledge/standard-parts-dialogs.js',
     'knowledge/module.js',
     'settings/model.js',
-    'settings/color-row.js',
+    'settings/appearance-ui.js',
     'settings/default-reset.js',
     'settings/preset-model.js',
     'settings/tree-model.js',

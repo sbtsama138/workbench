@@ -4,7 +4,7 @@
  * 设置模块 · 纯逻辑用例（不碰磁盘、不碰 DOM）
  * ---------------------------------------------------------------
  * 运行：node scripts/appearance-check.js
- * 覆盖：名称归一/截断、四色归一与非法值回退、RGB 越界、对比度判定与推导色。
+ * 覆盖：名称归一/截断、外观（方案 + 明暗）归一与旧 RGB 字段回落、明暗解析、显示名与摘要。
  */
 
 const path = require('node:path');
@@ -40,58 +40,36 @@ ok('20 字原样保留', S.normalizeName('一二三四五六七八九十一二�
 ok('超长判定为真', S.nameTooLong('一二三四五六七八九十一二三四五六七八九十多') === true);
 ok('不超判定为假', S.nameTooLong('一二三') === false);
 
-console.log('[2 导航栏配色归一]');
-eq('空对象 → 全默认', S.normalizeAppearance({}), S.DEFAULT_APPEARANCE);
-eq('缺一项只补那一项', S.normalizeAppearance({ sidebarBg: '#ffffff' }), {
-  sidebarBg: '#ffffff',
-  sidebarFg: S.DEFAULT_APPEARANCE.sidebarFg,
-});
-eq('非法值回退默认', S.normalizeAppearance({ sidebarBg: 'red' }).sidebarBg, S.DEFAULT_APPEARANCE.sidebarBg);
-eq('大写统一成小写', S.normalizeAppearance({ sidebarFg: '#AABBCC' }).sidebarFg, '#aabbcc');
-eq('非对象输入 → 全默认', S.normalizeAppearance(null), S.DEFAULT_APPEARANCE);
-eq(
-  '旧版本的 brand/bg/panel/text 被忽略',
-  S.normalizeAppearance({ brand: '#ff0000', bg: '#000000', panel: '#111111', text: '#222222' }),
-  S.DEFAULT_APPEARANCE
-);
+console.log('[2 外观归一（方案 + 明暗）]');
+eq('默认外观 = A 浅色', S.DEFAULT_APPEARANCE, { scheme: 'a', mode: 'light' });
+eq('空对象 → 默认', S.normalizeAppearance({}), S.DEFAULT_APPEARANCE);
+eq('合法方案与明暗原样保留', S.normalizeAppearance({ scheme: 'c', mode: 'dark' }), { scheme: 'c', mode: 'dark' });
+eq('跟随系统保留', S.normalizeAppearance({ scheme: 'd', mode: 'system' }), { scheme: 'd', mode: 'system' });
+eq('大写统一小写', S.normalizeAppearance({ scheme: 'B', mode: 'DARK' }), { scheme: 'b', mode: 'dark' });
+eq('非法方案回落 a', S.normalizeAppearance({ scheme: 'z', mode: 'dark' }).scheme, 'a');
+eq('非法明暗回落 light', S.normalizeAppearance({ scheme: 'c', mode: 'auto' }).mode, 'light');
+eq('缺一项只补那一项', S.normalizeAppearance({ scheme: 'd' }), { scheme: 'd', mode: 'light' });
+eq('非对象输入 → 默认', S.normalizeAppearance(null), S.DEFAULT_APPEARANCE);
+eq('旧 RGB 结构（sidebarBg/sidebarFg）回落 A 浅色', S.normalizeAppearance({ sidebarBg: '#141b27', sidebarFg: '#cdd5e0' }), S.DEFAULT_APPEARANCE);
+eq('旧版 brand/bg/panel/text 被忽略', S.normalizeAppearance({ brand: '#ff0000', bg: '#000000', panel: '#111111', text: '#222222' }), S.DEFAULT_APPEARANCE);
+eq('结果只含 scheme/mode 两个键', Object.keys(S.normalizeAppearance({ scheme: 'b', mode: 'dark', extra: 1 })), ['scheme', 'mode']);
+ok('四套方案 id 齐全且不重复', S.SCHEME_IDS.length === 4 && new Set(S.SCHEME_IDS).size === 4 && S.SCHEMES.length === 4 && S.SCHEMES.every((x) => S.SCHEME_IDS.indexOf(x.id) !== -1));
+ok('三种明暗 id 齐全', JSON.stringify(S.MODE_IDS) === JSON.stringify(['light', 'dark', 'system']) && S.MODES.length === 3);
 
-console.log('[3 RGB 换算]');
-eq('rgbToHex 基本换算', S.rgbToHex(37, 99, 235), '#2563eb');
-eq('越界向上夹到 255', S.rgbToHex(300, 99, 235), '#ff63eb');
-eq('越界向下夹到 0', S.rgbToHex(-20, 99, 235), '#0063eb');
-eq('小数四舍五入', S.rgbToHex(37.6, 99.2, 235.5), '#2663ec');
-eq('非数字按 0', S.rgbToHex('x', 0, 0), '#000000');
-eq('hexToRgb 往返一致', S.rgbToHex(S.hexToRgb('#2563eb').r, S.hexToRgb('#2563eb').g, S.hexToRgb('#2563eb').b), '#2563eb');
+console.log('[3 明暗解析]');
+eq('light → light', S.resolveTheme('light', true), 'light');
+eq('dark → dark', S.resolveTheme('dark', false), 'dark');
+eq('system + 系统深色 → dark', S.resolveTheme('system', true), 'dark');
+eq('system + 系统浅色 → light', S.resolveTheme('system', false), 'light');
+eq('非法 mode 按浅色', S.resolveTheme('bad', true), 'light');
 
-console.log('[4 对比度]');
-ok('白底黑字远高于 4.5', S.contrastRatio('#000000', '#ffffff') > 20);
-eq('同色对比度为 1', Math.round(S.contrastRatio('#ffffff', '#ffffff')), 1);
-ok('默认侧栏文字/背景可读', S.isReadable(S.DEFAULT_APPEARANCE.sidebarFg, S.DEFAULT_APPEARANCE.sidebarBg) === true);
-ok('白底白字判为不可读', S.isReadable('#ffffff', '#ffffff') === false);
-ok('默认组合对比度 > 4.5', S.contrastRatio(S.DEFAULT_APPEARANCE.sidebarFg, S.DEFAULT_APPEARANCE.sidebarBg) > 4.5);
-eq('对比度与顺序无关', S.contrastRatio('#000000', '#ffffff'), S.contrastRatio('#ffffff', '#000000'));
-
-console.log('[5 推导色]');
-eq('ratio=0 保持原色', S.blend('#123456', '#ffffff', 0), '#123456');
-eq('ratio=1 完全变成目标', S.blend('#123456', '#ffffff', 1), '#ffffff');
-eq('中间比例介于两者', S.blend('#000000', '#ffffff', 0.5), '#808080');
-ok('darken 后比原色更暗（与黑的对比度更低）', S.contrastRatio(S.darken('#2563eb', 0.18), '#000000') < S.contrastRatio('#2563eb', '#000000'));
-ok('深底配白字', S.contrastOn('#2563eb') === '#ffffff');
-ok('浅底配深字', S.contrastOn('#f4f6f9') === '#1b2433');
-
-console.log('[6 侧栏派生变量]');
-const dark = S.deriveSidebar({ sidebarBg: '#141b27', sidebarFg: '#cdd5e0' });
-eq('背景原样', dark.bg, '#141b27');
-eq('主文字原样', dark.fg, '#cdd5e0');
-ok('次级文字比主文字更接近背景', S.contrastRatio(dark.fg2, dark.bg) < S.contrastRatio(dark.fg, dark.bg));
-eq('深色侧栏悬停加白', dark.hover, 'rgba(255, 255, 255, 0.06)');
-eq('深色侧栏选中项用白字', dark.activeFg, '#ffffff');
-
-const light = S.deriveSidebar({ sidebarBg: '#f7f9fc', sidebarFg: '#1f2937' });
-eq('浅色侧栏悬停改加黑', light.hover, 'rgba(0, 0, 0, 0.06)');
-eq('浅色侧栏选中项用深字', light.activeFg, '#1b2433');
-ok('默认组合可读（≥4.5）', S.isReadable(dark.fg, dark.bg) === true);
-ok('白底白字判为不可读', S.isReadable('#ffffff', '#ffffff') === false);
+console.log('[4 显示名与摘要]');
+eq('浅色方案名', S.schemeDisplayName('a', 'light'), '晨雾蓝灰');
+eq('深色方案名', S.schemeDisplayName('a', 'dark'), '夜雾蓝灰');
+eq('摘要：A 浅色', S.appearanceLabel({ scheme: 'a', mode: 'light' }), '晨雾蓝灰 · 浅色');
+eq('摘要：C 深色用夜名', S.appearanceLabel({ scheme: 'c', mode: 'dark' }), '夜鼠尾草 · 深色');
+eq('摘要：D 跟随系统', S.appearanceLabel({ scheme: 'd', mode: 'system' }), '藕荷 · 跟随系统');
+eq('摘要容错非法值', S.appearanceLabel({ scheme: 'x', mode: 'y' }), '晨雾蓝灰 · 浅色');
 
 console.log('');
 if (fail) {

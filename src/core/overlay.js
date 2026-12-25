@@ -262,16 +262,55 @@
       close();
     }
 
+    /** 键盘操作：↑/↓ 在可用项间移动焦点，Home/End 到首尾，Esc 关闭；回车走按钮原生点击 */
+    function enabledButtons() {
+      return Array.prototype.slice.call(menu.querySelectorAll('.wb-menu-item:not(:disabled)'));
+    }
+    function moveFocus(step) {
+      var list = enabledButtons();
+      if (!list.length) return;
+      var at = list.indexOf(document.activeElement);
+      var next = at < 0 ? (step > 0 ? 0 : list.length - 1) : (at + step + list.length) % list.length;
+      list[next].focus();
+    }
+    function onMenuKey(e) {
+      if (!menu.parentNode) return;
+      var ae = document.activeElement;
+      var typing = ae && ae !== menu && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable);
+      if (typing) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        moveFocus(1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        moveFocus(-1);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        var l1 = enabledButtons();
+        if (l1.length) l1[0].focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        var l2 = enabledButtons();
+        if (l2.length) l2[l2.length - 1].focus();
+      }
+    }
+
     function close() {
       var i = openMenus.indexOf(handle);
       if (i >= 0) openMenus.splice(i, 1);
       document.removeEventListener('mousedown', onDocDown, true);
       window.removeEventListener('resize', onScroll);
+      document.removeEventListener('keydown', onMenuKey, true);
       if (menu.parentNode) menu.parentNode.removeChild(menu);
     }
 
     document.addEventListener('mousedown', onDocDown, true);
     window.addEventListener('resize', onScroll);
+    document.addEventListener('keydown', onMenuKey, true);
     openMenus.push(handle);
     return handle;
   }

@@ -365,10 +365,10 @@ app.whenReady().then(async () => {
       legendBars:[].slice.call(document.querySelectorAll('.lc-legend-bar')).map(function(x){ return x.className; }).join(',') };
   })()`);
   check('自动进度：未完成且今天<开始=未开始浅蓝虚线；今天>=开始=进行中琥珀；已过结束日仍未完成=超期红；已完成=绿色',
-    prog.todo.bar.indexOf('is-todo') !== -1 && prog.todo.bg === 'rgb(239, 246, 255)' && prog.todo.prog.indexOf('is-open') !== -1 && prog.todo.done === '0' && prog.todo.status === 'todo' &&
-      prog.doing.bar.indexOf('is-doing') !== -1 && prog.doing.bg === 'rgb(254, 243, 199)' && prog.doing.prog.indexOf('is-open') !== -1 &&
-      prog.over.bar.indexOf('is-overdue') !== -1 && prog.over.bg === 'rgb(254, 226, 226)' && prog.over.prog.indexOf('is-open') !== -1 &&
-      prog.done.bar.indexOf('is-done') !== -1 && prog.done.bg === 'rgb(220, 252, 231)' && prog.done.prog.indexOf('is-done') !== -1 && prog.done.done === '1' && prog.done.status === 'done',
+    prog.todo.bar.indexOf('is-todo') !== -1 && prog.todo.bg === 'rgb(237, 243, 246)' && prog.todo.prog.indexOf('is-open') !== -1 && prog.todo.done === '0' && prog.todo.status === 'todo' &&
+      prog.doing.bar.indexOf('is-doing') !== -1 && prog.doing.bg === 'rgb(246, 239, 228)' && prog.doing.prog.indexOf('is-open') !== -1 &&
+      prog.over.bar.indexOf('is-overdue') !== -1 && prog.over.bg === 'rgb(248, 235, 235)' && prog.over.prog.indexOf('is-open') !== -1 &&
+      prog.done.bar.indexOf('is-done') !== -1 && prog.done.bg === 'rgb(233, 241, 235)' && prog.done.prog.indexOf('is-done') !== -1 && prog.done.done === '1' && prog.done.status === 'done',
     JSON.stringify(prog));
   check('图例为 未开始/进行中/超期/已完成（无「已交付」），状态点无 doing/todo 半圆样式', prog.legend.indexOf('未开始') !== -1 && prog.legend.indexOf('进行中') !== -1 && prog.legend.indexOf('超期') !== -1 && prog.legend.indexOf('已完成') !== -1 && prog.legend.indexOf('已交付') === -1 && prog.badProg === 0 && prog.legendBars === 'lc-legend-bar is-todo,lc-legend-bar is-doing,lc-legend-bar is-overdue,lc-legend-bar is-done', JSON.stringify({ legend: prog.legend, bad: prog.badProg, bars: prog.legendBars }));
   await click('.lc-prog[data-item="it_doing"]');
@@ -400,7 +400,7 @@ app.whenReady().then(async () => {
   const pinSaved = await waitFor(async () => { const ps = diskLc().pins; return ps.length === 1 && ps[0].name === '样件评审' && ps[0].date === pinDate && ps[0].done === false ? ps[0] : null; }, 4000);
   const pinDom1 = await waitDom("(function(){ var t=document.querySelector('.lc-pins'); var p=document.querySelector('.lc-pin'); if(!t || !p) return null; return { count:document.querySelectorAll('.lc-pin').length, cls:p.className, aria:p.getAttribute('aria-label'), bg:getComputedStyle(p.querySelector('.lc-pin-dot')).backgroundColor, tip:p.querySelector('.lc-pin-tip').textContent, day:p.dataset.pinDate }; })()", 4000);
   check('标记落盘（trim 名称、done=false），pin 轨出现在日期行下方、aria-label 含名字、未完成且已过期显示红色图钉',
-    !!pinSaved && !!pinDom1 && pinDom1.count === 1 && pinDom1.day === pinDate && pinDom1.cls.indexOf('is-overdue') !== -1 && pinDom1.bg === 'rgb(220, 38, 38)' && pinDom1.aria.indexOf('样件评审') !== -1 && pinDom1.tip === '样件评审', JSON.stringify({ pinSaved, pinDom1 }));
+    !!pinSaved && !!pinDom1 && pinDom1.count === 1 && pinDom1.day === pinDate && pinDom1.cls.indexOf('is-overdue') !== -1 && pinDom1.bg === 'rgb(148, 86, 86)' && pinDom1.aria.indexOf('样件评审') !== -1 && pinDom1.tip === '样件评审', JSON.stringify({ pinSaved, pinDom1 }));
   const pinOrient = await run("(function(){ var d=document.querySelector('.lc-pin-dot'); var t=document.querySelector('.lc-pin-tip'); var p=document.querySelector('.lc-pins').getBoundingClientRect(); var days=document.querySelector('.lc-days').getBoundingClientRect(); var m=new DOMMatrix(getComputedStyle(d).transform); return { a:m.a, b:m.b, tipTop:getComputedStyle(t).top, tipBottom:getComputedStyle(t).bottom, trackBelowDays:p.top >= days.bottom - 1 }; })()");
   check('pin 图钉翻转：尖端朝上指向日期（旋转 135°，cos=-0.707/sin=0.707）、名称气泡移到下方、图钉轨位于日期行下方',
     Math.abs(pinOrient.a + 0.7071) < 0.02 && Math.abs(pinOrient.b - 0.7071) < 0.02 && pinOrient.tipTop === '20px' && pinOrient.tipBottom === 'auto' && pinOrient.trackBelowDays === true, JSON.stringify(pinOrient));
@@ -437,7 +437,7 @@ app.whenReady().then(async () => {
   const pinDoneDom = await run("(function(){ var p=document.querySelector('.lc-pin'); return { cls:p.className, bg:getComputedStyle(p.querySelector('.lc-pin-dot')).backgroundColor }; })()");
   const alertCount3 = await run("(document.querySelector('[data-alert-count]')||{}).textContent||''");
   const alertNames3 = await run("[].slice.call(document.querySelectorAll('.sd-alert-row')).map(function(r){ return (r.querySelector('.sd-alert-name')||{}).textContent||''; })");
-  check('右键「已完成」：done=true、图钉变绿、不再进入超期报警（总数回 2）', !!pinDone && pinDoneDom.cls.indexOf('is-done') !== -1 && pinDoneDom.bg === 'rgb(22, 163, 74)' && alertCount3 === '2' && alertNames3.indexOf('样件评审改') === -1, JSON.stringify({ pinDone, pinDoneDom, alertCount3, alertNames3 }));
+  check('右键「已完成」：done=true、图钉变绿、不再进入超期报警（总数回 2）', !!pinDone && pinDoneDom.cls.indexOf('is-done') !== -1 && pinDoneDom.bg === 'rgb(75, 111, 91)' && alertCount3 === '2' && alertNames3.indexOf('样件评审改') === -1, JSON.stringify({ pinDone, pinDoneDom, alertCount3, alertNames3 }));
   // 当前完成态菜单项标出并禁用：点击当前项不写盘、不重渲染
   await run("(function(){ var s=window.Workbench.storage; if(!s.__smokeOrigUpdate){ s.__smokeOrigUpdate=s.update.bind(s); s.__smokeUpdateCount=0; s.update=function(){ s.__smokeUpdateCount++; return s.__smokeOrigUpdate.apply(null, arguments); }; } s.__smokeUpdateCount=0; return true; })()");
   await rightClickPin();
@@ -456,7 +456,7 @@ app.whenReady().then(async () => {
   await sleep(150);
   const pinUndoneDom = await run("(function(){ var p=document.querySelector('.lc-pin'); return { cls:p.className, bg:getComputedStyle(p.querySelector('.lc-pin-dot')).backgroundColor }; })()");
   const alertCount4 = await run("(document.querySelector('[data-alert-count]')||{}).textContent||''");
-  check('右键「未完成」：done=false、图钉恢复超期红、重新进入超期报警（总数 3）', !!pinUndone && pinUndoneDom.cls.indexOf('is-overdue') !== -1 && pinUndoneDom.bg === 'rgb(220, 38, 38)' && alertCount4 === '3', JSON.stringify({ pinUndone, pinUndoneDom, alertCount4 }));
+  check('右键「未完成」：done=false、图钉恢复超期红、重新进入超期报警（总数 3）', !!pinUndone && pinUndoneDom.cls.indexOf('is-overdue') !== -1 && pinUndoneDom.bg === 'rgb(148, 86, 86)' && alertCount4 === '3', JSON.stringify({ pinUndone, pinUndoneDom, alertCount4 }));
   await rightClickPin();
   await waitFor(async () => (await menuLabels()).length > 0, 3000);
   await clickMenu('删除');

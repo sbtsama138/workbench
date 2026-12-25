@@ -6,10 +6,11 @@
  * 同时挂到 window.WBSettingsFile 供设置页使用。
  *
  * 文件格式（kind/version 固定，未知字段忽略，已知字段严格校验不兜底）：
- *   { kind:'workbench-settings', version:1, exportedAt:ISO,
- *     settings:{ appName, appearance:{sidebarBg,sidebarFg},
+ *   { kind:'workbench-settings', version:2, exportedAt:ISO,
+ *     settings:{ appName, appearance:{scheme:'a'|'b'|'c'|'d', mode:'light'|'dark'|'system'},
  *                standardTrees:{trees:[{id,name,dirs}],activeId},
  *                newProjectPreset:{sections:[...]} } }
+ * 兼容导入旧版 version:1 文件（appearance={sidebarBg,sidebarFg}），按默认 A 浅色处理。
  * 不含项目数据 / 画布配色 / dockOrder / layout。
  *
  * 导入目录树合并规则：结构（清洗后排序、大小写不敏感）相同则复用现有树；
@@ -29,7 +30,10 @@
 
   var MAX_FILE_BYTES = 8 * 1024 * 1024;
   var APP_NAME_MAX = 20;
+  var FILE_VERSION = 2;
   var HEX_RE = /^#[0-9a-fA-F]{6}$/;
+  var SCHEME_RE = /^[abcd]$/;
+  var MODE_VALUES = ['light', 'dark', 'system'];
   var CTRL_RE = /[\u0000-\u001f\u007f]/;
   var SECTION_MAX = (NP && NP.SECTION_MAX) || 50;
   var TAG_MAX = (NP && NP.TAG_MAX) || 2000;
@@ -95,13 +99,13 @@
     var exportedAt = opts && typeof opts.exportedAt === 'string' ? opts.exportedAt : now.toISOString();
     var out = {
       kind: 'workbench-settings',
-      version: 1,
+      version: FILE_VERSION,
       exportedAt: exportedAt,
       settings: {
         appName: s.appName,
         appearance: {
-          sidebarBg: appr.sidebarBg,
-          sidebarFg: appr.sidebarFg,
+          scheme: appr.scheme,
+          mode: appr.mode,
         },
         standardTrees: {
           trees: st.trees.map(function (t) {
@@ -126,7 +130,20 @@
     return '';
   }
 
+  /** 新版外观（version 2）：scheme ∈ a/b/c/d、mode ∈ light/dark/system，严格校验 */
   function validateAppearance(v) {
+    if (!isPlainObject(v)) return { error: '外观配置（appearance）必须是对象' };
+    if (typeof v.scheme !== 'string' || !SCHEME_RE.test(v.scheme)) {
+      return { error: '配色方案（appearance.scheme）不合法，仅支持 a / b / c / d' };
+    }
+    if (typeof v.mode !== 'string' || MODE_VALUES.indexOf(v.mode) === -1) {
+      return { error: '明暗模式（appearance.mode）不合法，仅支持 light / dark / system' };
+    }
+    return { error: '', value: { scheme: v.scheme, mode: v.mode } };
+  }
+
+  /** 旧版外观（version 1）：保留旧的 #RRGGBB 校验，合法即按默认 A 浅色 */
+  function validateLegacyAppearance(v) {
     if (!isPlainObject(v)) return { error: '配色配置（appearance）必须是对象' };
     if (typeof v.sidebarBg !== 'string' || !HEX_RE.test(v.sidebarBg)) {
       return { error: '导航栏背景色（appearance.sidebarBg）不合法，需为 #RRGGBB' };
@@ -134,10 +151,7 @@
     if (typeof v.sidebarFg !== 'string' || !HEX_RE.test(v.sidebarFg)) {
       return { error: '导航栏文字色（appearance.sidebarFg）不合法，需为 #RRGGBB' };
     }
-    return {
-      error: '',
-      value: { sidebarBg: v.sidebarBg.toLowerCase(), sidebarFg: v.sidebarFg.toLowerCase() },
-    };
+    return { error: '', value: { scheme: 'a', mode: 'light' } };
   }
 
   function validateStandardTrees(st) {
@@ -312,7 +326,10 @@
     }
     if (!isPlainObject(obj)) return fail('设置文件根节点必须是对象');
     if (obj.kind !== 'workbench-settings') return fail('这不是工作台设置文件（kind 必须为 workbench-settings）');
-    if (obj.version !== 1) return fail('不支持的设置文件版本（仅支持 version: 1）');
+    if (obj.version !== 1 && obj.version !== 2) {
+      return fail('不支持的设置文件版本（仅支持 version: 1 或 2）');
+    }
+    var legacy = obj.version === 1;
     if (typeof obj.exportedAt !== 'string' || !obj.exportedAt.trim() || isNaN(Date.parse(obj.exportedAt))) {
       return fail('导出时间（exportedAt）缺失或不是有效的 ISO 时间');
     }
@@ -320,7 +337,7 @@
     var s = obj.settings;
     var nameErr = validateAppName(s.appName);
     if (nameErr) return fail(nameErr);
-    var appr = validateAppearance(s.appearance);
+    var appr = legacy ? validateLegacyAppearance(s.appearance) : validateAppearance(s.appearance);
     if (appr.error) return fail(appr.error);
     var treesRes = validateStandardTrees(s.standardTrees);
     if (treesRes.error) return fail(treesRes.error);
@@ -347,8 +364,8 @@
     var s = settings || {};
     data.settings.appName = s.appName;
     data.settings.appearance = {
-      sidebarBg: s.appearance.sidebarBg,
-      sidebarFg: s.appearance.sidebarFg,
+      scheme: s.appearance.scheme,
+      mode: s.appearance.mode,
     };
     data.settings.standardTrees = {
       trees: (s.standardTrees && s.standardTrees.trees ? s.standardTrees.trees : []).map(cloneTree),
@@ -359,6 +376,7 @@
   }
 
   var API = {
+    FILE_VERSION: FILE_VERSION,
     MAX_FILE_BYTES: MAX_FILE_BYTES,
     utf8ByteLength: utf8ByteLength,
     serializeSettings: serializeSettings,

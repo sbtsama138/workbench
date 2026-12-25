@@ -1,18 +1,16 @@
 /**
  * 设置模块 · 外观生效层
  * ---------------------------------------------------------------
- * 只做一件事：把「导航栏背景 / 导航栏文字」两项写成侧栏专用的 CSS 变量，
- * 并同步左上角名称。页面背景、面板、正文等其它区域一律不碰。
+ * 把「配色方案 scheme + 明暗模式 mode」写到 <html> 上：
+ *   data-scheme="a|b|c|d"  data-theme="light|dark"
+ * 颜色全部由 theme-light.css / theme-dark.css 的变量提供，这里不拼任何颜色。
  *
- * 为什么不在模块 mount 里做：设置模块只有用户点开时才挂载，而外观要开机即生效。
- * 这里订阅 store:ready / store:changed，数据一就绪就刷一遍，与哪个模块在前台无关。
- *
- * 变量对应关系（styles.css 里都已写成 var(..., 原色) 的回退形式）：
- *   --sidebar-bg        侧栏背景
- *   --sidebar-fg        主文字、悬停文字
- *   --sidebar-fg-2      次级文字（分组标题、未选中项、页脚）
- *   --sidebar-hover     悬停底色
- *   --sidebar-active-fg 选中项文字
+ * 职责：
+ *  1. 开机 / 数据变化时按已落盘外观刷新（只在落盘外观真变了时才重刷，
+ *     避免拖左栏排序等写盘触发 store:changed 时把设置页未保存的预览打回原样）。
+ *  2. 「跟随系统」用 matchMedia('(prefers-color-scheme: dark)') 实时切换。
+ *  3. 记到 localStorage 供 index.html 头部内联脚本在首帧先铺主题，深色启动不闪白。
+ *  4. 通知主进程同步窗口外壳（右上角按钮区颜色、启动底色）。
  */
 (function (root) {
   'use strict';
@@ -21,7 +19,12 @@
   var NP = root.WBNewProjectPresetModel;
 
   var NAME_SELECTOR = '.brand-text strong';
+  var STORE_KEY = 'wb-theme';
+  var HEX_RE = /^#[0-9a-fA-F]{6}$/;
   var applied = false;
+  var savedSig = '';
+  var current = null; // 当前已应用（可能是未保存预览）的 { scheme, mode }
+  var mql = null;
 
   function readFrom(data) {
     var s = data && data.settings ? data.settings : {};
@@ -33,18 +36,57 @@
     };
   }
 
-  function setVar(key, value) {
-    root.document.documentElement.style.setProperty(key, value);
+  function systemDark() {
+    try {
+      return !!(mql ? mql.matches : root.matchMedia && root.matchMedia('(prefers-color-scheme: dark)').matches);
+    } catch (_) {
+      return false;
+    }
   }
 
-  /** 只做「画」，不读写数据；name 传空则不改名（用于只改颜色的实时预览） */
+  function setAttrs(scheme, theme) {
+    var html = root.document.documentElement;
+    html.setAttribute('data-scheme', scheme);
+    html.setAttribute('data-theme', theme);
+  }
+
+  function remember(a) {
+    try {
+      root.localStorage.setItem(STORE_KEY, JSON.stringify({ scheme: a.scheme, mode: a.mode }));
+    } catch (_) {
+      /* 隐私模式下忽略，只影响首帧预铺 */
+    }
+  }
+
+  /** 把当前主题的三个颜色告知主进程：窗口底色 / 窗口按钮区底色 / 按钮符号色 */
+  function paintHost() {
+    var host = root.wbHost;
+    if (!host || typeof host.setTheme !== 'function') return;
+    var cs;
+    try {
+      cs = root.getComputedStyle(root.document.documentElement);
+    } catch (_) {
+      return;
+    }
+    var bg = (cs.getPropertyValue('--bg') || '').trim();
+    var overlay = (cs.getPropertyValue('--topbar-bg') || '').trim();
+    var symbol = (cs.getPropertyValue('--text-2') || '').trim();
+    if (!HEX_RE.test(bg) || !HEX_RE.test(overlay) || !HEX_RE.test(symbol)) return;
+    try {
+      host.setTheme({ bg: bg, overlay: overlay, symbol: symbol });
+    } catch (_) {
+      /* 宿主未注册主题通道（如测试窗口）时静默跳过 */
+    }
+  }
+
+  /** 只做「画」，不读写数据；name 传空则不改名（用于实时预览） */
   function apply(appearance, name) {
-    var v = M.deriveSidebar(appearance);
-    setVar('--sidebar-bg', v.bg);
-    setVar('--sidebar-fg', v.fg);
-    setVar('--sidebar-fg-2', v.fg2);
-    setVar('--sidebar-hover', v.hover);
-    setVar('--sidebar-active-fg', v.activeFg);
+    var a = M.normalizeAppearance(appearance);
+    var theme = M.resolveTheme(a.mode, systemDark());
+    current = { scheme: a.scheme, mode: a.mode };
+    setAttrs(a.scheme, theme);
+    remember(a);
+    paintHost();
 
     if (name !== undefined && name !== null) {
       var label = M.normalizeName(name);
@@ -54,28 +96,49 @@
     }
   }
 
-  /** 用已落盘的数据重刷（保存失败 / 放弃编辑时回滚用） */
+  /** 用已落盘的数据重刷（保存失败 / 放弃编辑 / 离开设置页时回滚用） */
   function restore() {
     var st = WB && WB.storage;
     var data = st && st.get ? st.get() : null;
     var cur = readFrom(data);
+    savedSig = JSON.stringify(cur.appearance);
     apply(cur.appearance, cur.name);
     return cur;
   }
 
   function onData() {
-    restore();
+    var st = WB && WB.storage;
+    var data = st && st.get ? st.get() : null;
+    var cur = readFrom(data);
+    var sig = JSON.stringify(cur.appearance);
+    if (sig === savedSig && current) return; // 只改了别的数据：不动当前预览
+    savedSig = sig;
+    apply(cur.appearance, cur.name);
     applied = true;
+  }
+
+  function onSystemChange() {
+    if (!current || current.mode !== 'system') return;
+    var theme = M.resolveTheme('system', systemDark());
+    setAttrs(current.scheme, theme);
+    paintHost();
   }
 
   function start() {
     if (!WB || !WB.bus) return;
+    try {
+      mql = root.matchMedia ? root.matchMedia('(prefers-color-scheme: dark)') : null;
+      if (mql && typeof mql.addEventListener === 'function') mql.addEventListener('change', onSystemChange);
+      else if (mql && typeof mql.addListener === 'function') mql.addListener(onSystemChange);
+    } catch (_) {
+      mql = null;
+    }
     WB.bus.on('store:ready', onData);
     WB.bus.on('store:changed', onData);
     if (!applied && WB.storage && WB.storage.get && WB.storage.get()) onData();
   }
 
-  root.WBTheme = { apply: apply, restore: restore, readFrom: readFrom, start: start };
+  root.WBTheme = { apply: apply, restore: restore, readFrom: readFrom, start: start, systemDark: systemDark };
 
   start();
 })(window);

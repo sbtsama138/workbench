@@ -46,7 +46,7 @@ const DEFAULT_DIRS = T.defaultTreeSeed().dirs;
 function validSettings() {
   return {
     appName: '我的工作台',
-    appearance: { sidebarBg: '#141B27', sidebarFg: '#CDD5E0' },
+    appearance: { scheme: 'b', mode: 'dark' },
     standardTrees: {
       trees: [
         { id: 'default', name: 'Default', dirs: DEFAULT_DIRS.slice() },
@@ -64,7 +64,7 @@ function validSettings() {
 }
 
 function wrap(settings, extra) {
-  const base = { kind: 'workbench-settings', version: 1, exportedAt: '2026-12-16T10:00:00.000Z', settings };
+  const base = { kind: 'workbench-settings', version: 2, exportedAt: '2026-12-16T10:00:00.000Z', settings };
   return JSON.stringify(Object.assign(base, extra || {}));
 }
 
@@ -80,12 +80,26 @@ section('1 导出形状与解析回读');
 const exportedText = SF.serializeSettings(validSettings(), { now: Date.UTC(2026, 11, 16, 10, 0, 0) });
 const exp = JSON.parse(exportedText);
 eq('顶层键只有 kind/version/exportedAt/settings', Object.keys(exp), ['kind', 'version', 'exportedAt', 'settings']);
-eq('kind/version/exportedAt 正确', [exp.kind, exp.version, exp.exportedAt], ['workbench-settings', 1, '2026-12-16T10:00:00.000Z']);
+eq('kind/version/exportedAt 正确', [exp.kind, exp.version, exp.exportedAt], ['workbench-settings', 2, '2026-12-16T10:00:00.000Z']);
+eq('外观只导出 scheme/mode 两键', Object.keys(exp.settings.appearance), ['scheme', 'mode']);
+eq('外观导出值', exp.settings.appearance, { scheme: 'b', mode: 'dark' });
 eq('settings 只含 4 个设置键（不含项目/画布配色/dockOrder/layout）', Object.keys(exp.settings), ['appName', 'appearance', 'standardTrees', 'newProjectPreset']);
 ok('导出 JSON 不含 projects/mindmap/dockOrder/layout', ['"projects"', '"mindmap"', '"dockOrder"', '"layout"'].every((k) => exportedText.indexOf(k) === -1));
 ok('导出文本可被 parseSettingsFile 回读', SF.parseSettingsFile(exportedText).ok === true);
 const parsedValid = SF.parseSettingsFile(wrap(validSettings()));
-ok('合法文件解析通过并规范化颜色小写', parsedValid.ok && parsedValid.settings.appearance.sidebarBg === '#141b27' && parsedValid.settings.appearance.sidebarFg === '#cdd5e0', parsedValid);
+ok('合法文件解析通过并保留方案/明暗', parsedValid.ok && parsedValid.settings.appearance.scheme === 'b' && parsedValid.settings.appearance.mode === 'dark', parsedValid);
+ok('v1 旧文件可导入并按 A 浅色处理', (() => {
+  const legacy = validSettings();
+  legacy.appearance = { sidebarBg: '#141B27', sidebarFg: '#CDD5E0' };
+  const r = SF.parseSettingsFile(JSON.stringify({ kind: 'workbench-settings', version: 1, exportedAt: '2026-12-16T10:00:00.000Z', settings: legacy }));
+  return r.ok === true && r.settings.appearance.scheme === 'a' && r.settings.appearance.mode === 'light';
+})());
+ok('v1 旧文件颜色非法也拒绝', (() => {
+  const legacy = validSettings();
+  legacy.appearance = { sidebarBg: 'red', sidebarFg: '#CDD5E0' };
+  const r = SF.parseSettingsFile(JSON.stringify({ kind: 'workbench-settings', version: 1, exportedAt: '2026-12-16T10:00:00.000Z', settings: legacy }));
+  return r.ok === false && r.error.indexOf('sidebarBg') !== -1;
+})());
 eq('解析结果只保留规范字段（未知字段忽略）', Object.keys(parsedValid.settings.standardTrees.trees[0]), ['id', 'name', 'dirs']);
 ok('UTF-8 BOM 前缀可解析', SF.parseSettingsFile('\uFEFF' + wrap(validSettings())).ok === true);
 
@@ -118,8 +132,8 @@ ok('坏 JSON 拒绝并提示', SF.parseSettingsFile('{bad').error.indexOf('JSON'
 ok('根为数组拒绝', SF.parseSettingsFile('[]').error.indexOf('对象') !== -1);
 ok('根为 null 拒绝', SF.parseSettingsFile('null').ok === false);
 ok('kind 错误拒绝', SF.parseSettingsFile(JSON.stringify({ kind: 'other', version: 1 })).error.indexOf('kind') !== -1);
-ok('version ≠ 1 拒绝', SF.parseSettingsFile(wrap(validSettings(), { version: 2 })).error.indexOf('版本') !== -1);
-ok('version 字符串 "1" 拒绝', SF.parseSettingsFile(wrap(validSettings(), { version: '1' })).ok === false);
+ok('version 非 1/2 拒绝', SF.parseSettingsFile(wrap(validSettings(), { version: 3 })).error.indexOf('版本') !== -1);
+ok('version 字符串 "2" 拒绝', SF.parseSettingsFile(wrap(validSettings(), { version: '2' })).ok === false);
 ok('exportedAt 缺失/非法拒绝', SF.parseSettingsFile(wrap(validSettings(), { exportedAt: undefined })).ok === false && SF.parseSettingsFile(wrap(validSettings(), { exportedAt: 'not-a-date' })).ok === false);
 ok('settings 缺失/数组拒绝', SF.parseSettingsFile(wrap(null)).ok === false && SF.parseSettingsFile(wrap([])).ok === false);
 parseMut('appName 非字符串拒绝', (s) => { s.appName = 123; }, '工作台名称');
@@ -128,10 +142,11 @@ parseMut('appName 首尾空白拒绝', (s) => { s.appName = ' 工作台 '; }, '�
 parseMut('appName 超 20 字拒绝', (s) => { s.appName = '一'.repeat(21); }, '20');
 parseMut('appName 控制字符拒绝', (s) => { s.appName = '工作\t台'; }, '控制字符');
 parseMut('appearance 非对象拒绝', (s) => { s.appearance = 'x'; }, 'appearance');
-parseMut('sidebarBg 非法颜色拒绝', (s) => { s.appearance.sidebarBg = 'red'; }, 'sidebarBg');
-parseMut('sidebarBg 缺 # 或位数不对拒绝', (s) => { s.appearance.sidebarBg = '#12345'; }, 'sidebarBg');
-parseMut('sidebarFg 非法颜色拒绝', (s) => { s.appearance.sidebarFg = '#GGGGGG'; }, 'sidebarFg');
-parseMut('sidebarFg 缺失拒绝', (s) => { delete s.appearance.sidebarFg; }, 'sidebarFg');
+parseMut('scheme 非法值拒绝', (s) => { s.appearance.scheme = 'z'; }, 'scheme');
+parseMut('scheme 大写拒绝', (s) => { s.appearance.scheme = 'A'; }, 'scheme');
+parseMut('scheme 缺失拒绝', (s) => { delete s.appearance.scheme; }, 'scheme');
+parseMut('mode 非法值拒绝', (s) => { s.appearance.mode = 'auto'; }, 'mode');
+parseMut('mode 缺失拒绝', (s) => { delete s.appearance.mode; }, 'mode');
 parseMut('standardTrees 非对象拒绝', (s) => { s.standardTrees = null; }, 'standardTrees');
 parseMut('trees 非数组拒绝', (s) => { s.standardTrees.trees = {}; }, 'trees');
 parseMut('0 棵目录树拒绝', (s) => { s.standardTrees.trees = []; }, '至少');
@@ -309,7 +324,7 @@ const data = {
     mindmap: { currentColor: '#111111', normalColor: '#222222' },
     project: { dockOrder: ['settings', 'project'] },
     appName: '旧名',
-    appearance: { sidebarBg: '#000000', sidebarFg: '#ffffff' },
+    appearance: { scheme: 'a', mode: 'light' },
     standardTrees: { trees: [{ id: 'old', name: 'Old', dirs: ['old'] }], activeId: 'old' },
     newProjectPreset: { sections: [] },
     extraSetting: 'keep-me',
@@ -320,7 +335,7 @@ const data = {
 const before = JSON.parse(JSON.stringify(data));
 const newSettings = {
   appName: '新名',
-  appearance: { sidebarBg: '#112233', sidebarFg: '#ddeeff' },
+  appearance: { scheme: 'c', mode: 'system' },
   standardTrees: selOk.standardTrees,
   newProjectPreset: importedWithPreset.newProjectPreset,
 };
@@ -331,7 +346,7 @@ eq('appName/appearance/standardTrees/newProjectPreset 已覆写', [
   data.settings.appearance,
   data.settings.standardTrees.activeId,
   data.settings.newProjectPreset.sections[0].tags[0].index,
-], ['新名', { sidebarBg: '#112233', sidebarFg: '#ddeeff' }, selOk.standardTrees.activeId, 'echo_idx']);
+], ['新名', { scheme: 'c', mode: 'system' }, selOk.standardTrees.activeId, 'echo_idx']);
 eq('保留 mindmap / dockOrder / extraSetting', [data.settings.mindmap, data.settings.project, data.settings.extraSetting], [before.settings.mindmap, before.settings.project, 'keep-me']);
 eq('保留 layout / projects / activeProjectId / version', [data.layout, data.projects, data.activeProjectId, data.version], [before.layout, before.projects, 'p1', 4]);
 ok('覆写后引用不共享（改结果不影响源对象）', (() => {

@@ -35,7 +35,7 @@
   var MIN_DATE = '1970-01-01';
   var MAX_DATE = '2100-12-31';
   // 阶段色板：红 / 蓝 / 黄 / 绿 / 深色 + 备用色；按阶段自然顺序分配默认色
-  var STAGE_PALETTE = ['#e5484d', '#3b82f6', '#eab308', '#1f9d63', '#334155', '#7c3aed', '#db2777', '#0d9488', '#ea580c', '#64748b'];
+  var STAGE_PALETTE = ['#90a8b9', '#a6b4a3', '#c9b89d', '#a3abbe', '#b7a9b2', '#8eadaf', '#c7a59e', '#b4b18d', '#9fa9bd', '#b9a6bd'];
   var DEFAULT_STAGES = [
     { id: 'st0', name: 'M0' },
     { id: 'st1', name: 'M1EM' },
@@ -123,12 +123,12 @@
     var stages = lifecycle && Array.isArray(lifecycle.stages) ? lifecycle.stages : [];
     return defaultStageColor(stages.length);
   }
-  /** 阶段色块上的文字颜色：浅色（黄等）用深字，其余用白字 */
+  /** 阶段色块上的文字颜色：与深字/白字比对比度，深色有 4.5:1 才用深字，否则白字 */
   function stageInk(color) {
-    var c = normalizeColor(color, STAGE_PALETTE[0]);
-    var r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
-    var lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-    return lum > 0.6 ? '#1f2937' : '#ffffff';
+    var c = normalizeColor(color, STAGE_PALETTE[0]), r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
+    var f = function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    var lum = 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    return (lum + 0.05) / 0.0716 >= 4.5 ? '#1f2937' : '#ffffff';
   }
   function durationDays(stage) {
     if (!stage || !isValidDate(stage.start) || !isValidDate(stage.end)) return STAGE_DAYS;

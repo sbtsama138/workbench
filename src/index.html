@@ -1,28 +1,45 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-scheme="a" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>工作台</title>
+    <script>
+      /* 首帧按上次方案与明暗先铺主题，深色启动不闪白；数据就绪后由 theme.js 以 workbench-data 为准校正 */
+      (function () {
+        try {
+          var p = JSON.parse(localStorage.getItem('wb-theme') || '{}');
+          var s = /^[abcd]$/.test(p.scheme) ? p.scheme : 'a';
+          var t = p.mode === 'dark' || p.mode === 'light' ? p.mode : 'light';
+          if (p.mode === 'system') t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          var d = document.documentElement;
+          d.setAttribute('data-scheme', s);
+          d.setAttribute('data-theme', t);
+        } catch (_) {}
+      })();
+    </script>
+    <link rel="stylesheet" href="theme-light.css" />
+    <link rel="stylesheet" href="theme-dark.css" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="appearance.css" />
     <link rel="stylesheet" href="preset.css" />
     <link rel="stylesheet" href="lifecycle.css" />
     <link rel="stylesheet" href="calendar.css" />
     <link rel="stylesheet" href="project-title.css" />
+    <link rel="stylesheet" href="theme-motion.css" />
   </head>
   <body>
     <div id="app">
       <aside id="sidebar">
         <div class="brand">
-          <div class="brand-mark"><img class="brand-emblem" src="../assets/emblem.png" alt="" /></div>
+          <div class="brand-mark"><img class="brand-emblem" src="../assets/app-icon.png" alt="" /></div>
           <div class="brand-text">
             <strong>工作台</strong>
           </div>
         </div>
 
         <div class="nav-group-title">功能模块</div>
-        <nav id="nav" class="nav"></nav>
+        <nav id="nav" class="nav" aria-label="功能模块"></nav>
         <div id="sidebar-date" class="sidebar-date" aria-live="polite"></div>
       </aside>
 
@@ -42,7 +59,9 @@
     <script src="core/clock.js"></script>
     <script src="core/tray-bridge.js"></script>
     <script src="core/knowledge-bridge.js"></script>
+    <script src="core/nav-order.js"></script>
     <script src="core/kernel.js"></script>
+    <script src="core/nav-reorder.js"></script>
     <script src="modules/manifest.js"></script>
     <script src="app.js"></script>
   </body>

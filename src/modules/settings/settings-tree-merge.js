@@ -284,8 +284,8 @@
     var preset = s.newProjectPreset || { sections: [] };
     return {
       appName: s.appName,
-      sidebarBg: s.appearance ? s.appearance.sidebarBg : '',
-      sidebarFg: s.appearance ? s.appearance.sidebarFg : '',
+      scheme: s.appearance ? s.appearance.scheme : '',
+      mode: s.appearance ? s.appearance.mode : '',
       activeTreeName: active ? active.name : '',
       activeDirCount: active ? active.dirs.length : 0,
       treeNames: st.trees.map(function (t) { return t.name; }),

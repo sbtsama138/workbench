@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('wbHost', {
   load: () => ipcRenderer.invoke('store:load'),
   save: (data) => ipcRenderer.invoke('store:save', data),
   platform: process.platform,
+  // 外观主题同步：渲染层告知窗口底色、右上角按钮区底色与符号色（仅主窗口生效）
+  setTheme: (payload) => ipcRenderer.send('theme:sync', payload),
 });
 
 /**

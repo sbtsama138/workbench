@@ -51,9 +51,9 @@ body.is-sorting {
   gap: 12px;
   padding: 16px 18px 18px;
   background: var(--panel);
-  border: 1px solid var(--line);
+  border: var(--card-border);
   border-radius: var(--radius);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--card-shadow);
 }
 
 .set-sec-title {
@@ -76,7 +76,7 @@ body.is-sorting {
   min-width: 0;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--field-bg);
   color: var(--text);
   font-size: 13px;
 }
@@ -102,58 +102,13 @@ body.is-sorting {
   color: var(--red);
 }
 
-.set-color {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--line-soft);
-  border-radius: 10px;
-}
-
-.set-color-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.set-color-label {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.set-swatch {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  border: 1px solid rgba(16, 24, 40, 0.14);
-}
-
-.set-channels {
-  display: flex;
-  gap: 10px;
-}
-
-.set-channel {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.set-channel-name {
-  width: 12px;
-  font-size: 11.5px;
-  color: var(--text-3);
-}
-
 .set-warn {
   padding: 10px 12px;
   font-size: 12px;
   line-height: 1.6;
-  color: #8a4b00;
+  color: var(--amber-ink);
   background: var(--amber-soft);
-  border: 1px solid #f0d6a8;
+  border: 1px solid var(--amber-line);
   border-radius: 8px;
 }
 
@@ -169,12 +124,13 @@ body.is-sorting {
   color: var(--text-3);
 }
 
-/* ---------- 左上角徽标：assets/emblem.png（红底黄锤镰） ---------- */
+/* ---------- 左上角徽标：assets/app-icon.png（E2 主图标：暖米白圆角方砖 + 墨蓝记号） ---------- */
 /* 曾经用系统符号字体渲染 U+262D，但 34px 下会糊成一个钩子，改用图片 */
 .brand-mark {
-  /* 改用 assets/emblem.png 这张图做徽标：红底黄锤镰，34px 下也能认出 */
+  /* 改用 assets/app-icon.png（与窗口托盘共用 E2 主图标）：34px 下也能认出 */
   background: none;
   padding: 0;
+  border-radius: 8px;
   overflow: hidden;
   box-shadow: 0 3px 9px rgba(16, 24, 40, 0.28);
 }
@@ -218,7 +174,7 @@ body.is-sorting {
 }
 
 .wb-menu-item.is-danger:hover {
-  background: rgba(214, 61, 61, 0.1);
+  background: color-mix(in srgb, var(--red) 12%, transparent);
   color: var(--red);
 }
 
@@ -244,9 +200,9 @@ body.is-sorting {
   padding: 10px 12px;
   font-size: 12px;
   line-height: 1.7;
-  color: #2f6b3a;
-  background: rgba(47, 107, 58, 0.07);
-  border: 1px solid rgba(47, 107, 58, 0.22);
+  color: var(--green-ink);
+  background: var(--green-soft);
+  border: 1px solid var(--green-line);
   border-radius: 8px;
   word-break: break-all;
 }
@@ -267,7 +223,7 @@ body.is-sorting {
   padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--field-bg);
   color: var(--text);
   font-size: 13px;
 }
@@ -275,19 +231,19 @@ body.is-sorting {
 .del-input:focus {
   outline: none;
   border-color: var(--red);
-  box-shadow: 0 0 0 3px rgba(214, 61, 61, 0.12);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 14%, transparent);
 }
 
 /* 确认框里的删除键：现有 .btn.is-danger 是描边红，禁用与可用几乎分不出来 */
 .wb-dialog-foot .btn.is-danger:not(:disabled) {
   background: var(--red);
   border-color: var(--red);
-  color: #fff;
+  color: var(--on-brand);
 }
 
 .wb-dialog-foot .btn.is-danger:not(:disabled):hover {
-  background: #b91c1c;
-  border-color: #b91c1c;
+  background: var(--red-strong);
+  border-color: var(--red-strong);
 }
 
 /* ---------- 项目管理：右下角纯图标按钮 ---------- */
@@ -321,8 +277,8 @@ body.is-sorting {
   top: 50%;
   padding: 4px 9px;
   border-radius: 7px;
-  background: rgba(17, 24, 39, 0.92);
-  color: #fff;
+  background: var(--tooltip-bg);
+  color: var(--tooltip-ink);
   font-size: 11.5px;
   line-height: 1.45;
   white-space: nowrap;
@@ -357,7 +313,7 @@ body.is-sorting {
   padding: 2px 9px;
   border: 1px solid var(--line);
   border-radius: 7px;
-  background: #fff;
+  background: var(--panel);
   color: var(--text-3);
   font-size: 11.5px;
   cursor: pointer;
@@ -366,3 +322,30 @@ body.is-sorting {
 .proj-rename-btn:hover { border-color: var(--brand); color: var(--brand-dark); }
 .proj-sec-picker { display: flex; flex-direction: column; gap: 8px; }
 .proj-sec-picker .sf-check { padding-top: 0; }
+
+/* ---------- 设置页 · 外观（四套配色方案 + 浅色 / 深色 / 跟随系统） ---------- */
+.set-appearance { display: flex; flex-direction: column; gap: 12px; }
+.set-appear-label { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.set-schemes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.set-scheme-card {
+  display: flex; flex-direction: column; gap: 6px; align-items: stretch; padding: 9px 9px 10px;
+  border: 1px solid var(--line); border-radius: 11px; background: var(--panel);
+  color: var(--text-2); text-align: left; cursor: pointer;
+  transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), background-color var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+.set-scheme-card:hover { border-color: var(--line-strong); background: var(--panel-2); }
+.set-scheme-card:active { transform: scale(var(--press)); }
+.set-scheme-card.is-on { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-dark); box-shadow: 0 0 0 2px var(--focus-ring); }
+.set-scheme-bars { display: flex; height: 18px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line-soft); }
+.set-scheme-bars span { flex: 1 1 0; }
+.set-scheme-bars span:first-child { flex: 0 0 34%; }
+.set-scheme-name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-scheme-badge { font-size: 11px; font-weight: 400; opacity: .78; }
+.set-modes { display: inline-flex; gap: 3px; padding: 3px; border-radius: 9px; background: var(--panel-2); align-self: flex-start; }
+.set-mode-btn {
+  height: 28px; padding: 0 14px; border: 0; border-radius: 7px; background: transparent;
+  font-size: 12.5px; color: var(--text-2); cursor: pointer;
+}
+.set-mode-btn:hover { color: var(--text); }
+.set-mode-btn.is-on { background: var(--panel); color: var(--brand-dark); font-weight: 600; box-shadow: var(--shadow-sm); }
+.set-appear-hint { margin: 0; font-size: 11.5px; line-height: 1.6; color: var(--text-3); }
