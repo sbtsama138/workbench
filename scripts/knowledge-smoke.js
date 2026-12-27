@@ -11,16 +11,7 @@
  * 运行：node scripts/knowledge-smoke.js
  */
 require('./smoke-stdio');
-if (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE) {
-  const { spawn } = require('node:child_process');
-  const pathMod = require('node:path');
-  const electron = require('electron');
-  const env = Object.assign({}, process.env);
-  delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(electron, [pathMod.join(__dirname, 'knowledge-smoke.js')], { stdio: 'inherit', env: env });
-  child.on('exit', (code) => process.exit(code === null ? 1 : code));
-  return;
-}
+if (require('./smoke-stdio').relaunch(__filename)) return;
 
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('node:path');
@@ -130,6 +121,8 @@ ipcMain.handle('wb-project:path-info', async (_e, p) => {
   }
 });
 ipcMain.handle('wb-knowledge:get-open-target', () => null);
+// 知识库页顶部「项目文件」卡片会扫描一次文件档案库；本冒烟不测档案库，给空状态即可
+ipcMain.handle('wb-assets:scan', () => ({ ok: true, data: { version: 1, seq: 0, assets: {}, refs: [] } }));
 
 let knowledgeMgr = null;
 

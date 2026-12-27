@@ -8,6 +8,7 @@
  */
 (function (root) {
   'use strict';
+  var esc = root.WBOverlay.esc;
 
   var O = root.WBOverlay;
   var LM = root.WBLifecycleModel;
@@ -15,11 +16,6 @@
   var P = root.WBTemplate16949Path;
   var D = root.WBTemplate16949Dialogs;
 
-  function esc(v) {
-    return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
 
   function clone(v) {
     return JSON.parse(JSON.stringify(v));

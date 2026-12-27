@@ -13,6 +13,7 @@
  */
 (function () {
   'use strict';
+  var el = window.WBOverlay.el;
 
   var WB = window.Workbench;
   var T = window.WBTheme;
@@ -36,12 +37,6 @@
   var dom = {};
   var loadToken = 0;
 
-  function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
 
   // ---------------- 数据 ----------------
   function savedTrees() {

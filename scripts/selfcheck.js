@@ -164,9 +164,7 @@ check('v4 项目原样保留；缺默认值的坏 settings 被补齐', () => {
   assert.strictEqual(out.changed, true);
   assert.deepStrictEqual(out.data.settings.project, { dockOrder: [] });
   assert.deepStrictEqual(out.data.settings.newProjectPreset, { sections: [] });
-  assert.deepStrictEqual(out.data.settings.mindmap, { currentColor: '#2563eb', normalColor: '#eef2f7' });
   assert.strictEqual(out.data.settings.standardTrees.trees[0].name, 'Default');
-  assert.strictEqual(out.data.layout.home.panels.mindmap.span, 12);
   assert.strictEqual(store.validateShape(out.data), null);
 });
 check('手改坏的 settings 被纠偏（dockOrder 过滤 / 预设与标准树兜底）', () => {
@@ -174,13 +172,11 @@ check('手改坏的 settings 被纠偏（dockOrder 过滤 / 预设与标准树�
   data.settings.project = { dockOrder: ['a', 5, 'b'], hiddenSections: ['x'] };
   data.settings.newProjectPreset = { sections: '坏数据' };
   data.settings.standardTrees = { trees: 'bad', activeId: 'x' };
-  data.settings.mindmap.currentColor = 'red';
   const out = store.migrate(data);
   assert.strictEqual(out.changed, true);
   assert.deepStrictEqual(out.data.settings.project, { dockOrder: ['a', 'b'] });
   assert.deepStrictEqual(out.data.settings.newProjectPreset, { sections: [] });
   assert.strictEqual(out.data.settings.standardTrees.trees[0].id, 'default');
-  assert.strictEqual(out.data.settings.mindmap.currentColor, '#2563eb');
 });
 check('v4 数据的画布异常被静默修正且不丢项目', () => {
   const data = v4Data();

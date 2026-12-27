@@ -13,19 +13,7 @@
  * 运行：npm run smoke:tree
  */
 require('./smoke-stdio');
-if (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE) {
-  const { spawn } = require('node:child_process');
-  const pathMod = require('node:path');
-  const electron = require('electron');
-  const env = Object.assign({}, process.env);
-  delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(electron, [pathMod.join(__dirname, 'standard-tree-smoke.js')], {
-    stdio: 'inherit',
-    env: env,
-  });
-  child.on('exit', (code) => process.exit(code === null ? 1 : code));
-  return;
-}
+if (require('./smoke-stdio').relaunch(__filename)) return;
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -59,7 +47,7 @@ seedData.settings.newProjectPreset = {
     },
   ],
 };
-seedData.layout.home.panels.mindmap = { span: 12, height: 640 };
+seedData.layout = { home: { panels: { mindmap: { span: 12, height: 640 } } } };
 seedData.projects = [
   {
     id: 'p1',

@@ -17,19 +17,7 @@
 
 // 用纯 node 启动时自举成真实 electron 进程：ELECTRON_RUN_AS_NODE=1 会让 electron
 // 退化成纯 Node，app / ipcMain 都不存在（与 scripts/run-smoke.js 同一处理）。
-if (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE) {
-  const { spawn } = require('node:child_process');
-  const pathMod = require('node:path');
-  const electron = require('electron');
-  const env = Object.assign({}, process.env);
-  delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(electron, [pathMod.join(__dirname, 'project-flow-smoke.js')], {
-    stdio: 'inherit',
-    env: env,
-  });
-  child.on('exit', (code) => process.exit(code === null ? 1 : code));
-  return;
-}
+if (require('./smoke-stdio').relaunch(__filename)) return;
 
 require('./smoke-stdio'); const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('node:path');
@@ -313,20 +301,20 @@ async function mainFlow() {
   })()`);
   check(
     S0,
-    '右下角是 4 个按钮且不存在「新建项目」',
-    dockInfo.count === 4 && !dockInfo.hasNew,
-    '期望 4 个且无 new-project，实际 ' + JSON.stringify(dockInfo)
+    '右下角是 5 个按钮且不存在「新建项目」',
+    dockInfo.count === 5 && !dockInfo.hasNew,
+    '期望 5 个且无 new-project，实际 ' + JSON.stringify(dockInfo)
   );
   check(
     S0,
-    '4 个按钮都没有可见文字、且都带 aria-label',
+    '5 个按钮都没有可见文字、且都带 aria-label',
     dockInfo.textEmpty && dockInfo.labeled,
     '期望文本为空 + 都有 aria-label，实际 ' + JSON.stringify(dockInfo)
   );
   check(
     S0,
-    '按钮顺序为 添加版块 / 移除版块 / 打开根目录 / 设置',
-    dockInfo.docks.join(',') === 'add-section,remove-section,open-root,settings',
+    '按钮顺序为 添加版块 / 移除版块 / 打开根目录 / 文件与版本 / 设置',
+    dockInfo.docks.join(',') === 'add-section,remove-section,open-root,assets,settings',
     '实际 ' + JSON.stringify(dockInfo.docks)
   );
   // ---- 段 1：建项目 ----

@@ -9,45 +9,14 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
   var O = root.WBOverlay;
+  var row = O.form.fieldRow;
+  var fieldRow = O.form.fieldRow;
+  var errNode = O.form.errNode;
+  var showErr = O.form.showErr;
   var M = root.WBProjectModel;
 
-  function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
-
-  function row(labelText, control) {
-    var wrap = el('div', 'sf-row');
-    wrap.appendChild(el('label', 'sf-label', labelText));
-    var box = el('div', 'sf-control');
-    box.appendChild(control);
-    wrap.appendChild(box);
-    return wrap;
-  }
-
-  function fieldRow(labelText, control, errorNode) {
-    var box = el('div', 'sf-control');
-    box.appendChild(control);
-    if (errorNode) box.appendChild(errorNode);
-    var wrap = el('div', 'sf-row');
-    wrap.appendChild(el('label', 'sf-label', labelText));
-    wrap.appendChild(box);
-    return wrap;
-  }
-
-  function errNode() {
-    var node = el('div', 'proj-field-err');
-    node.hidden = true;
-    return node;
-  }
-
-  function showErr(node, text) {
-    node.textContent = text || '';
-    node.hidden = !text;
-  }
 
   // ---------------- 新建项目 ----------------
 

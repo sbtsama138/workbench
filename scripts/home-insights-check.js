@@ -240,6 +240,7 @@ function main() {
   const sandbox = { WBLifecycleModel: LM };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'src', 'core', 'overlay.js'), 'utf8'), sandbox);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'src', 'modules', 'home', 'lifecycle-ui.js'), 'utf8'), sandbox);
   const UI = sandbox.WBLifecycleUI;
   const baseLc = { stages: [{ id: 's', name: 'S', start: '2026-03-01', end: '2026-03-14' }], groups: [], items: [] };

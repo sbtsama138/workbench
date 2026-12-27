@@ -6,7 +6,7 @@
  * 不承载任何业务逻辑；业务全部在渲染层由模块 + 总线完成。
  */
 
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, dialog, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, screen, dialog, shell, desktopCapturer } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const createStore = require('./lib/store');
@@ -16,9 +16,13 @@ const treePreset = require('./lib/tree-preset');
 const treeScan = require('./lib/tree-scan');
 const settingsIo = require('./lib/settings-io');
 const meetingIo = require('./lib/meeting-io');
+const meetingOcr = require('./lib/meeting-ocr');
+const meetingWatch = require('./lib/meeting-watch').createMeetingWatch();
+const meetingHint = require('./lib/meeting-hint').createMeetingHint({ getWindow: () => mainWindow, showMain: showMainWindow, showBalloon: (o) => !!(trayMgr && trayMgr.showBalloon(o)) });
 const trayManager = require('./lib/tray-manager');
 const knowledgeManager = require('./lib/knowledge-manager');
 const knowledgeObsidian = require('./lib/knowledge-obsidian');
+const { createAssetManager } = require('./lib/asset-manager');
 
 const APP_TITLE = '工作台';
 
@@ -45,6 +49,7 @@ let bootResult = null;
 let bootPending = false;
 let nativeDialogDepth = 0;
 let blurBallTimer = null;
+let ocrCaptureBusy = false;
 
 /** 包一层系统对话框：弹框期间主窗口失焦不算真正离开，先不显示悬浮球 */
 function wrapNativeDialogs() {
@@ -193,6 +198,7 @@ function requestQuit() {
 
 function registerIpc() {
   store = createStore.init(app);
+  createAssetManager({ ipcMain, dataDir: store.dir, shell, getMainWindow: () => mainWindow });
   try {
     bootResult = store.load();
     bootPending = true;
@@ -247,6 +253,14 @@ function registerIpc() {
   const meetingIoApi = meetingIo.createMeetingIo();
   ipcMain.handle('wb-calendar:export-meeting', (evt, payload) => meetingIoApi.exportSingle(payload, BrowserWindow.fromWebContents(evt.sender)));
   ipcMain.handle('wb-calendar:export-meetings', (evt, payload) => meetingIoApi.exportBatch(payload, BrowserWindow.fromWebContents(evt.sender)));
+  // 参会人截图识别：截屏前隐藏主窗口并压住悬浮球（blur 期间不弹球），识别完恢复窗口
+  const ocrApi = meetingOcr.createMeetingOcr({
+    desktopCapturer, screen, nativeImage, ipcMain,
+    getMainWindow: () => mainWindow,
+    onCaptureStart: () => { ocrCaptureBusy = true; cancelBallOnBlur(); if (trayMgr) trayMgr.hideBall(); },
+    onCaptureEnd: () => { ocrCaptureBusy = false; },
+  });
+  ocrApi.registerIpc();
   ipcMain.handle('wb-project:ensure-index', (_evt, dirPath, indexName, title, prevTitle) =>
     projectFs.ensureIndex(dirPath, indexName, title, prevTitle)
   );
@@ -377,12 +391,12 @@ function createWindow() {
     hideBallIfMainShown(win);
   });
   win.on('blur', () => {
-    if (isQuitting) return;
+    if (isQuitting || ocrCaptureBusy) return;
     if (nativeDialogDepth > 0) return;
     scheduleBallOnBlur();
   });
   win.on('minimize', () => {
-    if (isQuitting) return;
+    if (isQuitting || ocrCaptureBusy) return;
     if (nativeDialogDepth > 0) return;
     scheduleBallOnBlur();
   });
@@ -454,6 +468,17 @@ app.whenReady().then(() => {
   trayMgr.registerIpc();
   trayMgr.createTray();
   createWindow();
+  // 会议开始/结束监测（窗口信号；只推送事件，不落盘；用户确认后才建会议；未聚焦时托盘气泡提示）
+  meetingWatch.start({
+    onEvent: (evt) => {
+      console.log('[meeting-watch] ' + ((evt && evt.type) || '') + ' ' + ((evt && evt.platform) || ''));
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      const viaBalloon = !!(evt && evt.type === 'start' && !mainWindow.isFocused() && meetingHint.onEvent(evt));
+      mainWindow.webContents.send('wb-meeting-watch:event', viaBalloon ? Object.assign({}, evt, { viaBalloon: true }) : evt);
+      if (evt && evt.type === 'start' && !mainWindow.isFocused()) mainWindow.flashFrame(true);
+    },
+    onError: (msg) => console.warn('[meeting-watch] ' + msg),
+  });
 
   app.on('activate', () => {
     if (!mainWindow || mainWindow.isDestroyed()) createWindow();
@@ -463,6 +488,7 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  meetingWatch.stop();
   if (trayMgr) trayMgr.dispose();
 });
 

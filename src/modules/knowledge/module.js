@@ -8,6 +8,8 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
+  var esc = root.WBOverlay.esc;
   var WB = root.Workbench;
   var O = root.WBOverlay;
   var KM = root.WBKnowledgeModel;
@@ -23,21 +25,14 @@
   var changeHandler = null;
   var inputHandler = null;
   var std = null;
+  var assetSummary = '';
+  var assetLag = 0;
+  var assetScan = false;
+  var keyHandler = null;
   var localError = '';
   var localHint = '';
   var renderTimer = null;
 
-  function el(tag, cls, text) {
-    var n = document.createElement(tag);
-    if (cls) n.className = cls;
-    if (text !== undefined) n.textContent = text;
-    return n;
-  }
-  function esc(v) {
-    return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
   function pad2(n) {
     return (n < 10 ? '0' : '') + n;
   }
@@ -62,15 +57,86 @@
   function setHint(msg) {
     localHint = msg || '';
   }
-  function showMessage(title, text) {
-    if (O && O.ui) O.ui.message({ title: title, text: text || '' });
-  }
   function scheduleRender() {
     if (renderTimer) return;
     renderTimer = setTimeout(function () {
       renderTimer = null;
       render();
     }, 0);
+  }
+
+  function setAssetSummary(state) {
+    var sm = root.WBAssetsApi.summarize(state);
+    assetSummary = '共 ' + sm.total + ' 个文件 · 待升版 ' + sm.dirty + ' · 待复核 ' + sm.lagEdges + ' 处';
+    assetLag = sm.lagEdges;
+  }
+  function refreshAssetSummary() {
+    if (assetScan) return;
+    var api = root.wbAssets;
+    var A = root.WBAssetsApi;
+    if (!api || !A) {
+      assetSummary = '文件档案库未就绪';
+      scheduleRender();
+      return;
+    }
+    assetScan = true;
+    Promise.resolve(api.scan(A.collectProjects(data()))).then(
+      function (res) {
+        assetScan = false;
+        if (res && res.ok && res.data) {
+          setAssetSummary(res.data);
+        } else {
+          assetSummary = '读取文件档案失败' + (res && res.error ? '：' + res.error : '');
+          assetLag = 0;
+        }
+        scheduleRender();
+      },
+      function (err) {
+        assetScan = false;
+        assetSummary = '读取文件档案失败' + (err && err.message ? '：' + err.message : '');
+        scheduleRender();
+      }
+    );
+  }
+  function assetsCardHtml() {
+    return (
+      '<section class="kn-card kn-assets">' +
+        '<div class="kn-card-head"><h3 class="kn-card-title">项目文件</h3><span class="kn-muted">' + esc(assetSummary || '正在读取文件档案…') + '</span></div>' +
+        '<div class="kn-assets-bar">' +
+          '<input class="kn-assets-q" type="search" data-asset-q placeholder="搜文件名、路径、备注、Word/Excel/PPT 正文…" aria-label="搜索项目文件" spellcheck="false">' +
+          '<button class="btn btn-primary" type="button" data-act="search-assets">搜索</button>' +
+          '<button class="btn" type="button" data-act="open-assets">全部文件与版本</button>' +
+          '<button class="btn kn-assets-lag" type="button" data-act="open-assets-lag"' + (assetLag > 0 ? '' : ' hidden') + '>只看待复核 ' + assetLag + '</button>' +
+        '</div>' +
+        '<p class="kn-muted kn-assets-note">版本、关联与关系图在项目管理页右下角「文件与版本」；这里可以跨项目找文件。</p>' +
+      '</section>'
+    );
+  }
+  function openAssetsPanel(mode) {
+    var UI = root.WBAssetsUI;
+    if (!UI) {
+      setError('文件与版本界面未就绪');
+      scheduleRender();
+      return;
+    }
+    var input = rootEl ? rootEl.querySelector('[data-asset-q]') : null;
+    var q = input ? input.value : '';
+    UI.open({
+      query: mode === 'search' ? q : '',
+      only: mode === 'lag' ? 'lag' : 'all',
+      onChange: function (state) {
+        if (!rootEl) return;
+        setAssetSummary(state);
+        scheduleRender();
+      },
+    });
+  }
+  function onKey(e) {
+    var t = e.target;
+    if (e.key === 'Enter' && t && t.matches && t.matches('[data-asset-q]')) {
+      e.preventDefault();
+      openAssetsPanel('search');
+    }
   }
 
   function statusHtml(st) {
@@ -176,6 +242,7 @@
       '<button class="btn" type="button" data-act="sync"' + (cfg.vaultPath ? '' : ' disabled') + '>立即同步</button>' +
       '<button class="btn btn-primary" type="button" data-act="open-vault"' + (cfg.vaultPath ? '' : ' disabled') + '>打开知识库</button>' +
       '</div></div>' +
+      assetsCardHtml() +
       '<section class="kn-card kn-status">' + statusHtml(st) + '</section>' +
       '<section class="kn-card kn-projects">' +
       '<div class="kn-card-head"><h3 class="kn-card-title">项目</h3><span class="kn-muted">共 ' + (((data() || {}).projects || []).length) + ' 个</span></div>' +
@@ -263,6 +330,9 @@
     else if (act === 'open-vault') openVault();
     else if (act === 'register-vault') registerVault();
     else if (act === 'open-note') openProject(node.getAttribute('data-id'));
+    else if (act === 'search-assets') openAssetsPanel('search');
+    else if (act === 'open-assets') openAssetsPanel('all');
+    else if (act === 'open-assets-lag') openAssetsPanel('lag');
   }
   function onInput(e) {
     if (std) std.handleInput(e);
@@ -301,14 +371,17 @@
       clickHandler = ctx.safe(onClick, 'knowledge:click');
       changeHandler = ctx.safe(onChange, 'knowledge:change');
       inputHandler = ctx.safe(onInput, 'knowledge:input');
+      keyHandler = ctx.safe(onKey, 'knowledge:key');
       rootEl.addEventListener('click', clickHandler);
       rootEl.addEventListener('change', changeHandler);
       rootEl.addEventListener('input', inputHandler);
+      rootEl.addEventListener('keydown', keyHandler);
       if (ctx.bus && typeof ctx.bus.on === 'function') {
         ctx.bus.on('store:changed', ctx.safe(scheduleRender, 'knowledge:store'), { owner: ctx.id });
       }
       bridge.loadConfig();
       scheduleRender();
+      refreshAssetSummary();
       ctx.log('知识库已挂载');
     },
     unmount: function () {
@@ -324,6 +397,7 @@
         if (clickHandler) rootEl.removeEventListener('click', clickHandler);
         if (changeHandler) rootEl.removeEventListener('change', changeHandler);
         if (inputHandler) rootEl.removeEventListener('input', inputHandler);
+        if (keyHandler) rootEl.removeEventListener('keydown', keyHandler);
         rootEl.classList.remove('mod-knowledge');
         rootEl.innerHTML = '';
       }
@@ -331,6 +405,8 @@
       clickHandler = null;
       changeHandler = null;
       inputHandler = null;
+      keyHandler = null;
+      assetScan = false;
       if (std) std.reset();
       std = null;
       bridge = null;

@@ -5,15 +5,10 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
   var O = root.WBOverlay;
   var KM = root.WBKnowledgeModel;
 
-  function el(tag, cls, text) {
-    var n = document.createElement(tag);
-    if (cls) n.className = cls;
-    if (text !== undefined) n.textContent = text;
-    return n;
-  }
   function errorText(res, fallback) {
     return (res && res.error) || fallback || '操作失败';
   }

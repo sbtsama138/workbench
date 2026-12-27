@@ -7,15 +7,10 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
   var O = root.WBOverlay;
   var M = root.WBProjectModel;
 
-  function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
 
   function open(opts) {
     var options = opts || {};

@@ -13,6 +13,7 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
   var O = root.WBOverlay;
   var M = root.WBProjectModel;
 
@@ -25,6 +26,7 @@
     { id: 'add-section', label: '添加版块' },
     { id: 'remove-section', label: '移除版块' },
     { id: 'open-root', label: '打开根目录' },
+    { id: 'assets', label: '文件与版本' },
     { id: 'settings', label: '设置' },
   ];
 
@@ -33,6 +35,7 @@
     'add-section': '../assets/icons/plus.png',
     'remove-section': '../assets/icons/minus.png',
     'open-root': '../assets/icons/folder.png',
+    assets: '../assets/icons/file.png',
     settings: '../assets/icons/settings.png',
   };
 
@@ -44,12 +47,6 @@
   var DRAG_DELAY_MS = 1000;
   var IGNORE_CLICK_MS = 300;
 
-  function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
 
   function itemById(id) {
     for (var i = 0; i < ITEMS.length; i++) {

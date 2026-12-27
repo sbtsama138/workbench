@@ -14,6 +14,7 @@
  */
 (function (root) {
   'use strict';
+  var esc = root.WBOverlay.esc;
 
   var LM = root.WBLifecycleModel;
   var ALERTS = root.WBLifecycleAlerts;
@@ -25,11 +26,6 @@
   var TICK_MIN_STEP_W = 34; // 多日日期标签（MM-DD）可读的最小格宽
   var TICK_STEPS = [1, 2, 3, 5, 7, 14, 30, 60, 90, 180, 365, 730, 1460, 3650];
 
-  function esc(v) {
-    return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
   function icon(name, cls) {
     return '<img class="lc-ico' + (cls ? ' ' + cls : '') + '" src="../assets/icons/' + name + '.png" alt="" draggable="false">';
   }

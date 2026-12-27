@@ -8,12 +8,8 @@
  */
 (function (root) {
   'use strict';
+  var esc = root.WBOverlay.esc;
 
-  function esc(v) {
-    return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
 
   function iconHtml(name, cls) {
     return '<img class="ex-ico' + (cls ? ' ' + cls : '') + '" src="../assets/icons/' + name + '.png" alt="" draggable="false">';

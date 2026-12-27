@@ -10,15 +10,10 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
   var O = root.WBOverlay;
   var M = root.WBProjectModel;
 
-  function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
 
   /** 勾选键与结算键同源：路径口径只在 model.pathKey 一处 */
   function itemKey(o) {

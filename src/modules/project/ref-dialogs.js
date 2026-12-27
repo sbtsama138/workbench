@@ -9,25 +9,12 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
   var O = root.WBOverlay;
+  var fieldRow = O.form.fieldRow;
   var WB = root.Workbench;
   var KM = root.WBKnowledgeModel;
 
-  function el(tag, cls, text) {
-    var n = document.createElement(tag);
-    if (cls) n.className = cls;
-    if (text !== undefined) n.textContent = text;
-    return n;
-  }
-  function fieldRow(label, control, errNode) {
-    var wrap = el('div', 'sf-row');
-    wrap.appendChild(el('label', 'sf-label', label));
-    var box = el('div', 'sf-control');
-    box.appendChild(control);
-    if (errNode) box.appendChild(errNode);
-    wrap.appendChild(box);
-    return wrap;
-  }
   function projectLabel(p) {
     var c = p && p.customer ? String(p.customer).trim() : '';
     return (p.name || '未命名项目') + (c ? '（' + c + '）' : '');

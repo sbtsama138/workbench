@@ -8,6 +8,7 @@
  */
 (function () {
   'use strict';
+  var esc = window.WBOverlay.esc;
   var WB = window.Workbench;
   var bus = WB.bus;
   var storage = WB.storage;
@@ -32,11 +33,6 @@
   };
   var handlers = null;
 
-  function esc(v) {
-    return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
   function data() { return storage.get() || {}; }
   function model() { return data(); }
   function projects() {
@@ -254,17 +250,48 @@
       draft.meetings = (Array.isArray(draft.meetings) ? draft.meetings : []).filter(function (x) { return x && x.id !== id; });
     }, 'calendar:meeting-delete');
   }
-  function openMeeting(meeting, presetDate) {
+  function attendeeHistory(excludeId) {
+    var P = window.WBCalendarAttendeeParse;
+    var seen = {};
+    var out = [];
+    meetings().forEach(function (m) {
+      if (!m || (excludeId && m.id === excludeId)) return;
+      var names = P ? P.splitNames(m.attendees) : [];
+      names.forEach(function (n) {
+        var k = String(n).toLowerCase().replace(/\s+/g, '');
+        if (!k || seen[k]) return;
+        seen[k] = true;
+        out.push(n);
+      });
+    });
+    return out;
+  }
+  function openMeeting(meeting, presetDate, extra) {
     if (!DLG) return;
-    DLG.open({
+    var opts = {
       meeting: meeting,
       projects: projects(),
       defaultDate: presetDate || state.selected,
       projectName: meeting && meeting.projectId ? projectName(meeting.projectId) : '',
+      attendeeHistory: attendeeHistory(meeting && meeting.id),
       onSave: function (value) { saveMeeting(value); },
       onDelete: function (id) { deleteMeeting(id); },
-    });
+    };
+    if (extra && typeof extra === 'object') {
+      if (extra.defaultStart) opts.defaultStart = extra.defaultStart;
+      if (extra.defaultType) opts.defaultType = extra.defaultType;
+      if (extra.defaultPlace) opts.defaultPlace = extra.defaultPlace;
+    }
+    DLG.open(opts);
   }
+  // 会议监测提示点「记录会议」→ 打开添加会议弹窗，预填检测到的开始时间 / 类型 / 平台名
+  window.addEventListener('wb-meeting-watch:record', function (e) {
+    var d = e && e.detail ? e.detail : {};
+    var ms = Number(d.startTs);
+    var dt = isFinite(ms) && ms > 0 ? M.localDateTime(new Date(ms)) : '';
+    var label = d.label || (d.platform === 'tencent' ? '腾讯会议' : d.platform === 'feishu' ? '飞书会议' : '');
+    openMeeting(null, dt ? dt.slice(0, 10) : state.selected, { defaultStart: dt, defaultType: 'video', defaultPlace: label });
+  });
   function exportFilteredMeetings() {
     var api = window.wbCalendar;
     if (!api || typeof api.exportMeetings !== 'function') {

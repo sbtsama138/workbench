@@ -1,4 +1,4 @@
-# 中文个人工作台 v0.4.0
+# 中文个人工作台 v0.4.1
 
 Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需命令行。
 
@@ -20,7 +20,8 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
   - 同名冲突逐个选覆盖或跳过；勾了「按日期分类存放文件」的版块会先落到 `标签路径\YYYYMMDD\`
   - 右键标签：改名、改绑路径、打开目录、查看历史、删除；历史按日期聚合 md 里带时间戳的条目（`#` / `##` 都认，兼容旧文件）
   - 目录失效的标签标红并可重选根目录；失效索引进 `orphanIndexes` 台账，清理弹窗里勾选后移入系统回收站，并给出失败明细
-  - 右下角 4 个纯图标按钮：添加版块、移除版块、打开根目录、设置，名称悬停显示；按住 1 秒进入拖拽排序（新建项目入口在顶部项目标签下拉里）
+  - 右下角 5 个纯图标按钮：添加版块、移除版块、打开根目录、文件与版本、设置，名称悬停显示；按住 1 秒进入拖拽排序（新建项目入口在顶部项目标签下拉里）
+  - **文件与版本**（档案库弹窗，与知识库页「项目文件」卡共用）：搜索框 + 项目筛选 + 全部 / 待升版 / 待复核；首次扫描把项目目录内置档为 `v1`，磁盘改动只标「有改动」，写备注后点「升版」才存新副本（内容相同拒绝）；旧版倒序可「取回」（先把当前未升版改动自动存一版再写回原文件）；关联四类「基于 / 引用 / 替代 / 交付给」，默认钉建立时对方版本（对方升版显示「落后 N 版」+「改到最新」）或跟最新版；「关系图」一圈展示一跳关系（最多 6 节点，可点节点跳文件）；档案库存数据目录 `assets/`（`state.json` + 按内容指纹去重副本），原文件不改名、不锁、不联网；改名/移动按旧版指纹认回；关键词检索覆盖文件名/路径/备注与 Word/Excel/PPT/常见文本正文（PDF 暂不抽），不含语义向量检索
 - **设置**（第 3 个模块）：
   - 工作台名称（最多 20 字）与**外观**：四套莫兰迪配色方案（A 晨雾蓝灰为默认，B 暖砂陶土 / C 鼠尾草 / D 藕荷备选）+ 明暗模式（浅色 / 深色 / 跟随系统），四套各配深色；点选立即预览，保存才落盘；原 RGB 自定义导航栏配色已取消
   - **标准目录树**（资源管理器：左树右详情双栏 + 顶部图标工具条）：默认单棵 `Default`（45 个目录）；最多 3 棵、至少 1 棵，名称 `^[A-Za-z][A-Za-z0-9]*$`（1–20 字符，大小写不敏感重名），结构（清洗排序后的目录集合、大小写不敏感）不能重复；左侧可展开树（folder 图标、折叠、选中高亮），右侧显示选中项详情与子项列表（添加子目录 / 重命名 / 删除）；可逐行添加子目录、重命名（子孙前缀自动联动）、连带删除子树；可上传本地文件夹扫描成新树（只新增，不改已有树）；顶部工具条：添加根目录 / 上传本地文件夹 / 设为当前生效 / 重命名选中项 / 删除选中项（不能删当前生效树，至少保留 1 棵）；切换当前生效树决定新建项目建哪些目录
@@ -33,11 +34,12 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 
 ## 目录
 
-- `main.js`：主进程，窗口生命周期、`store:*` / `wb-project:*` / `wb-tree:*` / `wb-settings:*` / `wb-knowledge:*` IPC 与 `workbench://` 协议
-- `preload.js`：contextBridge 暴露 `wbHost`（数据读写）、`wbProject`（文件层能力 + `pickTreeFolder` / `defaultTreeSeed` + `dirsHaveFiles` + `getDroppedPath`）、`wbSettings`（`exportFile` / `importFile`）、`wbTray`（悬浮球）与 `wbKnowledge`（知识库）
+- `main.js`：主进程，窗口生命周期、`store:*` / `wb-project:*` / `wb-tree:*` / `wb-settings:*` / `wb-knowledge:*` / `wb-assets:*` IPC 与 `workbench://` 协议（文件档案库经 `createAssetManager` 接线）
+- `preload.js`：contextBridge 暴露 `wbHost`（数据读写）、`wbProject`（文件层能力 + `pickTreeFolder` / `defaultTreeSeed` + `dirsHaveFiles` + `getDroppedPath`）、`wbSettings`（`exportFile` / `importFile`）、`wbTray`（悬浮球）、`wbKnowledge`（知识库）与 `wbAssets`（文件档案库：scan / bump / restore / addRef / removeRef / catchUpRef / reveal）
 - `lib/store.js`：本地数据读写（v4）、校验、旧版（v1/v2/v3 → v4）清旧项目仅留设置、画布坐标清洗
 - `lib/project-fs.js`：主进程文件能力（建树、索引 md、批量移动、回收站，均可注入替身）
 - `lib/dir-files.js`：目录文件状态批量探测 `dirsHaveFiles(rootPath, relPaths)`（files/empty/missing/error，安全边界、忽略隐藏与 Thumbs.db/desktop.ini、不跟随符号链接、异步限额）
+- `lib/asset-model.js` / `asset-fs.js` / `asset-text.js` / `asset-store.js` / `asset-manager.js`：项目文件档案库（独立存 `<数据目录>/assets/`：`state.json` 索引 + `blobs/<前两位>/<sha256>` 按内容去重；扫描建档 `v1`、改动静默标脏、手动升版、取回先自动保存当前改动、改名按任一旧版指纹认回、关联 `pin`/`latest` 与落后计算、正文抽取 docx/pptx/xlsx/txt 等，PDF 不抽；`wb-assets:*` IPC 仅主窗口）
 - `lib/tree-preset.js`：标准目录树规则（normDirs / 树名 / 结构判重 / ≤3 / 种子 Default 树）唯一口径
 - `lib/tree-scan.js`：本地目录扫描成标准目录树（跳过隐藏/依赖/符号链接，上限截断）
 - `lib/settings-io.js`：设置文件导出 / 导入的主进程文件层（保存/打开对话框、8MB 限制、拒绝 UTF-16、支持 UTF-8 BOM、临时文件原子替换；fs/dialog 可注入）
@@ -71,6 +73,7 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
   - `module.js`：模块入口、事件委托、拖后点击抑制、接线导航（含主机厂增删）/侧栏/pin/drag/files 与渲染
   - `src/core/clock.js`：侧栏左下角日期（#sidebar-date，跨零点刷新）
   - `src/lifecycle.css`：首页样式（三栏布局 + 导航栏 + 甘特图 + pin 轨/气泡 + 右侧卡片与待办；含共享 `lc-form` 表单类，16949 弹窗复用）
+- `src/modules/project/assets-api.js` / `assets-views.js` / `assets-graph.js` / `assets-ui.js`（+ `src/assets.css`）：文件与版本面板（项目管理页第 5 个按钮「文件与版本」与知识库页「项目文件」卡共用；搜索/项目筛选/全部·待升版·待复核/版本记录/关联与被关联/关系图）
 - `src/modules/project/`：项目管理模块
   - `module.js`：骨架、项目切换、标签增删改、设置与清理入口（拖放已拆到 `drop.js`）
   - `drop.js`：拖文件归档（拖放闸门、冲突处理、批量移动、统计文案）
@@ -128,8 +131,9 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 ```bash
 npm install         # 顺带装好 Git 钩子（.githooks：提交跑 check、推送跑 verify）
 npm start
-npm run check       # 纯 Node 快测：生命周期模型与旧键迁移 + 首页增强纯逻辑 + 文件/预设/目录树/设置文件/外观/导航排序/行数棘轮/原生对话框禁用等 20 个脚本
-npm run verify      # 快测 + 十一组真实 Electron 冒烟（首页甘特图 / 项目 / 预设 / 目录树与设置文件 / 16949 检查表 / 首页目录文件标识 / 首页项目导航栏 / 首页增强 / 日历 / 知识库 / 导航排序与外观），推送前跑一次
+npm run check       # 纯 Node 快测：生命周期模型/首页增强/文件层/目录树/设置文件/外观/导航排序/行数棘轮/原生对话框禁用/参会人截图识别/会议监测(窗口信号/托盘气泡)/文件档案库等 25 个脚本
+npm run check:assets  # 只跑项目文件档案库检查（scripts/asset-check.js）
+npm run verify      # 快测 + 十二组真实 Electron 冒烟（首页甘特图 / 项目 / 预设 / 目录树与设置文件 / 16949 检查表 / 首页目录文件标识 / 首页项目导航栏 / 首页增强 / 日历 / 知识库 / 导航排序与外观 / 文件与版本），推送前跑一次
 npm run smoke       # 只跑首页阶段甘特图冒烟；真实 Electron、临时目录
 npm run smoke:project  # 只跑项目流程冒烟；真实 Electron、临时目录
 npm run smoke:preset   # 只跑新建项目预设冒烟；真实 Electron、临时目录
@@ -139,7 +143,8 @@ npm run smoke:files    # 只跑首页交付物关联目录按钮与目录文件�
 npm run smoke:nav      # 只跑首页左侧项目导航栏冒烟
 npm run smoke:insights # 只跑首页增强冒烟（冻结/自动进度/侧栏/待办/pin/阶段互换）
 npm run smoke:nav-order # 只跑左侧功能导航栏排序与设置页外观冒烟
-npm run check:fs       # 只跑文件层检查；npm run check:size 只跑行数棘轮
+npm run smoke:assets   # 只跑项目文件与版本（档案库 + 面板 + 关系图）冒烟
+npm run check:fs       # 只跑文件层检查；npm run check:size 只跑行数棘轮；npm run check:assets 只跑文件档案库
 ```
 
 全部测试都用临时目录，不会碰真实的 `%APPDATA%\Workbench` 数据。
@@ -149,7 +154,7 @@ npm run check:fs       # 只跑文件层检查；npm run check:size 只跑行数
 | 层 | 触发 | 内容 |
 | --- | --- | --- |
 | 本地提交前 | `git commit` → `.githooks/pre-commit` | `npm run check`（纯 Node 快测） |
-| 本地推送前 | `git push` → `.githooks/pre-push` | `npm run verify`（快测 + 十一组 Electron 冒烟，含 `home-files-smoke.js`、`home-nav-smoke.js`、`home-insights-smoke.js`、`nav-order-smoke.js`） |
+| 本地推送前 | `git push` → `.githooks/pre-push` | `npm run verify`（快测 + 十二组 Electron 冒烟，含 `home-files-smoke.js`、`home-nav-smoke.js`、`home-insights-smoke.js`、`nav-order-smoke.js`、`assets-smoke.js`） |
 | 远端 | `.github/workflows/verify.yml` | `windows-latest` 跑 `npm run check`，推送/PR 触发 |
 
 钩子的 `core.hooksPath` 是本地配置、不随仓库传播，所以由 `scripts/install-hooks.js` 挂在 npm 的 `prepare` 上，`npm install` / `npm ci` 后自动生效。急用可 `git commit --no-verify` / `git push --no-verify` 跳过。
@@ -188,6 +193,7 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm run pack
 
 - **v1/v2/v3 → v4**：旧版内置三版块与旧项目结构整体退场。只保留用户设置（`appName / appearance / newProjectPreset / mindmap / settings.project.dockOrder / layout` 等）并补 v4 默认值（空预设、`standardTrees` 默认种子），`projects` 清空为 `[]`、`activeProjectId` 置 `''`；旧全局版块排序/显隐字段清除
 - **v4 数据**：只做防御性清洗（设置默认值、画布坐标/尺寸/连线静默修正、`settings.template16949` 旧键迁移与补齐并剥离 `req`、每个项目补 `customer`/`status`/`refs` 默认并迁移 `lifecycle` 阶段日期/颜色、条目 `start/end/status` 与 `pins`、顶层 `todos` 与 `customers` 缺失补 `[]` 并规范化），不丢项目；`standardTrees` / 预设结构损坏时由 `migrate` 兜底补齐
+- **项目文件档案库（独立目录）**：数据目录下 `assets/state.json`（`version: 1`，资产 / 版本 / 关联索引）与 `assets/blobs/<hash 前两位>/<sha256>`（按内容去重副本）；不进 `workbench-data.json`、`validateShape` 或 `DATA_VERSION`，也不随设置文件导出。
 - **知识库配置（独立文件）**：数据目录下 `knowledge-prefs.json`，`{ vaultPath, autoSync, lastSyncAt, projectFolders }`（不进 `workbench-data.json`、不进 `validateShape`）；知识库笔记默认生成在用户选择的仓库目录，`.obsidian/app.json` 仅在缺失时创建，不覆盖用户已有 Obsidian 配置
 - **项目 `lifecycle`**：`{ stages:[{ id, name, start, end, color }], groups:[{id,code,name}], items:[{ id, groupId, name, desc, start, end, status, path }], pins:[{ date, name, done }] }`（`path` 为相对目录，旧项目缺省补 `''`；`pins` 旧项目缺省补 `[]`，每个日期最多一个，非法日期/空名丢弃、重复保留第一个、按 `date` 排序、`done` 仅严格 true 为真）
   - `stages[].start/end` 为 `YYYY-MM-DD` 本地日期（含端点、`end >= start`、跨度 ≤3660 天），`color` 为 `#rrggbb`（缺失/非法按阶段自然顺序补色板默认色）；阶段按起止日期自然排序，旧项目缺日期时按今天为锚补齐默认 6 段 × 14 天并落盘（幂等）；当前阶段不持久化，由今天自动判定

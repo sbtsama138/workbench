@@ -8,42 +8,19 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
 
   var O = root.WBOverlay;
+  var errNode = O.form.errNode;
+  var showErr = O.form.showErr;
+  var fieldRow = O.form.fieldRow;
   var NP = root.WBNewProjectPresetModel;
 
-  function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
 
   function press(node, fn) {
     if (node.tagName === 'BUTTON') node.type = 'button';
     O.pressClick(node, fn);
     return node;
-  }
-
-  function errNode() {
-    var node = el('div', 'proj-field-err');
-    node.hidden = true;
-    return node;
-  }
-
-  function showErr(node, text) {
-    node.textContent = text || '';
-    node.hidden = !text;
-  }
-
-  function fieldRow(labelText, control, errorNode) {
-    var wrap = el('div', 'sf-row');
-    wrap.appendChild(el('label', 'sf-label', labelText));
-    var box = el('div', 'sf-control');
-    box.appendChild(control);
-    if (errorNode) box.appendChild(errorNode);
-    wrap.appendChild(box);
-    return wrap;
   }
 
   function closeCancel(dialog) {

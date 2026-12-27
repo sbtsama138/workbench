@@ -6,20 +6,13 @@
  * 验证：日历模块挂载（月历 7 列、今天高亮、事件 chip）；台账列表与搜索/类型/项目/状态筛选；
  *       添加会议 → 落盘 → 列表/月历可见 → 编辑改纪要 → 单条导出（主进程 IPC 桩收到 Markdown）→
  *       删除会议二次确认；批量导出筛选会议；待办次日归档（首页侧栏不显示、日历仍可搜索）；
+ *       参会人「截图识别」入口与弹窗流程（截屏失败提示 → 框选 → 确认清单/未入会警告 → 合并进参会人）；
+ *       会议开始监测提示（主进程事件 → 检测到会议确认框 → 记录会议切日历预填开始/类型/地点；忽略与结束事件不落盘）；
  *       交付物/标记完成情况标签（按时 / 超期 N 天）；子版块新增/改名/标签归入/删除回主版块。
  * 运行：node scripts/calendar-smoke.js
  */
 require('./smoke-stdio');
-if (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE) {
-  const { spawn } = require('node:child_process');
-  const pathMod = require('node:path');
-  const electron = require('electron');
-  const env = Object.assign({}, process.env);
-  delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(electron, [pathMod.join(__dirname, 'calendar-smoke.js')], { stdio: 'inherit', env: env });
-  child.on('exit', (code) => process.exit(code === null ? 1 : code));
-  return;
-}
+if (require('./smoke-stdio').relaunch(__filename)) return;
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -124,6 +117,26 @@ ipcMain.handle('wb-calendar:export-meetings', async (_e, payload) => {
   exportCalls.push({ kind: 'batch', payload });
   return { ok: true, dir: 'D:\\导出', count: (payload.files || []).length };
 });
+const ocrShot = {
+  ok: true,
+  token: 'cap_smoke_1',
+  dataUrl: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600"><rect width="1000" height="600" fill="#ffffff"/></svg>'),
+  width: 1000,
+  height: 600,
+};
+const ocrLines = ['参 会 人', '全 部 （ 5 ）', '张 三 （ 我 ） 主 持 人', '王 五', 'Alice Wang', '未 入 会 (1)', '赵 七'];
+const ocrHintLines = ['李 思 （ 我 ） 主 持 人'];
+let ocrMode = 'ok';
+let ocrCalls = [];
+ipcMain.handle('wb-calendar:ocr-capture', async () => {
+  ocrCalls.push({ kind: 'capture' });
+  if (ocrMode === 'capfail') return { ok: false, error: '系统未安装中文 OCR 语言包：请在设置中安装' };
+  return ocrShot;
+});
+ipcMain.handle('wb-calendar:ocr-recognize', async (_e, payload) => {
+  ocrCalls.push({ kind: 'recognize', payload });
+  return { ok: true, engine: 'windows-ocr', lang: 'zh-Hans-CN', lines: ocrMode === 'hint' ? ocrHintLines : ocrLines };
+});
 
 app.whenReady().then(async () => {
   win = new BrowserWindow({ width: 1440, height: 900, show: false, webPreferences: { preload: path.join(__dirname, '..', 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false } });
@@ -210,15 +223,104 @@ app.whenReady().then(async () => {
   await clickDlgPrimary();
   await sleep(120);
   check('会议结束早于开始：弹窗内拦截并提示', (await dlgErr()).indexOf('结束时间不能早于开始时间') !== -1, await dlgErr());
+
+  // 4.1 参会人截图识别：入口按钮 → 截屏失败提示 → 框选 → 确认清单 → 写回参会人
+  ocrMode = 'capfail';
+  await click('.wb-dialog .att-ocr-btn');
+  const ocrFailErr = await waitFor(async () => { const t = await dlgErr(); return t.indexOf('中文 OCR 语言包') !== -1 ? t : null; }, 3000);
+  check('截图识别失败：会议弹窗内提示原因且不关闭弹窗', !!ocrFailErr && (await dlgTitle()) === '添加会议', ocrFailErr);
+  ocrMode = 'ok';
+  await click('.wb-dialog .att-ocr-btn');
+  const cropOpen = await waitFor(async () => (await count('.att-ocr-canvas .att-ocr-shot')) === 1 && (await dlgTitle()) === '截图识别参会人', 4000);
+  const cropInit = await run("(function(){ var ds=document.querySelectorAll('.wb-dialog'); var d=ds[ds.length-1]; var b=[].slice.call(d.querySelectorAll('.wb-dialog-foot button')); return { labels:b.map(function(x){ return x.textContent.trim(); }), disabled:b[2] ? b[2].disabled : null }; })()");
+  check('点「截图识别」弹出框选弹窗：显示截图，初始禁用「识别选中区域」', !!cropOpen && cropInit.labels.join(',') === '取消,重新截图,识别选中区域' && cropInit.disabled === true, JSON.stringify(cropInit));
+  await waitFor(async () => run("(function(){ var i=document.querySelector('.att-ocr-shot'); if(!i) return false; var r=i.getBoundingClientRect(); return r.width>0 && i.naturalWidth===1000; })()"), 3000);
+  const dragInfo = await run("(function(){ var c=document.querySelector('.att-ocr-canvas'); var img=c.querySelector('.att-ocr-shot'); var r=img.getBoundingClientRect(); function pe(t,x,y){ c.dispatchEvent(new PointerEvent(t,{bubbles:true,cancelable:true,button:0,pointerId:1,clientX:x,clientY:y})); } pe('pointerdown', r.left+20, r.top+20); pe('pointermove', r.left+220, r.top+160); pe('pointerup', r.left+220, r.top+160); return { w:r.width, h:r.height }; })()");
+  await sleep(80);
+  const cropAfterDrag = await run("(function(){ var ds=document.querySelectorAll('.wb-dialog'); var d=ds[ds.length-1]; var b=[].slice.call(d.querySelectorAll('.wb-dialog-foot button')); var sel=d.querySelector('.att-ocr-sel'); var st=d.querySelector('.att-ocr-status'); return { disabled:b[2].disabled, selShown:!!sel && !sel.hidden, selW: sel ? sel.style.width : '', status: st ? st.textContent : '' }; })()");
+  check('拖拽框选成员列表后启用识别并显示选区', !!dragInfo && cropAfterDrag.disabled === false && cropAfterDrag.selShown && cropAfterDrag.selW !== '' && cropAfterDrag.status.indexOf('已框选') !== -1, JSON.stringify({ dragInfo, cropAfterDrag }));
+  await clickDlgPrimary();
+  const resOpen = await waitFor(async () => (await dlgTitle()) === '确认参会人' ? true : null, 5000);
+  const resInfo = await run("(function(){ var items=[].slice.call(document.querySelectorAll('.att-ocr-item')); return { names:items.map(function(r){ return r.querySelector('.att-ocr-name').value + '|' + r.querySelector('.att-ocr-cb').checked; }), warn:(document.querySelector('.att-ocr-warn')||{}).textContent||'', skipped:(document.querySelector('.att-ocr-skipped summary')||{}).textContent||'' }; })()");
+  const recCall = ocrCalls.filter((c) => c.kind === 'recognize')[0] || null;
+  check('识别请求带截图 token 并按显示比例把选区换算为原图像素', !!recCall && recCall.payload.token === 'cap_smoke_1' && Math.abs(recCall.payload.rect.width - Math.round(200 * 1000 / dragInfo.w)) <= 1 && recCall.payload.rect.height > 0, JSON.stringify(recCall && recCall.payload));
+  check('确认清单列出候选并默认勾选（已存在者不勾），带未入会警告与未纳入行折叠', !!resOpen && resInfo.names.join(',') === '张三|false,王五|true,Alice Wang|true,赵七|true' && resInfo.warn.indexOf('未入会') !== -1 && resInfo.skipped === '未纳入的行（3）', JSON.stringify(resInfo));
+  await run("(function(){ var rows=[].slice.call(document.querySelectorAll('.att-ocr-item')); var hit=rows.filter(function(r){ return r.querySelector('.att-ocr-name').value==='赵七'; })[0]; if(!hit) return false; hit.querySelector('.att-ocr-cb').click(); return true; })()");
+  await sleep(60);
+  const afterUncheck = await run("(function(){ var ds=document.querySelectorAll('.wb-dialog'); var d=ds[ds.length-1]; var b=[].slice.call(d.querySelectorAll('.wb-dialog-foot button')); var last=b[b.length-1]; return { label:last.textContent, disabled:last.disabled }; })()");
+  check('取消勾选未入会者后确认按钮数量同步为 2', afterUncheck.label === '确认添加（2）' && afterUncheck.disabled === false, JSON.stringify(afterUncheck));
+  await clickDlgPrimary();
+  const backToDialog = await waitFor(async () => (await dlgTitle()) === '添加会议' ? true : null, 3000);
+  const attAfterOcr = await run("(function(){ var n=document.querySelector('.wb-dialog .att-row .lc-input'); return n ? n.value : ''; })()");
+  check('确认后回到会议弹窗：「参会人」合并去重追加（保留原名单、不含未勾选的赵七）', !!backToDialog && attAfterOcr === '张三、李四、王五、Alice Wang', JSON.stringify({ backToDialog, attAfterOcr }));
+
   await run("(function(){ var ns=document.querySelectorAll('.wb-dialog .lc-input'); ns[2].value=" + JSON.stringify(today + 'T11:00') + "; return true; })()");
   await clickDlgPrimary();
   const savedMeeting = await waitFor(async () => { const ms = disk().meetings || []; return ms.length === 1 && ms[0].title === '客户评审会' ? ms[0] : null; }, 4000);
-  check('会议保存落盘：标题/类型/时间/地点/参会人/关联项目/纪要齐全', !!savedMeeting && savedMeeting.type === 'video' && savedMeeting.start === today + ' 10:00' && savedMeeting.end === today + ' 11:00' && savedMeeting.place === '腾讯会议' && savedMeeting.attendees === '张三、李四' && savedMeeting.projectId === 'p1' && savedMeeting.notes === '确认 DFM 节点' && !!savedMeeting.notesAt && !!savedMeeting.createdAt, JSON.stringify(savedMeeting));
+  check('会议保存落盘：标题/类型/时间/地点/参会人（含截图识别追加）/关联项目/纪要齐全', !!savedMeeting && savedMeeting.type === 'video' && savedMeeting.start === today + ' 10:00' && savedMeeting.end === today + ' 11:00' && savedMeeting.place === '腾讯会议' && savedMeeting.attendees === '张三、李四、王五、Alice Wang' && savedMeeting.projectId === 'p1' && savedMeeting.notes === '确认 DFM 节点' && !!savedMeeting.notesAt && !!savedMeeting.createdAt, JSON.stringify(savedMeeting));
   await sleep(160);
   const meetingRows = await run("[].slice.call(document.querySelectorAll('.cal-list .cal-row')).filter(function(r){ return (r.querySelector('.cal-row-title')||{}).textContent === '客户评审会'; }).map(function(r){ return (r.querySelector('.cal-row-status')||{}).textContent; })");
   check('会议出现在日历台账列表（已写纪要）', meetingRows.length === 1 && meetingRows[0] === '已写纪要', JSON.stringify(meetingRows));
 
-  // 5. 搜索纪要正文 / 参会人命中会议
+  // 4.2 参会人截图识别：按历史参会人给出建议名（不静默替换，可还原原文；取消不改参会人）
+  ocrMode = 'hint';
+  await click('[data-act="add-meeting"]');
+  await waitFor(async () => (await dlgTitle()) === '添加会议', 3000);
+  await click('.wb-dialog .att-ocr-btn');
+  const hintCrop = await waitFor(async () => (await dlgTitle()) === '截图识别参会人' && (await count('.att-ocr-canvas .att-ocr-shot')) === 1 ? true : null, 4000);
+  await waitFor(async () => run("(function(){ var i=document.querySelector('.att-ocr-shot'); if(!i) return false; var r=i.getBoundingClientRect(); return r.width>0 && i.naturalWidth===1000; })()"), 3000);
+  await run("(function(){ var c=document.querySelector('.att-ocr-canvas'); var img=c.querySelector('.att-ocr-shot'); var r=img.getBoundingClientRect(); function pe(t,x,y){ c.dispatchEvent(new PointerEvent(t,{bubbles:true,cancelable:true,button:0,pointerId:1,clientX:x,clientY:y})); } pe('pointerdown', r.left+20, r.top+20); pe('pointermove', r.left+220, r.top+160); pe('pointerup', r.left+220, r.top+160); return true; })()");
+  await sleep(60);
+  await clickDlgPrimary();
+  const hintOpen = await waitFor(async () => (await dlgTitle()) === '确认参会人' ? true : null, 5000);
+  const hintInfo = await run("(function(){ var ds=document.querySelectorAll('.wb-dialog'); var d=ds[ds.length-1]; var r=d.querySelector('.att-ocr-item'); if(!r) return null; var rv=r.querySelector('.att-ocr-revert'); return { value:r.querySelector('.att-ocr-name').value, tag:(r.querySelector('.att-ocr-tag')||{}).textContent||'', revert:rv ? rv.textContent : '', checked:r.querySelector('.att-ocr-cb').checked, footer:[].slice.call(d.querySelectorAll('.wb-dialog-foot button')).map(function(b){ return b.textContent.trim(); }).join(',') }; })()");
+  check('OCR 候选按历史参会人建议全名（标历史匹配、带原文按钮、默认勾选）', !!hintCrop && !!hintOpen && !!hintInfo && hintInfo.value === '李四' && hintInfo.tag === '历史匹配' && hintInfo.revert === '原文' && hintInfo.checked === true && hintInfo.footer === '全选,全不选,取消,确认添加（1）', JSON.stringify(hintInfo));
+  const hintRevert = await run("(function(){ var ds=document.querySelectorAll('.wb-dialog'); var d=ds[ds.length-1]; var rv=d.querySelector('.att-ocr-item .att-ocr-revert'); if(!rv) return null; rv.click(); var r=d.querySelector('.att-ocr-item'); return { value:r.querySelector('.att-ocr-name').value, tag:(r.querySelector('.att-ocr-tag')||{}).textContent||'', btn:rv.textContent }; })()");
+  check('点「原文」还原 OCR 误识（李思）且不再标历史匹配，按钮变「建议」', !!hintRevert && hintRevert.value === '李思' && hintRevert.tag === '待添加' && hintRevert.btn === '建议', JSON.stringify(hintRevert));
+  await clickDlgBtn('取消');
+  const hintBack = await waitFor(async () => (await dlgTitle()) === '添加会议' ? true : null, 3000);
+  const hintAtt = await run("(function(){ var n=document.querySelector('.wb-dialog .att-row .lc-input'); return n ? n.value : ''; })()");
+  check('取消确认弹窗不改会议参会人', !!hintBack && hintAtt === '', JSON.stringify({ hintBack, hintAtt }));
+  await clickDlgBtn('取消');
+  await waitFor(async () => (await count('.wb-dialog')) === 0, 3000);
+  ocrMode = 'ok';
+
+  // 4.3 会议开始监测提示：主进程事件 → 确认框 → 切回日历并预填添加会议；忽略/结束不落盘
+  const watchStartMs = new Date(today + 'T14:05:00').getTime();
+  await run("window.Workbench.kernel.open('home')");
+  await sleep(120);
+  win.webContents.send('wb-meeting-watch:event', { type: 'start', platform: 'feishu', label: '飞书会议', exe: 'Feishu.exe', startTs: watchStartMs, detectedTs: Date.now() });
+  const watchPrompt = await waitFor(async () => (await dlgTitle()) === '检测到会议' ? run("(function(){ var ds=document.querySelectorAll('.wb-dialog'); var d=ds[ds.length-1]; var msg=d.querySelector('.proj-confirm-msg'); return { msg:msg ? msg.textContent : '', btns:[].slice.call(d.querySelectorAll('.wb-dialog-foot button')).map(function(b){ return b.textContent.trim(); }).join(',') }; })()") : null, 4000);
+  check('检测到会议事件弹出确认框：含平台与约开始时间，按钮「忽略 / 记录会议」', !!watchPrompt && watchPrompt.msg.indexOf('飞书会议') !== -1 && watchPrompt.msg.indexOf('14:05') !== -1 && watchPrompt.btns === '忽略,记录会议', JSON.stringify(watchPrompt));
+  await clickDlgBtn('记录会议');
+  const watchAdd = await waitFor(async () => (await dlgTitle()) === '添加会议' ? run("(function(){ var ns=document.querySelectorAll('.wb-dialog .lc-input'); var ss=document.querySelectorAll('.wb-dialog .lc-select'); var m=document.querySelector('.mod-calendar'); return { start:ns[1] ? ns[1].value : '', end:ns[2] ? ns[2].value : '', place:ns[3] ? ns[3].value : '', type:ss[0] ? ss[0].value : '', calVisible: !!m && !m.closest('[hidden]') }; })()") : null, 4000);
+  check('点「记录会议」切回日历并打开添加会议：开始 14:05 / 结束 15:05 / 视频会议 / 地点「飞书会议」', !!watchAdd && watchAdd.calVisible && watchAdd.start === today + 'T14:05' && watchAdd.end === today + 'T15:05' && watchAdd.type === 'video' && watchAdd.place === '飞书会议', JSON.stringify(watchAdd));
+  await clickDlgBtn('取消');
+  await waitFor(async () => (await count('.wb-dialog')) === 0, 3000);
+  win.webContents.send('wb-meeting-watch:event', { type: 'start', platform: 'tencent', label: '腾讯会议', exe: 'wemeetapp.exe', startTs: watchStartMs, detectedTs: Date.now() });
+  const watchPrompt2 = await waitFor(async () => (await dlgTitle()) === '检测到会议' ? true : null, 4000);
+  await clickDlgBtn('忽略');
+  await waitFor(async () => (await count('.wb-dialog')) === 0, 3000);
+  await sleep(120);
+  const watchAfterIgnore = await run("(function(){ var ms=(window.Workbench.storage.get()||{}).meetings || []; return { count:ms.length, dlg:(document.querySelector('.wb-dialog-title')||{}).textContent || '' }; })()");
+  check('点「忽略」不打开会议弹窗、不新增会议（事件只提示不落盘）', !!watchPrompt2 && watchAfterIgnore.dlg === '' && watchAfterIgnore.count === 1, JSON.stringify(watchAfterIgnore));
+  win.webContents.send('wb-meeting-watch:event', { type: 'end', platform: 'feishu', exe: 'Feishu.exe', startTs: watchStartMs, endTs: watchStartMs + 600000, durationMs: 600000 });
+  await sleep(160);
+  check('会议结束事件当前不弹窗（收尾留后续阶段）', (await count('.wb-dialog')) === 0, await dlgTitle());
+  win.webContents.send('wb-meeting-watch:event', { type: 'start', platform: 'feishu', label: '飞书会议', exe: 'Feishu.exe', startTs: watchStartMs, detectedTs: Date.now(), viaBalloon: true });
+  await sleep(160);
+  check('未聚焦走托盘气泡时（viaBalloon）：渲染层不再弹页内确认框，避免点击气泡后重复提示', (await count('.wb-dialog')) === 0, await dlgTitle());
+  await run("window.Workbench.kernel.open('home')");
+  await sleep(120);
+  win.webContents.send('wb-meeting-watch:record', { startTs: watchStartMs, platform: 'tencent', label: '腾讯会议' });
+  const recAdd = await waitFor(async () => (await dlgTitle()) === '添加会议' ? run("(function(){ var ns=document.querySelectorAll('.wb-dialog .lc-input'); var ss=document.querySelectorAll('.wb-dialog .lc-select'); var m=document.querySelector('.mod-calendar'); return { start:ns[1] ? ns[1].value : '', end:ns[2] ? ns[2].value : '', place:ns[3] ? ns[3].value : '', type:ss[0] ? ss[0].value : '', calVisible: !!m && !m.closest('[hidden]') }; })()") : null, 4000);
+  check('点击托盘气泡的 record 请求（preload → 渲染层）：切回日历并直接打开添加会议预填 开始 14:05 / 视频会议 / 地点「腾讯会议」', !!recAdd && recAdd.calVisible && recAdd.start === today + 'T14:05' && recAdd.end === today + 'T15:05' && recAdd.type === 'video' && recAdd.place === '腾讯会议', JSON.stringify(recAdd));
+  await clickDlgBtn('取消');
+  await waitFor(async () => (await count('.wb-dialog')) === 0, 3000);
+
+  // 5. 搜索纪要正文 / 参会人命中会议（重挂载后日历回到月历视图，先切回台账列表）
+  await click('[data-act="view-list"]');
+  await sleep(120);
   await setVal('.cal-search', 'dfm 节点');
   await sleep(120);
   const noteHits = await run("[].slice.call(document.querySelectorAll('.cal-list .cal-row .cal-row-title')).map(function(x){ return x.textContent; })");

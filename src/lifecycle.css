@@ -16,7 +16,6 @@
 
 /* ---------- 表头左上角项目信息 + 底部操作 ---------- */
 .lc-ico { width: 20px; height: 20px; flex: 0 0 auto; object-fit: contain; opacity: 0.68; }
-.lc-caret { opacity: 0.5; }
 .lc-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; flex: 0 0 auto; }
 
 /* ---------- 甘特卡片 ---------- */

@@ -13,18 +13,13 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
 
   var O = root.WBOverlay;
   var TM = root.WBTreeModel;
   var D = root.WBTreeUIDialogs;
   var V = root.WBTreeView;
 
-  function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
 
   function iconEl(name, cls) {
     var img = el('img', 'ex-ico' + (cls ? ' ' + cls : ''));

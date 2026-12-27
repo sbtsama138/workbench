@@ -11,23 +11,14 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
+  var esc = root.WBOverlay.esc;
 
   var O = root.WBOverlay;
   var CFG = root.WBLifecycleConfig;
 
-  function esc(v) {
-    return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
   function iconHtml(name, cls) {
     return '<img class="ex-ico' + (cls ? ' ' + cls : '') + '" src="../assets/icons/' + name + '.png" alt="" draggable="false">';
-  }
-  function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
   }
   function listOf(state) {
     if (Array.isArray(state)) return state;

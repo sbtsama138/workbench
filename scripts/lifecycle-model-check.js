@@ -432,6 +432,7 @@ function main() {
   const uiSandbox = { WBLifecycleModel: LM };
   uiSandbox.window = uiSandbox;
   vm.createContext(uiSandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'src', 'core', 'overlay.js'), 'utf8'), uiSandbox);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'src', 'modules', 'home', 'lifecycle-ui.js'), 'utf8'), uiSandbox);
   const UI = uiSandbox.WBLifecycleUI;
   ok('lifecycle-ui 在 vm 中导出 buildTimeline', !!(UI && typeof UI.buildTimeline === 'function'));

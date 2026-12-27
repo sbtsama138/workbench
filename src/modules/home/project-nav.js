@@ -12,22 +12,13 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
+  var esc = root.WBOverlay.esc;
   var M = root.WBHomeProjectNavModel;
   var O = root.WBOverlay;
 
-  function esc(v) {
-    return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
   function chevron(open) {
     return '<img class="pn-group-chev' + (open ? ' is-open' : '') + '" src="../assets/icons/chevron-down.png" alt="" draggable="false">';
-  }
-  function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
   }
 
   function create(opts) {

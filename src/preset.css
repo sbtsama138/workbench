@@ -186,7 +186,6 @@
 .kn-status-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 10px; border-top: 1px dashed var(--line-soft); }
 .kn-check { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; font-size: 12px; color: var(--text-2); cursor: pointer; }
 .kn-check input { width: 14px; height: 14px; accent-color: var(--brand); }
-.kn-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 16px; align-items: start; }
 .kn-proj-list { display: flex; flex-direction: column; gap: 8px; }
 .kn-proj { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: var(--panel-2); border: 1px solid var(--line-soft); border-radius: 10px; }
 .kn-proj-main { min-width: 0; }
@@ -195,7 +194,6 @@
 .kn-proj-acts { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
 .kn-empty { padding: 10px 12px; font-size: 12px; line-height: 1.6; color: var(--text-3); background: var(--panel-2); border: 1px dashed var(--line); border-radius: 8px; }
 .kn-static { padding: 5px 2px; font-size: 13px; color: var(--text); }
-.kn-textarea { min-height: 64px; resize: vertical; }
 
 /* ---------- 知识库 · 标准件库 ---------- */
 .kn-std { gap: 10px; }

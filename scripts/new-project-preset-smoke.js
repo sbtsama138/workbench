@@ -12,19 +12,7 @@
  */
 
 // 纯 node 启动时自举成真实 electron 进程（与 scripts/project-flow-smoke.js 同一处理）
-if (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE) {
-  const { spawn } = require('node:child_process');
-  const pathMod = require('node:path');
-  const electron = require('electron');
-  const env = Object.assign({}, process.env);
-  delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(electron, [pathMod.join(__dirname, 'new-project-preset-smoke.js')], {
-    stdio: 'inherit',
-    env: env,
-  });
-  child.on('exit', (code) => process.exit(code === null ? 1 : code));
-  return;
-}
+if (require('./smoke-stdio').relaunch(__filename)) return;
 
 require('./smoke-stdio'); const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('node:path');

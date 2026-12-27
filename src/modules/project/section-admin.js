@@ -15,39 +15,16 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
   var O = root.WBOverlay;
+  var fieldRow = O.form.fieldRow;
+  var errNode = O.form.errNode;
+  var showErr = O.form.showErr;
   var M = root.WBProjectModel;
   var D = root.WBProjectDialogs;
   // 索引导入的清洗与同名检测在 project/index-import.js：导入新项目与这里恢复旧版块同一套口径
   var II = root.WBProjectIndexImport;
 
-  function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
-
-  function fieldRow(labelText, control, errorNode) {
-    var box = el('div', 'sf-control');
-    box.appendChild(control);
-    if (errorNode) box.appendChild(errorNode);
-    var wrap = el('div', 'sf-row');
-    wrap.appendChild(el('label', 'sf-label', labelText));
-    wrap.appendChild(box);
-    return wrap;
-  }
-
-  function errNode() {
-    var node = el('div', 'proj-field-err');
-    node.hidden = true;
-    return node;
-  }
-
-  function showErr(node, text) {
-    node.textContent = text || '';
-    node.hidden = !text;
-  }
 
   function storage() {
     return root.Workbench && root.Workbench.storage;

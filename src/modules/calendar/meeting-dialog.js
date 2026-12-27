@@ -2,21 +2,16 @@
  * 日历 · 会议新增 / 编辑弹窗（只收集表单并回调，不直接读写 storage）
  * ---------------------------------------------------------------
  * 字段：标题（必填 ≤60）/ 类型（视频会议 / 线下会议）/ 开始、结束时间（本地 YYYY-MM-DD HH:mm）/
- *       地点或会议链接 / 参会人 / 关联项目 / 会议纪要（长文本 ≤20000）。
+ *       地点或会议链接 / 参会人（可点「截图识别」从会议成员面板截图识别后勾选追加；识别结果按历史参会人给出建议名）/ 关联项目 / 会议纪要（长文本 ≤20000）。
  * 编辑时：展示纪要状态；底部提供 删除 / 导出 Markdown / 复制纪要 / 取消 / 保存。
  * 对外：window.WBCalendarMeetingDialog = { open(opts) }
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
   var O = root.WBOverlay;
   var M = root.WBCalendarModel;
 
-  function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
   function field(labelText, control) {
     var row = el('div', 'lc-field');
     row.appendChild(el('span', 'lc-field-label', labelText));
@@ -53,7 +48,7 @@
     var o = opts || {};
     var old = o.meeting || null;
     var isEdit = !!old;
-    var start = old ? old.start : ((o.defaultDate || M.localDate(new Date())) + ' 09:00');
+    var start = old ? old.start : (o.defaultStart || ((o.defaultDate || M.localDate(new Date())) + ' 09:00'));
     var end = old ? old.end : addMinutes(start, 60);
 
     var titleInput = textInput(old ? old.title : '', 60, '例如：项目周会 / 客户评审');
@@ -63,7 +58,7 @@
       op.value = pair[0];
       typeSel.appendChild(op);
     });
-    typeSel.value = old && old.type === 'video' ? 'video' : 'offline';
+    typeSel.value = old ? (old.type === 'video' ? 'video' : 'offline') : (o.defaultType === 'video' ? 'video' : 'offline');
     var startInput = el('input', 'lc-input');
     startInput.type = 'datetime-local';
     startInput.step = '60';
@@ -72,8 +67,15 @@
     endInput.type = 'datetime-local';
     endInput.step = '60';
     endInput.value = toLocalInput(end);
-    var placeInput = textInput(old ? old.place : '', 200, '会议室 / 地点，或视频会议链接');
+    var placeInput = textInput(old ? old.place : (o.defaultPlace || ''), 200, '会议室 / 地点，或视频会议链接');
+    var attendeeHistory = Array.isArray(o.attendeeHistory) ? o.attendeeHistory : [];
     var attInput = textInput(old ? old.attendees : '', 200, '例如：张三、李四');
+    var ocrBtn = el('button', 'btn btn-sm att-ocr-btn', '截图识别');
+    ocrBtn.type = 'button';
+    ocrBtn.title = '隐藏工作台后截屏，框选会议成员列表，本地识别姓名后勾选追加';
+    var attRow = el('div', 'att-row');
+    attRow.appendChild(attInput);
+    attRow.appendChild(ocrBtn);
     var projSel = el('select', 'lc-select');
     var noneOpt = el('option', null, '不关联项目');
     noneOpt.value = '';
@@ -100,7 +102,7 @@
     body.appendChild(field('开始时间', startInput));
     body.appendChild(field('结束时间', endInput));
     body.appendChild(field('地点 / 链接', placeInput));
-    body.appendChild(field('参会人', attInput));
+    body.appendChild(field('参会人', attRow));
     body.appendChild(field('关联项目', projSel));
     body.appendChild(field('会议纪要', notesInput));
     body.appendChild(err);
@@ -140,6 +142,30 @@
         focus: null,
       };
     }
+    var ocrBusy = false;
+    function runOcr() {
+      if (ocrBusy) return;
+      var OCR = root.WBCalendarAttendeeOcr;
+      if (!OCR || typeof OCR.pick !== 'function') { showErr('当前版本不支持截图识别'); return; }
+      ocrBusy = true;
+      ocrBtn.disabled = true;
+      showErr('');
+      Promise.resolve(OCR.pick({ existingText: attInput.value, history: attendeeHistory })).then(function (res) {
+        ocrBusy = false;
+        ocrBtn.disabled = false;
+        if (!res) return;
+        if (res.error) { showErr(res.error); return; }
+        if (!res.names || !res.names.length) return;
+        var P = root.WBCalendarAttendeeParse;
+        attInput.value = P ? P.mergeNames(attInput.value, res.names) : attInput.value;
+        attInput.focus();
+      }, function (e) {
+        ocrBusy = false;
+        ocrBtn.disabled = false;
+        showErr('截图识别失败：' + ((e && e.message) || '未知错误'));
+      });
+    }
+    ocrBtn.addEventListener('click', runOcr);
     function exportOne() {
       var got = collect();
       if (got.error) return showErr(got.error);

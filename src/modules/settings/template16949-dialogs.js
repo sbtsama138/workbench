@@ -7,33 +7,13 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
 
   var O = root.WBOverlay;
+  var field = O.form.field;
+  var input = O.form.input;
   var LM = root.WBLifecycleModel;
 
-  function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
-
-  function field(labelText, control) {
-    var row = el('div', 'lc-field');
-    row.appendChild(el('span', 'lc-field-label', labelText));
-    row.appendChild(control);
-    return row;
-  }
-
-  function input(value, maxLen, placeholder) {
-    var node = el('input', 'lc-input');
-    node.type = 'text';
-    node.maxLength = maxLen;
-    node.spellcheck = false;
-    node.placeholder = placeholder || '';
-    node.value = value || '';
-    return node;
-  }
 
   function openItem(opts) {
     var o = opts || {};

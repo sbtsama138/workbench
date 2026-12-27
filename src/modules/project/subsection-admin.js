@@ -8,15 +8,10 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
   var O = root.WBOverlay;
   var SM = root.WBProjectSubsections;
 
-  function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
   function findActive(draft) {
     if (!draft || !Array.isArray(draft.projects)) return null;
     return (

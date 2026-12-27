@@ -87,12 +87,6 @@ body.is-sorting {
   box-shadow: 0 0 0 3px var(--brand-soft);
 }
 
-.set-input.is-num {
-  flex: 0 0 64px;
-  width: 64px;
-  text-align: center;
-}
-
 .set-hint {
   font-size: 11.5px;
   color: var(--text-3);

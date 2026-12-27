@@ -62,10 +62,6 @@
     return !!set[key !== undefined ? key : pathKey(p)];
   }
 
-  function inTemplate(p, dirs) {
-    return inTemplateSet(p, dirKeySet(dirs));
-  }
-
   function defaultPreset() {
     return { sections: [] };
   }

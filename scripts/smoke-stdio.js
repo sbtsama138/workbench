@@ -34,3 +34,20 @@ function onPipeError(err) {
 [process.stdout, process.stderr].forEach(function (stream) {
   if (stream && typeof stream.on === 'function') stream.on('error', onPipeError);
 });
+
+/**
+ * 用纯 node 启动冒烟脚本时自举成真实 Electron 进程重跑自己（ELECTRON_RUN_AS_NODE 下没有 app/ipcMain）。
+ * 返回 true 表示已交给子进程，调用方直接 return；在 Electron 内返回 false 继续执行。
+ */
+function relaunch(file) {
+  if (process.versions.electron && !process.env.ELECTRON_RUN_AS_NODE) return false;
+  const { spawn } = require('node:child_process');
+  const electron = require('electron');
+  const env = Object.assign({}, process.env);
+  delete env.ELECTRON_RUN_AS_NODE;
+  const child = spawn(electron, [file], { stdio: 'inherit', env: env });
+  child.on('exit', (code) => process.exit(code === null ? 1 : code));
+  return true;
+}
+
+module.exports = { relaunch };

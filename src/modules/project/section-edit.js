@@ -10,17 +10,13 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
   var O = root.WBOverlay;
+  var showErr = O.form.showErr;
   var M = root.WBProjectModel;
   var D = root.WBProjectDialogs;
   var II = root.WBProjectIndexImport;
 
-  function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
   function storage() {
     return root.Workbench && root.Workbench.storage;
   }
@@ -128,11 +124,6 @@
   }
 
   // ---------------- 编辑版块 ----------------
-
-  function showErr(node, text) {
-    node.textContent = text || '';
-    node.hidden = !text;
-  }
 
   function edit(sectionId) {
     var project = currentProject();

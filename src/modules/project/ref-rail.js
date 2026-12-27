@@ -7,20 +7,11 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
+  var esc = root.WBOverlay.esc;
   var O = root.WBOverlay;
   var RM = root.WBProjectRefModel;
 
-  function el(tag, cls, text) {
-    var n = document.createElement(tag);
-    if (cls) n.className = cls;
-    if (text !== undefined) n.textContent = text;
-    return n;
-  }
-  function esc(v) {
-    return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
   function storage() {
     return root.Workbench && root.Workbench.storage;
   }

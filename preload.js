@@ -97,11 +97,28 @@ if (process.argv.indexOf('--wb-knowledge') !== -1) {
 }
 
 /**
+ * 文件档案库（主进程实现见 lib/asset-manager.js）：版本、关联、关键词检索。
+ * 只接收结构化参数，路径扫描范围由渲染层传入的项目目录决定，实际读写全在主进程完成。
+ */
+contextBridge.exposeInMainWorld('wbAssets', {
+  scan: (projects) => ipcRenderer.invoke('wb-assets:scan', projects),
+  bump: (assetId, note) => ipcRenderer.invoke('wb-assets:bump', assetId, note),
+  restore: (assetId, version) => ipcRenderer.invoke('wb-assets:restore', assetId, version),
+  addRef: (input) => ipcRenderer.invoke('wb-assets:ref-add', input),
+  removeRef: (refId) => ipcRenderer.invoke('wb-assets:ref-remove', refId),
+  catchUpRef: (refId) => ipcRenderer.invoke('wb-assets:ref-catchup', refId),
+  reveal: (assetId) => ipcRenderer.invoke('wb-assets:reveal', assetId),
+});
+
+/**
  * 会议纪要导出（主进程实现见 lib/meeting-io.js）：只传文本与默认文件名，保存位置由主进程对话框决定。
  */
 contextBridge.exposeInMainWorld('wbCalendar', {
   exportMeeting: (payload) => ipcRenderer.invoke('wb-calendar:export-meeting', payload),
   exportMeetings: (payload) => ipcRenderer.invoke('wb-calendar:export-meetings', payload),
+  // 会议参会人截图识别（主进程实现见 lib/meeting-ocr.js）：只回传截图与识别文本行，不落盘
+  ocrCapture: () => ipcRenderer.invoke('wb-calendar:ocr-capture'),
+  ocrRecognize: (payload) => ipcRenderer.invoke('wb-calendar:ocr-recognize', payload),
 });
 
 /**
@@ -120,5 +137,37 @@ contextBridge.exposeInMainWorld('wbTray', {
         console.error('[tray] 新增待办处理异常', err);
       }
     });
+  },
+});
+
+/**
+ * 会议开始/结束监测事件（主进程 lib/meeting-watch.js）：只推送检测事件，不落盘、不写数据。
+ * onEvent 返回取消订阅函数。
+ */
+contextBridge.exposeInMainWorld('wbMeetingWatch', {
+  onEvent: (cb) => {
+    if (typeof cb !== 'function') return function () {};
+    const listener = (_evt, payload) => {
+      try {
+        cb(payload);
+      } catch (err) {
+        console.error('[meeting-watch] 回调异常', err);
+      }
+    };
+    ipcRenderer.on('wb-meeting-watch:event', listener);
+    return () => ipcRenderer.removeListener('wb-meeting-watch:event', listener);
+  },
+  // 托盘气泡点击（主窗口未聚焦时）→ 主进程通知直接记录会议：打开添加会议并预填
+  onRecord: (cb) => {
+    if (typeof cb !== 'function') return function () {};
+    const listener = (_evt, payload) => {
+      try {
+        cb(payload);
+      } catch (err) {
+        console.error('[meeting-watch] record 回调异常', err);
+      }
+    };
+    ipcRenderer.on('wb-meeting-watch:record', listener);
+    return () => ipcRenderer.removeListener('wb-meeting-watch:record', listener);
   },
 });

@@ -651,6 +651,9 @@
       window.WBSectionAdmin.remove();
     },
     'open-root': openRoot,
+    assets: function () {
+      if (window.WBAssetsUI) window.WBAssetsUI.open({ projectId: (project() || {}).id || '' });
+    },
     settings: openSettingsPanel,
   };
   /** 分发：加一个按钮只在这里加一个键（函数声明已提升，直接引用即可） */

@@ -319,6 +319,60 @@ function listReleases(releaseRoot) {
   }
 }
 
+/** 收集 @gutenye/ocr-node 与 sharp 的完整依赖闭包（含 optionalDependencies） */
+function collectOcrRuntimePackages(srcModules) {
+  const seen = new Set();
+  const list = [];
+  const queue = ['@gutenye/ocr-node', 'sharp'];
+  while (queue.length) {
+    const name = queue.shift();
+    if (seen.has(name)) continue;
+    seen.add(name);
+    list.push(name);
+    let pkg = null;
+    try { pkg = JSON.parse(fs.readFileSync(path.join(srcModules, name, 'package.json'), 'utf8')); } catch (_) { continue; }
+    const deps = Object.assign({}, pkg.dependencies || {}, pkg.optionalDependencies || {});
+    Object.keys(deps).forEach((d) => queue.push(d));
+  }
+  return list;
+}
+
+/**
+ * 复制精简 PaddleOCR 运行时到 <产物>/resources/ocr-runtime（node_modules 子集 + worker.mjs）。
+ * 只保留 win32-x64 CPU 推理必需文件（剔除 darwin/linux/arm64 与 DirectML/dxcompiler）；
+ * 产物内缺少运行时时应用自动回退系统 Windows OCR。
+ */
+function copyOcrRuntime(outDir) {
+  const srcModules = path.join(ROOT, 'node_modules');
+  const dest = path.join(outDir, 'resources', 'ocr-runtime');
+  const destModules = path.join(dest, 'node_modules');
+  fs.rmSync(dest, { recursive: true, force: true });
+  fs.mkdirSync(destModules, { recursive: true });
+  const names = collectOcrRuntimePackages(srcModules);
+  let copied = 0;
+  for (const name of names) {
+    const from = path.join(srcModules, name);
+    if (!fs.existsSync(from)) continue;
+    fs.mkdirSync(path.dirname(path.join(destModules, name)), { recursive: true });
+    fs.cpSync(from, path.join(destModules, name), { recursive: true });
+    copied++;
+  }
+  const binBase = path.join(destModules, 'onnxruntime-node', 'bin', 'napi-v6');
+  if (fs.existsSync(binBase)) {
+    for (const plat of fs.readdirSync(binBase)) {
+      if (plat !== 'win32') { fs.rmSync(path.join(binBase, plat), { recursive: true, force: true }); continue; }
+      for (const arch of fs.readdirSync(path.join(binBase, plat))) {
+        if (arch !== 'x64') fs.rmSync(path.join(binBase, plat, arch), { recursive: true, force: true });
+      }
+    }
+    for (const dll of ['DirectML.dll', 'dxcompiler.dll']) {
+      fs.rmSync(path.join(binBase, 'win32', 'x64', dll), { force: true });
+    }
+  }
+  fs.copyFileSync(path.join(ROOT, 'lib', 'paddle-ocr-worker.mjs'), path.join(dest, 'worker.mjs'));
+  return { dest, packages: copied };
+}
+
 function main() {
   const forced = process.argv.includes('--force');
   const releaseRoot = path.join(ROOT, 'release');
@@ -366,6 +420,12 @@ function main() {
   })
     .then((out) => {
       console.log('打包完成：' + out.join(', '));
+      try {
+        const ocr = copyOcrRuntime(out[0]);
+        console.log('已附带 PaddleOCR 运行时：' + ocr.dest + '（' + ocr.packages + ' 个依赖包）');
+      } catch (e) {
+        console.error('附带 PaddleOCR 运行时失败（应用将回退系统 OCR）：' + ((e && e.message) || e));
+      }
       // 写完完成标记再放锁：互斥照常释放，拦重复执行的是 .last-pack
       markDone(releaseRoot, outDir);
       releaseLock(lockPath);
@@ -394,4 +454,6 @@ module.exports = {
   DONE_TTL_MS,
   RELEASE_DIR_RE,
   ROOT,
+  collectOcrRuntimePackages,
+  copyOcrRuntime,
 };

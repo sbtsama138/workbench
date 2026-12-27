@@ -6,13 +6,8 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
 
-  function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
 
   function create(opts) {
     var o = opts || {};

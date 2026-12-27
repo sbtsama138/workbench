@@ -4,15 +4,10 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
   var LM = root.WBLifecycleModel;
   var REC = root.WBLifecycleRecord;
 
-  function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
 
   function historyBlock(item, kind, plannedDate, today) {
     if (!REC || !item) return null;

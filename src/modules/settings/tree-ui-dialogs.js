@@ -4,26 +4,12 @@
  */
 (function (root) {
   'use strict';
+  var el = root.WBOverlay.el;
 
   var O = root.WBOverlay;
+  var errNode = O.form.errNode;
+  var showErr = O.form.showErr;
 
-  function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
-
-  function errNode() {
-    var node = el('div', 'proj-field-err');
-    node.hidden = true;
-    return node;
-  }
-
-  function showErr(node, text) {
-    node.textContent = text || '';
-    node.hidden = !text;
-  }
 
   function input(opts) {
     var o = opts || {};

@@ -7,6 +7,7 @@
  *
  * 对外：
  *   WBOverlay.ui = { openDialog, confirm, message, dropdown, closeMenus, closeTransient }
+ *   WBOverlay.el(tag, cls, text) / esc(v) / form = { fieldRow, errNode, showErr, field, input }
  *   WBOverlay.pressClick(el, fn)       统一点击规则：mouseup 触发，按下超过 500ms 不触发
  *   WBOverlay.suppressNextClick(el, ms) 暂时屏蔽某元素的下一次 pressClick（拖放落点用）
  *
@@ -27,6 +28,50 @@
     var node = document.createElement(tag);
     if (cls) node.className = cls;
     if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function esc(v) {
+    return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function fieldRow(labelText, control, errorNode) {
+    var box = el('div', 'sf-control');
+    box.appendChild(control);
+    if (errorNode) box.appendChild(errorNode);
+    var wrap = el('div', 'sf-row');
+    wrap.appendChild(el('label', 'sf-label', labelText));
+    wrap.appendChild(box);
+    return wrap;
+  }
+
+  function errNode() {
+    var node = el('div', 'proj-field-err');
+    node.hidden = true;
+    return node;
+  }
+
+  function showErr(node, text) {
+    node.textContent = text || '';
+    node.hidden = !text;
+  }
+
+  function lcField(labelText, control) {
+    var row = el('div', 'lc-field');
+    row.appendChild(el('span', 'lc-field-label', labelText));
+    row.appendChild(control);
+    return row;
+  }
+
+  function lcInput(value, maxLen, placeholder) {
+    var node = el('input', 'lc-input');
+    node.type = 'text';
+    node.maxLength = maxLen;
+    node.spellcheck = false;
+    node.placeholder = placeholder || '';
+    node.value = value || '';
     return node;
   }
 
@@ -367,6 +412,15 @@
     dropdown: dropdown,
     closeMenus: closeMenus,
     closeTransient: closeTransient,
+  };
+  O.el = el;
+  O.esc = esc;
+  O.form = {
+    fieldRow: fieldRow,
+    errNode: errNode,
+    showErr: showErr,
+    field: lcField,
+    input: lcInput,
   };
   O.pressClick = pressClick;
   O.suppressNextClick = suppressNextClick;
