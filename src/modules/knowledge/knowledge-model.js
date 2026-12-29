@@ -59,7 +59,7 @@
       var name = str(raw.name, MAX_NAME);
       var path = str(raw.path, MAX_PATH);
       if (!name || !path) return null;
-      return {
+      var ext = {
         id: id,
         kind: 'external',
         name: name,
@@ -69,11 +69,17 @@
         note: note,
         createdAt: createdAt,
       };
+      var extRefId = str(raw.refId, 40);
+      if (extRefId) ext.refId = extRefId;
+      return ext;
     }
     var category = str(raw.category, MAX_NAME);
     var partName = str(raw.name, MAX_NAME);
     if (!category || !partName) return null;
-    return { id: id, kind: 'standard', category: category, name: partName, note: note, createdAt: createdAt };
+    var std = { id: id, kind: 'standard', category: category, name: partName, note: note, createdAt: createdAt };
+    var stdRefId = str(raw.refId, 40);
+    if (stdRefId) std.refId = stdRefId;
+    return std;
   }
 
   /** 规范化参考数组：丢弃非法项/自引用/重复 id，保持顺序 */
@@ -112,6 +118,7 @@
         category: src.category,
         part: src.part,
         note: src.note,
+        refId: src.refId,
         createdAt: now || src.createdAt || Date.now(),
       },
       ''
@@ -133,13 +140,30 @@
         if (str(id, 80) && v) folders[str(id, 80)] = v;
       });
     }
+    var myNotes = {};
+    if (src.myNotes && typeof src.myNotes === 'object' && !Array.isArray(src.myNotes)) {
+      Object.keys(src.myNotes).forEach(function (id) {
+        var v = str(src.myNotes[id], 240);
+        if (str(id, 80) && v) myNotes[str(id, 80)] = v;
+      });
+    }
+    var digests = {};
+    if (src.digests && typeof src.digests === 'object' && !Array.isArray(src.digests)) {
+      Object.keys(src.digests).forEach(function (rel) {
+        var v = str(src.digests[rel], 80);
+        if (v) digests[str(rel, 240)] = v;
+      });
+    }
     var last = Number(src.lastSyncAt);
     return {
       vaultPath: str(src.vaultPath, 1024),
       standardPartsPath: str(src.standardPartsPath, 1024),
       autoSync: src.autoSync !== false,
       lastSyncAt: isFinite(last) && last > 0 ? Math.round(last) : 0,
+      layout: Number(src.layout) === 2 ? 2 : 0,
       projectFolders: folders,
+      myNotes: myNotes,
+      digests: digests,
     };
   }
 

@@ -64,7 +64,18 @@
     return html;
   }
 
-  function rowHtml(ref, list) {
+  function stdAlias(ref, standards) {
+    var list = Array.isArray(standards) ? standards : [];
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      if (!it) continue;
+      if (ref.refId && it.id === ref.refId) return it.alias || '';
+      if (String(it.category).toLowerCase() === String(ref.category).toLowerCase() && String(it.name).toLowerCase() === String(ref.name).toLowerCase()) return it.alias || '';
+    }
+    return '';
+  }
+
+  function rowHtml(ref, list, standards) {
     var kind = ref.kind || 'project';
     if (kind === 'external') {
       var cust = ref.customer ? '<span class="proj-ref-row-sub">主机厂：' + esc(ref.customer) + '</span>' : '';
@@ -77,8 +88,8 @@
           '</div>' +
           '<div class="proj-ref-row-acts">' +
             '<button class="np-mini" type="button" data-ref-act="open-folder" data-ref-id="' + esc(ref.id) + '" title="打开参考所在文件夹">打开文件夹</button>' +
-            '<button class="np-mini" type="button" data-ref-act="edit" data-ref-id="' + esc(ref.id) + '" title="编辑参考关系">编辑</button>' +
-            '<button class="np-mini is-danger" type="button" data-ref-act="del" data-ref-id="' + esc(ref.id) + '" title="删除参考关系">删除</button>' +
+            '<button class="np-mini" type="button" data-ref-act="edit" data-ref-id="' + esc(ref.id) + '" title="编辑项目参考">编辑</button>' +
+            '<button class="np-mini is-danger" type="button" data-ref-act="del" data-ref-id="' + esc(ref.id) + '" title="删除项目参考">删除</button>' +
           '</div>' +
         '</div>'
       );
@@ -87,13 +98,13 @@
       return (
         '<div class="proj-ref-row" data-ref-kind="standard" data-std-category="' + esc(ref.category) + '" data-std-name="' + esc(ref.name) + '">' +
           '<div class="proj-ref-row-main is-static">' +
-            '<span class="proj-ref-row-name"><span class="proj-ref-badge is-standard">标准件</span>' + esc(ref.category) + ' / ' + esc(ref.name) + '</span>' +
+            '<span class="proj-ref-row-name"><span class="proj-ref-badge is-standard">标准件</span>' + esc(ref.category) + ' / ' + esc(ref.name) + (stdAlias(ref, standards) ? '（' + esc(stdAlias(ref, standards)) + '）' : '') + '</span>' +
             '<span class="proj-ref-row-sub proj-ref-std-state" hidden>找不到这个标准件文件夹</span>' +
             detailHtml('', ref.note) +
           '</div>' +
           '<div class="proj-ref-row-acts">' +
             '<button class="np-mini" type="button" data-ref-act="edit" data-ref-id="' + esc(ref.id) + '" title="修改说明">编辑</button>' +
-            '<button class="np-mini is-danger" type="button" data-ref-act="del" data-ref-id="' + esc(ref.id) + '" title="删除参考关系">删除</button>' +
+            '<button class="np-mini is-danger" type="button" data-ref-act="del" data-ref-id="' + esc(ref.id) + '" title="删除项目参考">删除</button>' +
           '</div>' +
         '</div>'
       );
@@ -109,8 +120,8 @@
           detailHtml(ref.part, ref.note) +
         '</button>' +
         '<div class="proj-ref-row-acts">' +
-          '<button class="np-mini" type="button" data-ref-act="edit" data-ref-id="' + esc(ref.id) + '" title="编辑参考关系">编辑</button>' +
-          '<button class="np-mini is-danger" type="button" data-ref-act="del" data-ref-id="' + esc(ref.id) + '" title="删除参考关系">删除</button>' +
+          '<button class="np-mini" type="button" data-ref-act="edit" data-ref-id="' + esc(ref.id) + '" title="编辑项目参考">编辑</button>' +
+          '<button class="np-mini is-danger" type="button" data-ref-act="del" data-ref-id="' + esc(ref.id) + '" title="删除项目参考">删除</button>' +
         '</div>' +
       '</div>'
     );

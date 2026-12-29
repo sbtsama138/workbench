@@ -215,6 +215,28 @@ button {
   padding: 20px 24px 28px;
 }
 
+.view::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+.view::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.view::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border: 3px solid transparent;
+  border-radius: 8px;
+  background-clip: padding-box;
+}
+
+.view::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+
 /* ================= 通用组件 ================= */
 .btn {
   border: 1px solid var(--line);
@@ -270,6 +292,24 @@ button {
   padding: 24px;
 }
 
+/* 原生 dialog 进入顶层：始终相对窗口居中，不被页面高度/滚动容器影响 */
+dialog.wb-modal {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: hidden;
+}
+
+dialog.wb-modal::backdrop {
+  background: transparent;
+}
+
 .wb-mask {
   position: absolute;
   inset: 0;
@@ -281,6 +321,7 @@ button {
   width: 100%;
   max-width: 560px;
   max-height: calc(100vh - 48px);
+  max-height: calc(100dvh - 48px);
   background: var(--panel);
   border-radius: 14px;
   box-shadow: 0 24px 60px rgba(16, 24, 40, 0.28);
@@ -288,6 +329,16 @@ button {
   flex-direction: column;
   overflow: hidden;
   animation: wb-pop 0.16s ease-out;
+}
+
+@media (max-height: 640px) {
+  .wb-modal {
+    padding: 12px;
+  }
+  .wb-dialog {
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+  }
 }
 
 @keyframes wb-pop {
@@ -333,9 +384,20 @@ button {
   color: var(--text);
 }
 
+.wb-close:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.wb-dialog:focus {
+  outline: none;
+}
+
 .wb-dialog-body {
   padding: 16px 18px;
   overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
 }
 
 .wb-dialog-foot {

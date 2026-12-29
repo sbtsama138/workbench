@@ -444,12 +444,13 @@ async function mainFlow() {
   const expectTagB = path.join(presetRoot, '1_INCOMING_DATA');
   check(
     S2,
-    '成功标签按预设展开（section 指向对应版块 / 新 tag_* id / createdAt / 绝对路径）',
-    pTags.length === 2 &&
+    '标签按预设展开（section 指向对应版块 / 新 tag_* id / createdAt / 绝对路径，含全部 3 个标签）',
+    pTags.length === 3 &&
       pTags[0].name === '设计2D' && pTags[0].index === 'design_2d' && pTags[0].section === (pSecs[0] && pSecs[0].id) &&
-      pTags[1].name === '需求资料' && pTags[1].index === 'req_docs' && pTags[1].section === (pSecs[1] && pSecs[1].id) &&
+      pTags[1].name === '失败标签' && pTags[1].index === 'fail_idx' &&
+      pTags[2].name === '需求资料' && pTags[2].index === 'req_docs' && pTags[2].section === (pSecs[1] && pSecs[1].id) &&
       pTags.every((t) => t.id.indexOf('tag_') === 0 && typeof t.createdAt === 'number' && t.createdAt > 0) &&
-      pTags[0].path === expectTagA && pTags[1].path === expectTagB,
+      pTags[0].path === expectTagA && pTags[2].path === expectTagB,
     JSON.stringify(pTags)
   );
   check(
@@ -457,7 +458,7 @@ async function mainFlow() {
     '标签绝对路径使用反斜杠口径且不含混合斜杠',
     pTags.every((t) => t.path.indexOf('/') === -1) &&
       path.resolve(pTags[0].path) === path.resolve(path.join(presetRoot, '2_WIP', '01_2D')) &&
-      path.resolve(pTags[1].path) === path.resolve(path.join(presetRoot, '1_INCOMING_DATA')),
+      path.resolve(pTags[2].path) === path.resolve(path.join(presetRoot, '1_INCOMING_DATA')),
     JSON.stringify(pTags.map((t) => t.path))
   );
   const mdA = path.join(expectTagA, 'design_2d.md');
@@ -465,39 +466,22 @@ async function mainFlow() {
   const mdFail = path.join(presetRoot, '2_WIP', '02_3D', 'fail_idx.md');
   check(
     S2,
-    '成功标签补齐 <path>\\<index>.md 且首行是标签名',
-    fs.existsSync(mdA) && firstLine(mdA) === '# 设计2D' && fs.existsSync(mdB) && firstLine(mdB) === '# 需求资料',
-    'A存在=' + fs.existsSync(mdA) + ' B存在=' + fs.existsSync(mdB)
+    '新建项目不再往标签目录写索引 md',
+    !fs.existsSync(mdA) && !fs.existsSync(mdB) && !fs.existsSync(mdFail),
+    'A存在=' + fs.existsSync(mdA) + ' B存在=' + fs.existsSync(mdB) + ' fail=' + fs.existsSync(mdFail)
   );
-  check(S2, 'ensureIndex 失败的标签被跳过（不落库、不建 md）', !fs.existsSync(mdFail) && pTags.every((t) => t.index !== 'fail_idx'), 'fail_idx md 存在=' + fs.existsSync(mdFail));
   check(
     S2,
-    '新建结果提示被跳过的标签名',
-    createMsg.indexOf('项目已创建') !== -1 && createMsg.indexOf('跳过') !== -1 && createMsg.indexOf('失败标签') !== -1,
+    '新建结果提示按预设创建 3 个标签（不再有跳过提示）',
+    createMsg.indexOf('项目已创建') !== -1 && createMsg.indexOf('3 个标签') !== -1 && createMsg.indexOf('跳过') === -1 && createMsg.indexOf('失败标签') === -1,
     JSON.stringify(createMsg)
   );
   const idxFile = path.join(presetRoot, '.work', '项目索引.md');
-  const idxText = await waitFor(() => {
-    if (!fs.existsSync(idxFile)) return null;
-    const t = fs.readFileSync(idxFile, 'utf8');
-    return t.indexOf('# 设计资料') !== -1 && t.indexOf('## 需求资料') !== -1 ? t : null;
-  }, 10000);
+  check(S2, '新建项目不再生成 .work/项目索引.md', !fs.existsSync(idxFile), idxFile);
   check(
     S2,
-    '预设分支显式回写 .work/项目索引.md（含版块 / 日期分类 / 标签 / 绝对路径，不含被跳过标签）',
-    !!idxText &&
-      idxText.indexOf('# 设计资料') !== -1 && idxText.indexOf('- 日期分类：是') !== -1 &&
-      idxText.indexOf('# 前期') !== -1 && idxText.indexOf('- 日期分类：否') !== -1 &&
-      idxText.indexOf('## 设计2D') !== -1 && idxText.indexOf('- 索引：design_2d') !== -1 &&
-      idxText.indexOf('- 路径：' + expectTagA) !== -1 &&
-      idxText.indexOf('## 需求资料') !== -1 && idxText.indexOf('- 索引：req_docs') !== -1 &&
-      idxText.indexOf('失败标签') === -1,
-    idxText ? JSON.stringify(idxText) : '索引文件未写出或内容不全'
-  );
-  check(
-    S2,
-    '预设分支只为预设标签调用 ensureIndex（含失败项）',
-    ensureCalls.slice(ensureBefore).join(',') === 'design_2d,fail_idx,req_docs',
+    '预设分支不再调用 ensureIndex（标签只落数据库）',
+    ensureCalls.length === ensureBefore,
     JSON.stringify(ensureCalls.slice(ensureBefore))
   );
 
@@ -531,7 +515,7 @@ async function mainFlow() {
   );
   check(
     S3,
-    '导入分支不调用 ensureIndex、不补建预设标签 md',
+    '导入分支只读旧索引、不回写也不补建预设标签 md',
     ensureCalls.length === ensureBeforeImport &&
       !fs.existsSync(path.join(importRoot, '1_INCOMING_DATA', 'req_docs.md')) &&
       !fs.existsSync(path.join(importRoot, '2_WIP', '01_2D', 'design_2d.md')),
@@ -540,8 +524,8 @@ async function mainFlow() {
   const importIdxNow = fs.readFileSync(path.join(importRoot, '.work', '项目索引.md'), 'utf8');
   check(
     S3,
-    '导入分支不回写索引（索引里无预设版块）',
-    importIdxNow.indexOf('# 导入版块') !== -1 && importIdxNow.indexOf('设计资料') === -1 && importIdxNow.indexOf('需求资料') === -1,
+    '导入分支只读旧索引：原文一字不改（不追加预设版块、也不删除旧文件）',
+    importIdxNow === legacyIndexText && fs.existsSync(path.join(importRoot, '.work', '项目索引.md')),
     JSON.stringify(importIdxNow)
   );
 

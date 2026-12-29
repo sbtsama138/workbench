@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('wbTrayBall', {
     });
   },
   panelReady: () => ipcRenderer.invoke('tray:panel-ready'),
+  panelShown: () => ipcRenderer.send('tray:panel-shown'),
   panelHover: (active) => ipcRenderer.send('tray:panel-hover', active === true),
   onPanelMode: (cb) => {
     if (typeof cb !== 'function') return;

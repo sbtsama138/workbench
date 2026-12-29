@@ -1,11 +1,11 @@
 /**
- * 项目管理 · 参考关系弹窗与写盘（参考关系的唯一编辑入口）
+ * 项目管理 · 项目参考弹窗与写盘（项目参考的唯一编辑入口）
  * ---------------------------------------------------------------
  * 三类参考都在这里新增/修改：
  *   - 工作台项目：选另一个项目 + 可选零件/结构 + 说明
  *   - 外部参考：选择文件夹 + 填主机厂和项目名 + 可选零件/结构 + 说明
- *   - 标准件：由知识库页快速创建；这里只允许改说明（避免改坏关联）
- * 写入只走 WB.storage.update()，知识库笔记由 knowledge-bridge 自动同步。
+ *   - 标准件：首选标准件库里已有的（大类 + 名称），库未配置/为空时可手工填；编辑时只改说明
+ * 写入只走 WB.storage.update()，记忆宫殿笔记由 knowledge-bridge 自动同步。
  */
 (function (root) {
   'use strict';
@@ -31,7 +31,7 @@
     return input;
   }
 
-  /** 新增/编辑参考关系（工作台项目 / 外部参考）；标准件仅编辑说明 */
+  /** 新增/编辑项目参考（工作台项目 / 外部参考 / 标准件）；编辑标准件时仅改说明 */
   function openRefDialog(opts) {
     var o = opts || {};
     var projects = Array.isArray(o.projects) ? o.projects : [];
@@ -49,7 +49,7 @@
     var srcP = findProject(projects, sourceVal);
     body.appendChild(fieldRow('参考方（本项目）', el('div', 'kn-static', srcP ? projectLabel(srcP) : '—'), null));
 
-    // 类型选择（新增时可选工作台项目 / 外部参考；编辑时类型固定）
+    // 类型选择（新增时可选工作台项目 / 外部参考 / 标准件；编辑时类型固定）
     var kindSel = null;
     var kindVal = fixedKind || initialKind || 'project';
     if (!fixedKind && o.allowExternal !== false) {
@@ -58,6 +58,7 @@
       [
         { v: 'project', t: '工作台内的项目' },
         { v: 'external', t: '外部参考（本机其他文件夹里的项目）' },
+        { v: 'standard', t: '标准件（标准件库里已有的）' },
       ].forEach(function (it) {
         var opt = el('option', null, it.t);
         opt.value = it.v;
@@ -67,6 +68,8 @@
       body.appendChild(fieldRow('参考类型', kindSel, null));
     } else if (kindVal === 'external') {
       body.appendChild(fieldRow('参考类型', el('div', 'kn-static', '外部参考'), null));
+    } else if (kindVal === 'standard') {
+      body.appendChild(fieldRow('参考类型', el('div', 'kn-static', '标准件'), null));
     }
 
     // ---------- 工作台项目 ----------
@@ -117,11 +120,30 @@
     externalBlock.appendChild(extPartRow);
     body.appendChild(externalBlock);
 
-    // ---------- 标准件（只读来源，仅改说明） ----------
+    // ---------- 标准件：新增从标准件库选或手工填；编辑只改说明 ----------
     var standardBlock = el('div', 'ref-fields');
+    var stdErr = el('div', 'proj-field-err');
+    stdErr.hidden = true;
+    var stdPicker = null;
+    var submitBtn = null;
     if (fixedKind === 'standard') {
       standardBlock.appendChild(fieldRow('所属大类', el('div', 'kn-static', initial.category || '—'), null));
-      standardBlock.appendChild(fieldRow('标准件', el('div', 'kn-static', initial.name || '—'), null));
+      var stData = root.Workbench && root.Workbench.storage && root.Workbench.storage.get ? root.Workbench.storage.get() : {};
+      var stEntry = root.WBRefRegistry && root.WBRefRegistry.standardOf ? root.WBRefRegistry.standardOf(stData, initial) : null;
+      var stAlias = stEntry && stEntry.alias ? '（' + stEntry.alias + '）' : '';
+      standardBlock.appendChild(fieldRow('标准件', el('div', 'kn-static', (initial.name || '—') + stAlias), null));
+    } else {
+      stdPicker = root.WBProjectRefStandardPicker
+        ? root.WBProjectRefStandardPicker.create({
+            projects: projects,
+            onStateChange: function (st) {
+              applyStdPickerState(st);
+            },
+          })
+        : null;
+      if (stdPicker) standardBlock.appendChild(stdPicker.el);
+      else stdErr.textContent = '标准件选择区未就绪，请重启工作台后再试';
+      standardBlock.appendChild(stdErr);
     }
 
     var noteInput = inputEl('fd-input', KM.MAX_NOTE, '例如：沿用了其卡扣布置，仅调整安装点（可留空）');
@@ -135,6 +157,19 @@
       if (fixedKind) return fixedKind;
       return kindSel ? kindSel.value : kindVal;
     }
+    function standardPickerHint(st) {
+      var tail = '同步后在 Obsidian 里会形成双向链接。';
+      if (!st) return '正在读取标准件库，请稍等…';
+      if (st.mode === 'loading') return st.message || '正在读取标准件库，请稍等…';
+      if (st.mode === 'manual') return (st.message || '请填写标准件的大类名称和标准件名称。') + tail;
+      return '从标准件库里选一个标准件记到本项目的项目参考里，列表里没有可以点「手动填写」。' + tail;
+    }
+    function applyStdPickerState(st) {
+      if (fixedKind || currentKind() !== 'standard') return;
+      var cur = st || (stdPicker && stdPicker.state ? stdPicker.state() : null);
+      if (cur) hint.textContent = standardPickerHint(cur);
+      if (submitBtn) submitBtn.disabled = !!(cur && cur.loading);
+    }
     function applyKind() {
       var k = currentKind();
       projectBlock.hidden = k !== 'project';
@@ -144,11 +179,22 @@
       noteRow.hidden = false;
       if (k === 'project') targetErr.hidden = true;
       if (k === 'external') pathErr.hidden = true;
+      if (k === 'standard') {
+        stdErr.hidden = true;
+        if (stdPicker) stdPicker.start();
+      }
+      if (k === 'standard' && !fixedKind && stdPicker) {
+        applyStdPickerState(stdPicker.state());
+        return;
+      }
+      if (submitBtn) submitBtn.disabled = false;
       hint.textContent =
         k === 'external'
           ? '外部参考会记下文件夹、主机厂和项目名；同步到 Obsidian 时归到「外部参考」分类，多个项目引用同一外部参考只建一篇笔记。'
           : k === 'standard'
-            ? '这条标准件关联来自知识库页的标准件库；这里可以修改说明。'
+            ? fixedKind === 'standard'
+              ? '这里可以修改这条标准件项目参考的说明；要换标准件，请删除后重新添加。'
+              : '标准件选择区未就绪，请重启工作台后再试。'
             : '记录这个项目参考了哪个工作台项目；同步后在 Obsidian 里会形成双向链接。';
     }
     function fillTargets(preserve) {
@@ -210,6 +256,7 @@
         return;
       }
       var val = { kind: k, sourceId: sourceVal, note: noteInput.value.trim().slice(0, KM.MAX_NOTE) };
+      stdErr.hidden = true;
       if (k === 'project') {
         var tgt = targetSel.value;
         if (!tgt || tgt === sourceVal) {
@@ -236,9 +283,23 @@
         val.name = n;
         val.customer = custInput.value.trim().slice(0, KM.MAX_CUSTOMER);
         val.part = extPartInput.value.trim().slice(0, KM.MAX_PART);
-      } else {
+      } else if (fixedKind === 'standard') {
         val.category = initial.category || '';
         val.name = initial.name || '';
+      } else {
+        if (stdPicker && stdPicker.isLoading && stdPicker.isLoading()) {
+          stdErr.textContent = '正在读取标准件库，请稍等…';
+          stdErr.hidden = false;
+          return;
+        }
+        var sr = stdPicker ? stdPicker.read() : { error: '标准件选择区未就绪，请重启工作台后再试' };
+        if (sr.error) {
+          stdErr.textContent = sr.error;
+          stdErr.hidden = false;
+          return;
+        }
+        val.category = sr.category;
+        val.name = sr.name;
       }
       submitted = true;
       dialog.close();
@@ -246,7 +307,7 @@
     }
     var submitted = false;
     var dialog = O.ui.openDialog({
-      title: editingId ? '编辑参考关系' : '添加参考关系',
+      title: editingId ? '编辑项目参考' : '添加项目参考',
       body: body,
       width: 540,
       onClose: function () {
@@ -259,6 +320,8 @@
     });
     var buttons = dialog.footer.querySelectorAll('button');
     if (buttons[0]) buttons[0].onclick = dialog.close;
+    submitBtn = buttons[1] || null;
+    if (stdPicker) applyStdPickerState(stdPicker.state());
     if (kindSel) kindSel.focus();
     else if (targetSel && !projectBlock.hidden) targetSel.focus();
     else extNameInput.focus();
@@ -274,7 +337,7 @@
         function (draft) {
           var list = Array.isArray(draft.projects) ? draft.projects : [];
           var src = findProject(list, sourceId);
-          if (!src) throw new Error('参考方项目不存在');
+          if (!src) throw new Error('这个项目不存在，可能已被删除');
           if (!Array.isArray(src.refs)) src.refs = [];
           if (kind === 'project') {
             if (!findProject(list, val.targetId)) throw new Error('参考的项目不存在');
@@ -282,14 +345,14 @@
           } else if (kind === 'external') {
             if (!val.name || !val.path) throw new Error('外部参考的项目名和文件夹不能为空');
           } else if (!val.category || !val.name) {
-            throw new Error('标准件信息不完整');
+            throw new Error('请填写标准件的大类名称和名称');
           }
           if (editingId) {
             var hit = null;
             src.refs.forEach(function (r) {
               if (r && r.id === editingId) hit = r;
             });
-            if (!hit) throw new Error('要修改的参考关系不存在');
+            if (!hit) throw new Error('要修改的项目参考不存在');
             if (kind === 'standard') {
               hit.note = val.note || '';
             } else if (kind === 'external') {
@@ -308,7 +371,7 @@
               var dup = src.refs.some(function (r) {
                 return r && r.kind === 'standard' && r.category === val.category && r.name === val.name;
               });
-              if (dup) throw new Error('这个项目已经关联过该标准件');
+              if (dup) throw new Error('这个项目已经添加过这个标准件参考，换一个或改一下说明吧');
             }
             var ref = KM.makeRef(
               {
@@ -324,7 +387,7 @@
               storage.uid('ref'),
               Date.now()
             );
-            if (!ref) throw new Error('参考关系内容不完整');
+            if (!ref) throw new Error('项目参考内容不完整，请检查后重试');
             src.refs.push(ref);
           }
           src.refs = KM.normalizeRefs(src.refs, src.id);
@@ -368,7 +431,7 @@
       );
   }
 
-  /** 知识库页给项目关联标准件：快速建一条标准件参考 */
+  /** 给项目快速建一条标准件参考（保留接口；界面上统一走「项目参考」弹窗） */
   function addStandardRef(projectId, category, name, note) {
     return saveRef({ kind: 'standard', category: category, name: name, note: note || '' }, '', projectId);
   }

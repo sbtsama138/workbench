@@ -436,23 +436,17 @@ app.whenReady().then(async () => {
   await run('window.WBProjectIndexSync.sync()');
   const idxFile = path.join(projRoot, '.work', '项目索引.md');
   const readIdx = () => (fs.existsSync(idxFile) ? fs.readFileSync(idxFile, 'utf8') : '');
-  const idxBase = await waitFor(() => (readIdx().indexOf('## 标签一') !== -1 ? readIdx() : null), 6000);
   const sub1 = await addSubViaUi('2D组');
   const sub2 = await addSubViaUi('3D组');
   const subsNow = disk().projects[0].subsections || [];
   const frontSub = subsNow.filter((x) => x.name === '2D组')[0];
   if (frontSub) await run(`window.WBProjectSubsectionAdmin.assign('t1', ${JSON.stringify(frontSub.id)}); true`);
   const assigned2 = !!frontSub && (disk().projects[0].tags[0] || {}).subsection === frontSub.id;
-  const idxSub = await waitFor(() => {
-    const t = readIdx();
-    return t.indexOf('- 子版块：2D组') !== -1 && t.indexOf('- 子版块：3D组') !== -1 &&
-      /- 路径：[^\n]+\n- 子版块：2D组/.test(t) ? t : null;
-  }, 6000);
+  const dbSubs = (disk().projects[0].subsections || []).map((x) => x && x.name);
   check(
-    '子版块新增与标签归属写入项目索引（版块级顺序 + 标签级归属）',
-    !!idxBase && !!sub1 && !!sub2 && assigned2 && !!idxSub &&
-      idxSub.indexOf('# 前保\n- 日期分类：否\n- 子版块：2D组\n- 子版块：3D组') !== -1,
-    JSON.stringify({ idxBase: !!idxBase, sub1, sub2, assigned2, idx: readIdx() })
+    '子版块新增与标签归属写进工作台数据库（不再写 .work/项目索引.md）',
+    !!sub1 && !!sub2 && assigned2 && dbSubs.indexOf('2D组') !== -1 && dbSubs.indexOf('3D组') !== -1 && !fs.existsSync(idxFile),
+    JSON.stringify({ sub1, sub2, assigned2, dbSubs, idxExists: fs.existsSync(idxFile) })
   );
   await sleep(160);
   const layout = await run("(function(){var w=document.querySelector('.proj-subs');if(!w)return null;var cs=getComputedStyle(w);var ss=[].slice.call(w.querySelectorAll('.proj-sub'));return {display:cs.display,wrap:cs.flexWrap,tops:ss.map(function(s){return Math.round(s.getBoundingClientRect().top);}),widths:ss.map(function(s){return Math.round(s.getBoundingClientRect().width);})};})()");
@@ -503,10 +497,9 @@ app.whenReady().then(async () => {
   }
   const editedStruct = await waitFor(() => {
     const sec = (disk().projects[0].sections || []).filter((x) => x.id === 'sec1')[0];
-    const t = readIdx();
-    return sec && sec.dateFolder === true && t.indexOf('# 前保改\n- 日期分类：是\n- 子版块：2D组') !== -1 ? { sec, idx: t } : null;
+    return sec && sec.dateFolder === true ? { sec: sec } : null;
   }, 5000);
-  check('无实际文件时修改「按日期分类」落盘并同步索引', !!editedStruct, JSON.stringify({ edited: editedStruct && editedStruct.sec, idx: readIdx() }));
+  check('无实际文件时修改「按日期分类」落盘（不再写文件夹 md 索引）', !!editedStruct && !fs.existsSync(idxFile), JSON.stringify({ edited: editedStruct && editedStruct.sec, idxExists: fs.existsSync(idxFile) }));
 
   check('无渲染进程报错', errors.length === 0, errors.join(' | '));
   finish();

@@ -6,6 +6,14 @@
    ============================================================ */
 html[data-theme="dark"] {
   --app-text-selection: color-mix(in srgb, var(--brand) 28%, transparent);
+  /* 标准件文件格式配色（跟随当前方案自动换色） */
+  --ft-3d: var(--brand-dark); --ft-3d-bg: var(--brand-soft); --ft-3d-line: var(--brand-border);
+  --ft-2d: var(--green-ink); --ft-2d-bg: var(--green-soft); --ft-2d-line: var(--green-line);
+  --ft-pdf: var(--red-ink); --ft-pdf-bg: var(--red-soft); --ft-pdf-line: var(--red-line);
+  --ft-doc: var(--amber-ink); --ft-doc-bg: var(--amber-soft); --ft-doc-line: var(--amber-line);
+  --ft-img: var(--ref-ext); --ft-img-bg: var(--ref-ext-bg); --ft-img-line: color-mix(in srgb, var(--ref-ext) 36%, transparent);
+  --ft-text: var(--ref-std); --ft-text-bg: var(--ref-std-bg); --ft-text-line: color-mix(in srgb, var(--ref-std) 36%, transparent);
+  --ft-other: var(--text-3); --ft-other-bg: var(--panel-3); --ft-other-line: var(--line);
 }
 
 html[data-scheme="a"][data-theme="dark"] {

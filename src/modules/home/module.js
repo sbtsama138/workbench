@@ -198,13 +198,13 @@
     }
     var b = window.WBKnowledgeBridge;
     if (!b || !b.available) {
-      O.ui.message({ title: '知识库不可用', text: '当前环境未提供知识库桥接。' });
+      O.ui.message({ title: '记忆宫殿不可用', text: '当前环境未提供记忆宫殿桥接。' });
       return;
     }
     b.openProject(p.id).then(function (res) {
       if (res && res.ok) return;
       var text = (res && res.error) || '无法打开项目笔记';
-      if (text === '请先设置知识库文件夹') text = '请先到左侧「知识库」页选择知识库文件夹。';
+      if (text === '请先设置记忆宫殿文件夹' || text === '请先设置知识库文件夹') text = '请先到左侧「记忆宫殿」页选择记忆宫殿文件夹。';
       O.ui.message({ title: '无法在 Obsidian 打开', text: text });
     });
   }
@@ -216,7 +216,7 @@
     topBtn.className = 'btn btn-sm';
     topBtn.id = 'home-open-obsidian';
     topBtn.textContent = '在 Obsidian 打开';
-    topBtn.title = '打开当前项目的知识库笔记';
+    topBtn.title = '打开当前项目的记忆宫殿笔记';
     topHandler = ctx.safe(openProjectInObsidian, 'home:open-obsidian');
     topBtn.addEventListener('click', topHandler);
     host.appendChild(topBtn);

@@ -1,7 +1,7 @@
 /**
  * 项目文件与版本 · 详情渲染片段（纯字符串，无事件、无 IO）
  * ---------------------------------------------------------------
- * 供 assets-ui.js 调用：标识、版本记录、关联 / 被关联列表、添加关联表单、详情整块。
+ * 供 assets-ui.js 调用：标识、版本记录、文件关联 / 被其它文件关联列表、添加文件关联表单、详情整块。
  * 所有文本都经 esc()；数据来自档案库 state 与 projects（collectProjects 结果）。
  */
 (function (root) {
@@ -50,7 +50,7 @@
 
   function outRefsHtml(state, a) {
     var list = state.refs.filter(function (r) { return r.from === a.id; });
-    if (!list.length) return '<div class="assets-muted">还没有关联。</div>';
+    if (!list.length) return '<div class="assets-muted">还没有文件关联。</div>';
     return list.map(function (r) {
       var t = state.assets[r.to];
       var lag = 0;
@@ -66,7 +66,7 @@
           '</div>' +
           '<div class="assets-ref-acts">' +
             (lag > 0 ? '<span class="assets-flag is-lag">落后 ' + lag + ' 版</span><button type="button" class="btn btn-sm" data-act="catchup" data-ref="' + esc(r.id) + '">改到最新</button>' : '') +
-            '<button type="button" class="assets-x" data-act="del-ref" data-ref="' + esc(r.id) + '" title="删除关联" aria-label="删除关联">×</button>' +
+            '<button type="button" class="assets-x" data-act="del-ref" data-ref="' + esc(r.id) + '" title="删除文件关联" aria-label="删除文件关联">×</button>' +
           '</div>' +
         '</div>'
       );
@@ -75,7 +75,7 @@
 
   function inRefsHtml(state, a) {
     var list = state.refs.filter(function (r) { return r.to === a.id && r.type !== 'deliver'; });
-    if (!list.length) return '<div class="assets-muted">还没有文件引用它。</div>';
+    if (!list.length) return '<div class="assets-muted">还没有其它文件关联它。</div>';
     return list.map(function (r) {
       var src = state.assets[r.from];
       var lag = Math.max(0, a.current - (r.toVersion || 0));
@@ -95,7 +95,7 @@
   }
 
   function addFormHtml(state, a, view, projects) {
-    if (!view.addOpen) return '<button type="button" class="assets-add-btn" data-act="add-open">＋ 添加关联</button>';
+    if (!view.addOpen) return '<button type="button" class="assets-add-btn" data-act="add-open">＋ 添加文件关联</button>';
     var others = Object.keys(state.assets).map(function (k) {
       return state.assets[k];
     }).filter(function (x) {
@@ -104,7 +104,7 @@
       if (x.projectId !== y.projectId) return x.projectId < y.projectId ? -1 : 1;
       return (x.relPath || x.name) < (y.relPath || y.name) ? -1 : 1;
     });
-    if (!others.length) return '<div class="assets-muted">目录里还没有其它文件可关联。</div>';
+    if (!others.length) return '<div class="assets-muted">目录里还没有其它文件可添加文件关联。</div>';
     var targetOpts = '<option value="">选择目标文件…</option>' + others.map(function (x) {
       return '<option value="' + esc(x.id) + '">' + esc(API.projectLabel(projects, x.projectId) + ' · ' + (x.relPath || x.name)) + '（v' + x.current + '）</option>';
     }).join('');
@@ -112,8 +112,8 @@
     return (
       '<div class="assets-addform" data-addform>' +
         '<div class="assets-addrow">' +
-          '<select data-add="type" aria-label="关联类型">' + TYPES.map(function (t) { return '<option value="' + t[0] + '">' + t[1] + '</option>'; }).join('') + '</select>' +
-          '<span class="assets-addtarget" data-target="asset"><select data-add="to" aria-label="关联目标文件">' + targetOpts + '</select></span>' +
+          '<select data-add="type" aria-label="文件关联类型">' + TYPES.map(function (t) { return '<option value="' + t[0] + '">' + t[1] + '</option>'; }).join('') + '</select>' +
+          '<span class="assets-addtarget" data-target="asset"><select data-add="to" aria-label="文件关联目标文件">' + targetOpts + '</select></span>' +
           '<span class="assets-addtarget" data-target="deliver" hidden><input type="text" data-add="label" maxlength="40" placeholder="给谁：常源 / 蒂源 / 景田 / 客户…" list="assets-deliver-presets"><datalist id="assets-deliver-presets">' + presets + '</datalist></span>' +
           '<select data-add="mode" aria-label="版本跟随"><option value="pin">钉在当前版</option><option value="latest">跟最新版</option></select>' +
         '</div>' +
@@ -152,10 +152,10 @@
       '</div>' +
       '<div class="assets-sec">版本记录 <span class="assets-sec-count">' + a.versions.length + '</span></div>' +
       '<div class="assets-vers">' + versionRowsHtml(a) + '</div>' +
-      '<div class="assets-sec">关联 <span class="assets-sec-count">' + outN + '</span></div>' +
+      '<div class="assets-sec">文件关联 <span class="assets-sec-count">' + outN + '</span></div>' +
       '<div class="assets-refs">' + outRefsHtml(state, a) + '</div>' +
       addFormHtml(state, a, view, projects) +
-      '<div class="assets-sec">被关联 <span class="assets-sec-count">' + inN + '</span></div>' +
+      '<div class="assets-sec">被其它文件关联 <span class="assets-sec-count">' + inN + '</span></div>' +
       '<div class="assets-refs">' + inRefsHtml(state, a) + '</div>'
     );
   }

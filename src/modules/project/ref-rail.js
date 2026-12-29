@@ -1,9 +1,9 @@
 /**
- * 项目管理 · 参考项目窄轨 + 抽屉（挂 body，模块卸载时 destroy）
+ * 项目管理 · 项目参考窄轨 + 抽屉（挂 body，模块卸载时 destroy）
  * ---------------------------------------------------------------
  * 右侧窄轨固定在右下工具栏正上方（16px 间距，右缘对齐）；悬停约 150ms 向左滑出抽屉。
  * 抽屉底边与窄轨底边平齐、最高到大标题条下方，列表内部滚动，不遮挡工具栏也不挤压版块。
- * 数据读写走 WBProjectRefDialogs（openRefDialog / saveRef / removeRef + storage.update），三类参考同一入口。
+ * 数据读写走 WBProjectRefDialogs（openRefDialog / saveRef / removeRef + storage.update），三类项目参考同一入口。
  */
 (function (root) {
   'use strict';
@@ -33,8 +33,8 @@
     var railEl = el('div', 'proj-ref-rail');
     var railBtn = el('button', 'proj-ref-rail-btn');
     railBtn.type = 'button';
-    railBtn.title = '参考项目（悬停查看）';
-    railBtn.setAttribute('aria-label', '参考项目');
+    railBtn.title = '项目参考（悬停查看）';
+    railBtn.setAttribute('aria-label', '项目参考');
     railBtn.innerHTML =
       '<span class="proj-ref-stat"><span class="proj-ref-k">参考</span><span class="proj-ref-v" data-ref-count="out">0</span></span>' +
       '<span class="proj-ref-rule"></span>' +
@@ -44,13 +44,13 @@
     var drawer = el('div', 'proj-ref-drawer');
     drawer.hidden = true;
     drawer.innerHTML =
-      '<div class="proj-ref-head"><span class="proj-ref-title">参考项目</span>' +
-        '<button class="proj-ref-close" type="button" data-ref-act="close" title="关闭" aria-label="关闭参考项目">×</button></div>' +
+      '<div class="proj-ref-head"><span class="proj-ref-title">项目参考</span>' +
+        '<button class="proj-ref-close" type="button" data-ref-act="close" title="关闭" aria-label="关闭项目参考">×</button></div>' +
       '<div class="proj-ref-body">' +
-        '<div class="proj-ref-search-wrap" hidden><input class="proj-ref-search" type="search" placeholder="搜索项目 / 零件 / 说明" spellcheck="false" aria-label="搜索参考项目"></div>' +
+        '<div class="proj-ref-search-wrap" hidden><input class="proj-ref-search" type="search" placeholder="搜索项目 / 外部参考 / 标准件 / 说明" spellcheck="false" aria-label="搜索项目参考"></div>' +
         '<div class="proj-ref-sec-head"><span class="proj-ref-sec-title">参考了</span><span class="proj-ref-sec-count" data-ref-count="out-title">0</span></div>' +
         '<div class="proj-ref-list" data-ref-list="out"></div>' +
-        '<button class="proj-ref-add" type="button" data-ref-act="add">＋ 添加参考项目</button>' +
+        '<button class="proj-ref-add" type="button" data-ref-act="add">＋ 添加项目参考</button>' +
         '<div class="proj-ref-sec-head is-in"><span class="proj-ref-sec-title">被参考</span><span class="proj-ref-sec-count" data-ref-count="in-title">0</span></div>' +
         '<div class="proj-ref-list" data-ref-list="in"></div>' +
       '</div>';
@@ -78,7 +78,9 @@
       var st = storage();
       var data = (st && st.get && st.get()) || {};
       var project = st && st.activeProject ? st.activeProject() : null;
-      return RM.snapshot(data, project ? project.id : '');
+      var snap = RM.snapshot(data, project ? project.id : '');
+      snap.standards = Array.isArray(data.standardParts) ? data.standardParts : [];
+      return snap;
     }
 
     function renderLists(snap) {
@@ -104,11 +106,11 @@
       var outRows = [];
       out.forEach(function (r) {
         if (!r || !hit(r)) return;
-        outRows.push(RM.rowHtml(r, s.list));
+        outRows.push(RM.rowHtml(r, s.list, s.standards));
       });
       refs.outList.innerHTML = outRows.length
         ? outRows.join('')
-        : '<div class="proj-ref-empty">' + (out.length ? '没有匹配的参考' : '还没有参考其他项目或外部参考') + '</div>';
+        : '<div class="proj-ref-empty">' + (out.length ? '没有匹配的项目参考' : '还没有项目参考：点下面「添加项目参考」，可以选工作台项目、外部参考或标准件') + '</div>';
       var inRows = [];
       inc.forEach(function (it) {
         if (!it || !it.from) return;
@@ -124,7 +126,7 @@
       });
       refs.inList.innerHTML = inRows.length
         ? inRows.join('')
-        : '<div class="proj-ref-empty">' + (inc.length ? '没有匹配的参考项目' : '暂无项目参考本项目') + '</div>';
+        : '<div class="proj-ref-empty">' + (inc.length ? '没有匹配的项目参考' : '暂无项目参考本项目') + '</div>';
       markMissingStandards();
     }
 
@@ -318,8 +320,8 @@
               })();
       O.ui
         .confirm({
-          title: '删除参考关系',
-          message: '确定删除「' + name + '」这条参考关系吗？Obsidian 里的链接会随下次同步更新（标准件文件本身不会被删除）。',
+          title: '删除项目参考',
+          message: '确定删除「' + name + '」这条项目参考吗？记忆宫殿里的链接会随下次同步更新（标准件文件本身不会被删除）。',
           confirmLabel: '删除',
           danger: true,
         })

@@ -35,6 +35,8 @@ contextBridge.exposeInMainWorld('wbProject', {
     ipcRenderer.invoke('wb-project:append-entry', dirPath, indexName, fileName, stamp, title),
   readHistory: (dirPath, indexName) => ipcRenderer.invoke('wb-project:read-history', dirPath, indexName),
   readProjectIndex: (rootPath) => ipcRenderer.invoke('wb-project:read-project-index', rootPath),
+  getUpgradeReport: () => ipcRenderer.invoke('wb-project:get-upgrade-report'),
+  ackUpgradeReport: () => ipcRenderer.invoke('wb-project:ack-upgrade-report'),
   writeProjectIndex: (rootPath, sections, opts) =>
     ipcRenderer.invoke('wb-project:write-project-index', rootPath, sections, opts),
   moveFiles: (dirPath, filePaths, options) =>
@@ -76,12 +78,20 @@ if (process.argv.indexOf('--wb-knowledge') !== -1) {
     registerVault: () => ipcRenderer.invoke('wb-knowledge:register-vault'),
     detect: () => ipcRenderer.invoke('wb-knowledge:detect'),
     sync: (data) => ipcRenderer.invoke('wb-knowledge:sync', data),
+    createMyNote: (payload) => ipcRenderer.invoke('wb-knowledge:create-my-note', payload),
+    resolveProtected: (rel, action) => ipcRenderer.invoke('wb-knowledge:resolve-protected', rel, action),
     openNote: (notePath) => ipcRenderer.invoke('wb-knowledge:open-note', notePath),
     pickStandardDir: () => ipcRenderer.invoke('wb-knowledge:pick-standard-dir'),
     scanStandardParts: () => ipcRenderer.invoke('wb-knowledge:scan-standard-parts'),
+    writeStandardIds: (list) => ipcRenderer.invoke('wb-knowledge:write-standard-ids', list),
     createStandardCategory: (name) => ipcRenderer.invoke('wb-knowledge:create-standard-category', name),
     organizeStandardFiles: (payload) => ipcRenderer.invoke('wb-knowledge:organize-standard-files', payload),
     flattenStandardPart: (payload) => ipcRenderer.invoke('wb-knowledge:flatten-standard-part', payload),
+    pickStandardSource: (mode) => ipcRenderer.invoke('wb-knowledge:pick-standard-source', mode),
+    inspectStandardSource: (paths) => ipcRenderer.invoke('wb-knowledge:inspect-standard-source', paths),
+    intakeStandardPart: (payload) => ipcRenderer.invoke('wb-knowledge:intake-standard-part', payload),
+    fixStandardPart: (payload) => ipcRenderer.invoke('wb-knowledge:fix-standard-part', payload),
+    trashStandardPath: (absPath) => ipcRenderer.invoke('wb-knowledge:trash-standard-path', absPath),
     getOpenTarget: () => ipcRenderer.invoke('wb-knowledge:get-open-target'),
     onOpenTarget: (cb) => {
       if (typeof cb !== 'function') return;
@@ -107,6 +117,9 @@ contextBridge.exposeInMainWorld('wbAssets', {
   addRef: (input) => ipcRenderer.invoke('wb-assets:ref-add', input),
   removeRef: (refId) => ipcRenderer.invoke('wb-assets:ref-remove', refId),
   catchUpRef: (refId) => ipcRenderer.invoke('wb-assets:ref-catchup', refId),
+  markProjectDeleted: (projectId) => ipcRenderer.invoke('wb-assets:mark-project-deleted', projectId),
+  purgeProject: (projectId) => ipcRenderer.invoke('wb-assets:purge-project', projectId),
+  cleanupDeleted: () => ipcRenderer.invoke('wb-assets:cleanup-deleted'),
   reveal: (assetId) => ipcRenderer.invoke('wb-assets:reveal', assetId),
 });
 

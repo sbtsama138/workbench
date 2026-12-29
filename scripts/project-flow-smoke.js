@@ -410,17 +410,14 @@ async function mainFlow() {
     '期望 "# 零件 2D"，实际 ' + JSON.stringify(mdAFirst)
   );
 
-  // 段 2 的标签是绕过界面直接写进台账的，这里补一次索引同步（等价于建标签后的那一次）
+  // 第三步起索引只存数据库：建标签不再写标签目录 md，也不再写 .work/项目索引.md
   await run('window.WBProjectIndexSync.sync()');
-  const idxWithTags = await waitFor(() => {
-    const t = readIndex();
-    return t.indexOf('## 零件 2D') !== -1 && t.indexOf('- 路径：') !== -1 ? t : null;
-  }, 8000);
+  await sleep(200);
   check(
     S2,
-    '项目索引在标签建好后含「## 标签名」与「- 路径：」',
-    !!idxWithTags,
-    '期望含二级节点与路径行，实际 ' + JSON.stringify(readIndex())
+    '第三步起不再生成 .work/项目索引.md（旧 ensureIndex 兼容接口仍可用但业务不再调用）',
+    !fs.existsSync(indexFile),
+    '项目索引=' + fs.existsSync(indexFile)
   );
   // ---- 段 3：界面反映 ----
   sec('3', '界面反映');
@@ -468,12 +465,13 @@ async function mainFlow() {
     removedOk && secCount3 === 3 && secsAfterRemove.every((s) => !s || s.name !== newSecName),
     '实际 操作成功=' + removedOk + ' 版块数=' + secCount3 + ' 落盘=' + JSON.stringify(secsAfterRemove.map((s) => s.name))
   );
-  const idxKept = await waitFor(() => readIndex().indexOf('# ' + newSecName) !== -1, 8000);
+  const arch = (diskProject() || {}).sectionArchive || [];
+  const archivedNode = arch.filter((x) => x && x.name === newSecName)[0];
   check(
     S3,
-    '移除版块后项目索引里仍保留该版块名（留档，供以后恢复）',
-    !!idxKept,
-    '期望索引含「# ' + newSecName + '」，实际 ' + JSON.stringify(readIndex())
+    '移除版块后结构与标签留在工作台数据库留档里（不再写文件夹 md，同名再建可恢复）',
+    !!archivedNode && Array.isArray(archivedNode.tags) && !fs.existsSync(indexFile),
+    '留档=' + JSON.stringify(arch) + ' 索引文件存在=' + fs.existsSync(indexFile)
   );
   const barInfo = await run("(function(){ var n=document.querySelector('.proj-bar-name'); var br=document.querySelector('.proj-bar-btn').getBoundingClientRect(); var mod=document.querySelector('.mod-project').getBoundingClientRect(); return { name:n?n.textContent:'', dx:Math.abs((br.left+br.width/2)-(mod.left+mod.width/2)) }; })()");
   check(S3, '顶部项目标签显示项目名且水平中心对齐版块内容区', barInfo.name === projName && barInfo.dx <= 1, '期望 ' + projName + '，实际 ' + JSON.stringify(barInfo));
@@ -583,12 +581,16 @@ async function mainFlow() {
       btns[btns.length - 1].click();
     })()`);
   }
-  const renamedFirst = await waitFor(() => firstLine(path.join(dirA, 'index-a.md')) === '# ' + renamedTo, 8000);
+  const renamedDb = await waitFor(() => {
+    const p = diskProject() || {};
+    const t = (p.tags || []).find((x) => x && x.id === 'tag_a');
+    return t && t.name === renamedTo ? t : null;
+  }, 8000);
   check(
     S5,
-    '标签改名后 md 首行同步为新名字（旧名不再出现在首行）',
-    !!editShown && !!renamedFirst,
-    '实际首行 ' + JSON.stringify(firstLine(path.join(dirA, 'index-a.md'))) + '（对话框出现=' + !!editShown + '）'
+    '标签改名后数据库里的名字同步更新，且不再改写标签目录 md（旧文件保持原样）',
+    !!editShown && !!renamedDb && firstLine(path.join(dirA, 'index-a.md')) === '# 零件 2D',
+    '对话框出现=' + !!editShown + ' 数据库=' + JSON.stringify(renamedDb) + ' md首行=' + firstLine(path.join(dirA, 'index-a.md'))
   );
   // ---- 段 6：删标签 + 清理 ----
   sec('6', '删标签+清理');
@@ -646,8 +648,6 @@ async function mainFlow() {
       { id: 'tag_restore_test', section: 'sec_restore_test', name: '恢复标签', index: 'index-restore', path: ${projA}, createdAt: Date.now() }
     ]);
   })`);
-  await run('window.WBProjectIndexSync.sync()');
-  await waitFor(() => readIndex().indexOf('## 恢复标签') !== -1, 8000);
   const injectedSec = (diskProject().sections || []).filter((s) => s && s.name === restoreSecName)[0];
   const removedForRestore = injectedSec ? await removeSectionViaUi(injectedSec.id) : false;
   await waitFor(async () => (await run("document.querySelectorAll('.proj-card').length")) === 2, 5000);
@@ -714,12 +714,12 @@ async function mainFlow() {
   );
   const info = await run(`window.wbProject.pathInfo(${JSON.stringify(rootPath)})`);
   check(S7, '重启后项目目录仍可访问', !!info && info.exists === true && info.isDirectory === true, '期望存在且是目录，实际 ' + JSON.stringify(info));
-  const idxAfterReboot = readIndex();
+  const secNamesReboot = ((after && after.sections) || []).map((x) => x && x.name);
   check(
     S7,
-    '重启后 .work/项目索引.md 仍在且含前面建过的版块名',
-    idxAfterReboot.indexOf('# 零件管理') !== -1 && idxAfterReboot.indexOf('# ' + restoreSecName) !== -1,
-    '期望含「# 零件管理」与被移除版块的留档节点，实际 ' + JSON.stringify(idxAfterReboot)
+    '重启后项目索引 md 不再生成；版块结构只在数据库里',
+    !fs.existsSync(indexFile) && secNamesReboot.indexOf('零件管理') !== -1,
+    '索引文件存在=' + fs.existsSync(indexFile) + ' 版块=' + JSON.stringify(secNamesReboot)
   );
   check('整体', '运行期间无渲染进程报错', errors.length === 0, '期望 0 条，实际 ' + errors.join(' | '));
   finish();

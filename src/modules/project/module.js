@@ -22,7 +22,6 @@
   var Hist = window.WBProjectHistory;
   var Cleanup = window.WBProjectCleanup;
   var Drop = window.WBDrop;
-  var IndexSync = window.WBProjectIndexSync;
   // 新建项目流程（确认目录 / 按索引导入）全在 create-flow.js，本模块只负责触发与落地后的重渲染
   var CreateFlow = window.WBProjectCreateFlow;
 
@@ -101,12 +100,7 @@
         if (!Array.isArray(p.orphanIndexes)) p.orphanIndexes = [];
         if (typeof p.rootPath !== 'string') p.rootPath = '';
         fn(p, draft);
-      }, meta || {})
-      .then(function (r) {
-        // 写盘成功才同步项目索引：台账没落地时先写索引会两处错位
-        if (r && r.ok && IndexSync) IndexSync.sync();
-        return r;
-      });
+      }, meta || {});
   }
 
   function saveSettings(patch, meta) {
@@ -418,18 +412,10 @@
   function createTag(sectionId, values) {
     var b = needBridge();
     if (!b) return;
-    Promise.resolve(b.ensureIndex(values.path, values.index, values.name)).then(
-      function (res) {
-        if (!res || !res.ok) {
-          if (res && res.error === 'dir-missing') {
-            D.message({ title: '目标路径不存在', text: '目录不存在，请先创建或改选其它路径。', detail: values.path });
-          } else {
-            D.message({
-              title: '索引文件创建失败',
-              text: '标签未保存。',
-              detail: ((res && res.error) || '未知错误') + '\n' + values.path,
-            });
-          }
+    Promise.resolve(b.pathInfo(values.path)).then(
+      function (info) {
+        if (!info || !info.exists || !info.isDirectory) {
+          D.message({ title: '目标路径不存在', text: '目录不存在，请先创建或改选其它路径。', detail: values.path });
           return;
         }
         var tag = {
@@ -444,7 +430,6 @@
         mutateProject(
           function (proj) {
             proj.tags.push(tag);
-            // 删过同名标签又重建：把台账里同目录同索引的残留记录清掉，避免清理时误删正在用的 md
             dropOrphan(proj, tag.path, tag.index);
           },
           { source: 'project:tag-add' }
@@ -459,66 +444,52 @@
         });
       },
       function (err) {
-        D.message({ title: '索引文件创建失败', text: (err && err.message) || '未知错误', detail: values.path });
+        D.message({ title: '无法校验目标路径', text: (err && err.message) || '未知错误', detail: values.path });
       }
     );
   }
   function saveTagEdit(tag, values) {
     var b = needBridge();
     if (!b) return;
-    function apply() {
-      mutateProject(
-        function (proj) {
-          var t = proj.tags.find(function (x) {
-            return x.id === tag.id;
-          });
-          if (!t) return;
-          t.name = values.name;
-          t.index = values.index;
-          t.path = values.path;
-          if (values.subsection && window.WBProjectSubsections && window.WBProjectSubsections.find(proj, values.subsection)) t.subsection = values.subsection;
-          else delete t.subsection;
-          // 改到「曾经删掉后留下的索引」上同理：这不是残留，从台账里摘掉
-          dropOrphan(proj, values.path, values.index);
-        },
-        { source: 'project:tag-edit' }
-      ).then(function (r) {
-        if (!r.ok) {
-          D.message({ title: '保存失败', text: r.error || '未知错误' });
+    Promise.resolve(b.pathInfo(values.path)).then(
+      function (info) {
+        if (!info || !info.exists || !info.isDirectory) {
+          D.message({ title: '目标路径不存在', text: '目录不存在，标签未修改。', detail: values.path });
           return;
         }
-        invalid[tag.id] = false;
-        render();
-        validatePaths();
-      });
-    }
-    // 无论路径 / 索引名改没改都要走 ensureIndex：改名时首行要跟着换（旧格式带时间戳的
-    // 首行与用户手写首行都不动；第 4 个参数是编辑前的旧名，首行等于它才改写）
-    Promise.resolve(b.ensureIndex(values.path, values.index, values.name, tag.name)).then(
-      function (res) {
-        if (!res || !res.ok) {
-          if (res && res.error === 'dir-missing') {
-            D.message({ title: '目标路径不存在', text: '目录不存在，标签未修改。', detail: values.path });
-          } else {
-            D.message({
-              title: '索引文件创建失败',
-              text: '标签未修改。',
-              detail: ((res && res.error) || '未知错误') + '\n' + values.path,
+        mutateProject(
+          function (proj) {
+            var t = proj.tags.find(function (x) {
+              return x.id === tag.id;
             });
+            if (!t) return;
+            t.name = values.name;
+            t.index = values.index;
+            t.path = values.path;
+            if (values.subsection && window.WBProjectSubsections && window.WBProjectSubsections.find(proj, values.subsection)) t.subsection = values.subsection;
+            else delete t.subsection;
+            dropOrphan(proj, values.path, values.index);
+          },
+          { source: 'project:tag-edit' }
+        ).then(function (r) {
+          if (!r.ok) {
+            D.message({ title: '保存失败', text: r.error || '未知错误' });
+            return;
           }
-          return;
-        }
-        apply();
+          invalid[tag.id] = false;
+          render();
+          validatePaths();
+        });
       },
       function (err) {
-        D.message({ title: '索引文件创建失败', text: (err && err.message) || '未知错误', detail: values.path });
+        D.message({ title: '无法校验目标路径', text: (err && err.message) || '未知错误', detail: values.path });
       }
     );
   }
   function deleteTag(tag) {
     D.confirm({
       title: '删除标签', message: '删除标签「' + (tag.name || '未命名') + '」？', confirmLabel: '删除', danger: true,
-      detail: '只删除标签记录，磁盘上的 ' + M.mdFileName(tag.index) + ' 和已移走的文件都会保留；残留的索引会记进「清理失效索引」台账。',
+      detail: '只删除标签记录，磁盘上的文件和已归档的文件都会保留；归档记录留在工作台数据库里。',
     }).then(function (ok) {
       if (!ok) return;
       mutateProject(
@@ -547,14 +518,10 @@
     Promise.resolve(b.pickDirectory()).then(
       function (dir) {
         if (!dir) return;
-        Promise.resolve(b.ensureIndex(dir, tag.index, tag.name, tag.name)).then(
-          function (res) {
-            if (!res || !res.ok) {
-              D.message({
-                title: res && res.error === 'dir-missing' ? '目标路径不存在' : '索引文件创建失败',
-                text: res && res.error === 'dir-missing' ? '目录不存在，路径未修改。' : '路径未修改。',
-                detail: ((res && res.error) || '未知错误') + '\n' + dir,
-              });
+        Promise.resolve(b.pathInfo(dir)).then(
+          function (info) {
+            if (!info || !info.exists || !info.isDirectory) {
+              D.message({ title: '目标路径不存在', text: '目录不存在，路径未修改。', detail: dir });
               return;
             }
             mutateProject(
@@ -563,7 +530,6 @@
                   return x.id === tag.id;
                 });
                 if (t) t.path = dir;
-                // 重新指定到台账里记过的目录：该索引已被标签重新使用，不再算残留
                 if (t) dropOrphan(proj, dir, tag.index);
               },
               { source: 'project:tag-repoint' }
@@ -577,7 +543,7 @@
             });
           },
           function (err) {
-            D.message({ title: '索引文件创建失败', text: (err && err.message) || '未知错误', detail: dir });
+            D.message({ title: '无法校验目标路径', text: (err && err.message) || '未知错误', detail: dir });
           }
         );
       },
@@ -763,6 +729,15 @@
       bindBus();
       render();
       validatePaths();
+      var upBridge = bridge();
+      if (upBridge && typeof upBridge.getUpgradeReport === 'function') {
+        Promise.resolve(upBridge.getUpgradeReport()).then(function (rep) {
+          if (rep && rep.has && !rep.acked && typeof upBridge.ackUpgradeReport === 'function') {
+            upBridge.ackUpgradeReport();
+            D.message({ title: '已收编旧文件夹里的索引', text: (rep.ok ? '已将 ' + (rep.mdCount || 0) + ' 份旧索引收进工作台数据库，原文件已移到备份文件夹（不再往项目文件夹里写索引 md）。' : '旧索引收编没有完成：' + (rep.error || '未知原因')) + (rep.backupDir ? '\n备份位置：' + rep.backupDir : ''), detail: rep.summary || '' });
+          }
+        }, function () {});
+      }
       ctx.log('项目管理已挂载');
     },
     unmount: function () {

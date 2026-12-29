@@ -86,7 +86,9 @@
    * @param {{title:string, body:Node, footer?:Array, width?:number, onClose?:Function}} opts
    */
   function openDialog(opts) {
-    var overlay = el('div', 'wb-modal');
+    // 用原生 dialog + showModal 进入顶层，弹窗永远相对窗口居中，不受页面滚动/容器变换影响
+    var overlay = document.createElement('dialog');
+    overlay.className = 'wb-modal';
     var mask = el('div', 'wb-mask');
     var dialog = el('div', 'wb-dialog');
     if (opts.width) dialog.style.maxWidth = opts.width + 'px';
@@ -126,6 +128,9 @@
       var i = openDialogs.indexOf(handle);
       if (i >= 0) openDialogs.splice(i, 1);
       document.removeEventListener('keydown', onKey, true);
+      try {
+        if (overlay.open) overlay.close();
+      } catch (_) {}
       if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
       if (typeof opts.onClose === 'function') opts.onClose();
     }
@@ -140,6 +145,10 @@
 
     mask.addEventListener('click', close);
     closeBtn.addEventListener('click', close);
+    overlay.addEventListener('cancel', function (e) {
+      e.preventDefault();
+      close();
+    });
     document.addEventListener('keydown', onKey, true);
 
     if (opts.footer)
@@ -148,6 +157,30 @@
       });
 
     document.body.appendChild(overlay);
+    try {
+      overlay.showModal();
+    } catch (_) {
+      overlay.setAttribute('open', '');
+    }
+    // 避免默认把焦点落在右上角关闭按钮上：优先聚焦第一个文本输入，其次主按钮，否则聚焦弹窗容器
+    function applyInitialFocus() {
+      if (!overlay.isConnected) return;
+      try {
+        var focusTarget = body.querySelector('input[type="text"]:not([disabled]), input:not([type]):not([disabled]), textarea:not([disabled])');
+        if (!focusTarget) focusTarget = body.querySelector('select:not([disabled])');
+        if (!focusTarget) {
+          var fbtns = foot.querySelectorAll('button:not(:disabled)');
+          focusTarget = fbtns.length ? fbtns[fbtns.length - 1] : null;
+        }
+        if (focusTarget && typeof focusTarget.focus === 'function') focusTarget.focus();
+        else {
+          dialog.setAttribute('tabindex', '-1');
+          dialog.focus();
+        }
+      } catch (_) {}
+    }
+    applyInitialFocus();
+    setTimeout(applyInitialFocus, 0);
     openDialogs.push(handle);
     return handle;
   }

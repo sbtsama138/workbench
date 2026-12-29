@@ -21,7 +21,26 @@
     lastResult: null,
     phase: 'idle', // idle | syncing | done | error
     error: '',
+    lastDigest: '',
   };
+  /** 只把会影响笔记输出的数据算进指纹：改外观/导航顺序/工具栏顺序等不触发同步 */
+  function relevantOf(data) {
+    if (!data) return '';
+    return JSON.stringify({
+      projects: data.projects || [],
+      customers: data.customers || [],
+      todos: data.todos || [],
+      meetings: data.meetings || [],
+      standardParts: data.standardParts || [],
+      externalRefs: data.externalRefs || [],
+      template: data.settings && data.settings.template16949 ? data.settings.template16949 : null,
+    });
+  }
+  function todayKey() {
+    var d = new Date();
+    var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+  }
   var listeners = [];
   var syncChain = Promise.resolve();
   var autoTimer = null;
@@ -127,6 +146,7 @@
     var run = function () {
       var data = WB.storage && WB.storage.get ? WB.storage.get() : null;
       if (!data) return { ok: false, error: '数据尚未就绪' };
+      var digest = relevantOf(data);
       state.phase = 'syncing';
       state.error = '';
       notify();
@@ -136,8 +156,12 @@
         })
         .then(
           function (res) {
-            if (res && res.projectFolders && state.config) {
-              state.config.projectFolders = res.projectFolders;
+            if (res && res.myNotes && state.config) {
+              state.config.myNotes = res.myNotes;
+            }
+            if (res && res.ok) {
+              state.lastDigest = digest;
+              state.lastDay = todayKey();
             }
             state.lastResult = res || null;
             if (res && res.vaultPath) state.vaultExists = true;
@@ -173,7 +197,7 @@
     }, typeof delay === 'number' ? delay : 800);
   }
   function syncForOpen() {
-    if (state.config && !state.config.vaultPath) return Promise.resolve({ ok: false, error: '请先设置知识库文件夹' });
+    if (state.config && !state.config.vaultPath) return Promise.resolve({ ok: false, error: '请先设置记忆宫殿文件夹' });
     return syncNow();
   }
   function openNote(notePath) {
@@ -193,9 +217,46 @@
       return openNote(path);
     });
   }
+  function openProjectIndex(projectId) {
+    return syncForOpen().then(function (res) {
+      var path = res && res.projectIndexNotes ? res.projectIndexNotes[projectId] : '';
+      if (!path) return { ok: false, error: (res && res.error) || '该项目还没有生成项目索引' };
+      return openNote(path);
+    });
+  }
+  function openMyNote(projectId, project) {
+    return Promise.resolve()
+      .then(function () {
+        return api.createMyNote(Object.assign({ id: projectId }, project || {}));
+      })
+      .then(function (res) {
+        if (!res || !res.ok) return { ok: false, error: (res && res.error) || '无法创建我的笔记' };
+        return syncNow().then(function () {
+          return openNote(res.abs);
+        });
+      })
+      .catch(function (err) {
+        return { ok: false, error: (err && err.message) || '打开我的笔记失败' };
+      });
+  }
+  function resolveProtected(rel, action) {
+    return Promise.resolve()
+      .then(function () {
+        return api.resolveProtected(rel, action);
+      })
+      .then(function (res) {
+        if (!res || !res.ok) return res || { ok: false, error: '操作失败' };
+        return syncNow().then(function (s) {
+          return Object.assign({}, res, { syncOk: !!(s && s.ok) });
+        });
+      })
+      .catch(function (err) {
+        return { ok: false, error: (err && err.message) || '操作失败' };
+      });
+  }
   function openVault() {
     return syncForOpen().then(function (res) {
-      if (!res || !res.homeNote) return { ok: false, error: (res && res.error) || '还没有生成知识库主页' };
+      if (!res || !res.homeNote) return { ok: false, error: (res && res.error) || '还没有生成记忆宫殿主页' };
       return openNote(res.homeNote);
     });
   }
@@ -287,12 +348,27 @@
         applyOpenTarget(t);
       }
       askOpenTarget();
+      state.lastDay = todayKey();
       scheduleSync(300);
     });
     WB.bus.on('store:changed', function () {
+      var data = WB.storage && WB.storage.get ? WB.storage.get() : null;
+      if (data && state.lastDigest && relevantOf(data) === state.lastDigest) return;
       scheduleSync(800);
     });
+    WB.bus.on('assets:changed', function () {
+      scheduleSync(500);
+    });
   }
+  // 跨天：当前阶段 / 超期 / 进度会随日期变化，跨天后重算比对（内容没变不落盘）
+  setInterval(function () {
+    var t = todayKey();
+    if (state.lastDay && t !== state.lastDay) {
+      state.lastDay = t;
+      state.lastDigest = '';
+      scheduleSync(200);
+    }
+  }, 60000);
   loadConfig();
 
   var bridgeApi = {
@@ -303,6 +379,9 @@
     saveConfig: saveConfig,
     syncNow: syncNow,
     openProject: openProject,
+    openProjectIndex: openProjectIndex,
+    openMyNote: openMyNote,
+    resolveProtected: resolveProtected,
     openVault: openVault,
     openNote: openNote,
     pickStandardDir: function () {
@@ -312,6 +391,9 @@
     scanStandardParts: function () {
       return invoke('scanStandardParts');
     },
+    writeStandardIds: function (list) {
+      return invoke('writeStandardIds', list);
+    },
     createStandardCategory: function (name) {
       return invoke('createStandardCategory', name);
     },
@@ -320,6 +402,21 @@
     },
     flattenStandardPart: function (payload) {
       return invoke('flattenStandardPart', payload);
+    },
+    pickStandardSource: function (mode) {
+      return invoke('pickStandardSource', mode || 'files');
+    },
+    inspectStandardSource: function (paths) {
+      return invoke('inspectStandardSource', paths);
+    },
+    intakeStandardPart: function (payload) {
+      return invoke('intakeStandardPart', payload);
+    },
+    fixStandardPart: function (payload) {
+      return invoke('fixStandardPart', payload);
+    },
+    trashStandardPath: function (absPath) {
+      return invoke('trashStandardPath', absPath);
     },
     subscribe: subscribe,
     getState: snapshotState,

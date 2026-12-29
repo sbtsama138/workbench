@@ -104,7 +104,8 @@ function check(name, ok, detail) {
 }
 
 // ---------------- 4. 管理器假 Electron ----------------
-function makeFakeElectron(screenState) {
+function makeFakeElectron(screenState, extra) {
+  const deferLoad = !!(extra && extra.deferLoad);
   const ipcOn = {};
   const ipcHandle = {};
   const created = { windows: [], trays: [], popupCalls: [] };
@@ -132,18 +133,20 @@ function makeFakeElectron(screenState) {
       this.destroyed = false;
       this.visible = false;
       this.focused = false;
+      this.showCalls = 0;
       created.windows.push(this);
     }
     isDestroyed() { return this.destroyed; }
     isVisible() { return this.visible; }
     loadFile() {
+      if (deferLoad) return;
       this.emit('ready-to-show');
       this.webContents.emit('did-finish-load');
     }
     setBounds(b) { this.bounds = { x: b.x, y: b.y, width: b.width, height: b.height }; }
     getBounds() { return Object.assign({}, this.bounds); }
     setAlwaysOnTop() {}
-    showInactive() { this.visible = true; }
+    showInactive() { this.showCalls++; this.visible = true; }
     hide() { this.visible = false; }
     advance() {}
     focus() { this.focused = true; }
@@ -269,7 +272,7 @@ async function managerFlow() {
       ball.bounds.width === 64 && ball.bounds.height === 64 && ball.bounds.x === 1840 && ball.bounds.y === 508 &&
       !!panel && panel.opts.transparent === true && panel.opts.alwaysOnTop === true && panel.opts.skipTaskbar === true &&
       panel.bounds.width === PANEL_W && panel.bounds.height === PANEL_H &&
-      panel.bounds.x === 1840 - (PANEL_W + M.PANEL_GAP) && panel.bounds.y === 508 && panel.isVisible() === true,
+      panel.bounds.x === 1840 - (PANEL_W + M.PANEL_GAP) && panel.bounds.y === 508 && panel.isVisible() === false,
     JSON.stringify({ exp, ball: ball.bounds, panel: panel && panel.bounds })
   );
   check('面板窗使用独立页面与 preload', panel.opts.webPreferences.preload === 'src/tray/preload.js' && panel.opts.webPreferences.contextIsolation === true && panel.opts.webPreferences.nodeIntegration === false);
@@ -280,6 +283,11 @@ async function managerFlow() {
   check('非面板来源的就绪调用被拒', badPr.ok === false);
   const pr = fake.ipcHandle['tray:panel-ready']({ sender: panelSender });
   check('面板就绪返回当前待办快照与模式', pr.ok === true && pr.todos.length === 2 && pr.mode === 'hover', JSON.stringify(pr));
+  check('面板就绪但渲染层尚未回传内容就绪时不显示', panel.isVisible() === false && panel.showCalls === 0, JSON.stringify({ visible: panel.isVisible(), showCalls: panel.showCalls }));
+  fake.ipcOn['tray:panel-shown']({ sender: ballSender });
+  check('非面板来源的内容就绪信号被忽略', panel.isVisible() === false && panel.showCalls === 0);
+  fake.ipcOn['tray:panel-shown']({ sender: panelSender });
+  check('面板内容就绪且首帧已绘制后显示一次', panel.isVisible() === true && panel.showCalls === 1, JSON.stringify({ visible: panel.isVisible(), showCalls: panel.showCalls }));
   fake.ipcOn['tray:renderer-todos']({ sender: mainSender }, [{ id: 't3', text: '面板新增', done: false }]);
   check('主窗口快照转发到已就绪面板窗', panelSender.sent.some((m) => m.ch === 'tray:todos' && m.payload.length === 1 && m.payload[0].text === '面板新增'));
 
@@ -358,6 +366,62 @@ async function managerFlow() {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
+// ---------------- 4.5 面板首帧显示时机（悬停弹出闪烁复现） ----------------
+async function panelRevealFlow() {
+  const screenState = { wa: { x: 0, y: 0, width: 1920, height: 1080 }, cursor: { x: 0, y: 0 } };
+  function makeManager(tag) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-tray-reveal-' + tag + '-'));
+    const fake = makeFakeElectron(screenState, { deferLoad: true });
+    const mainWin = new fake.FakeWin({ x: 0, y: 0, width: 1200, height: 800 });
+    const mgr = createTrayManager({
+      app: { quit() {} }, BrowserWindow: fake.FakeWin, Tray: fake.FakeTray, Menu: fake.Menu,
+      nativeImage: fake.nativeImage, ipcMain: fake.ipcMain, screen: fake.screen,
+      iconPath: 'assets/app-icon.png', preloadPath: 'src/tray/preload.js',
+      htmlPath: 'src/tray/index.html', panelHtmlPath: 'src/tray/panel.html',
+      prefsPath: path.join(tmp, 'tray-prefs.json'),
+      getMainWindow: () => mainWin,
+    });
+    mgr.registerIpc();
+    mgr.createTray();
+    mgr.showBall();
+    const ball = fake.created.windows[1];
+    fake.ipcHandle['tray:ball-expand']({ sender: ball.webContents }, 'hover');
+    const panel = fake.created.windows[2];
+    return { tmp, fake, mgr, ball, panel, ballSender: ball.webContents, panelSender: panel.webContents };
+  }
+
+  // 场景 A：渲染层先就绪并回传内容就绪，首帧绘制（ready-to-show）后才显示
+  {
+    const t = makeManager('a');
+    check('真实加载时序：面板窗创建后首帧未绘制前不显示（不抢跑 showInactive）', t.panel.isVisible() === false && t.panel.showCalls === 0, JSON.stringify({ visible: t.panel.isVisible(), showCalls: t.panel.showCalls }));
+    const pr = t.fake.ipcHandle['tray:panel-ready']({ sender: t.panelSender });
+    check('真实加载时序：面板就绪早于首帧绘制时不显示（不闪空面板）', pr.ok === true && t.panel.isVisible() === false && t.panel.showCalls === 0, JSON.stringify({ pr, visible: t.panel.isVisible(), showCalls: t.panel.showCalls }));
+    t.fake.ipcOn['tray:panel-shown']({ sender: t.panelSender });
+    check('真实加载时序：内容就绪但首帧未绘制时仍不显示', t.panel.isVisible() === false && t.panel.showCalls === 0, JSON.stringify({ visible: t.panel.isVisible(), showCalls: t.panel.showCalls }));
+    t.panel.emit('ready-to-show');
+    check('真实加载时序：首帧绘制完成后只显示一次（无二次 showInactive 闪烁）', t.panel.isVisible() === true && t.panel.showCalls === 1, JSON.stringify({ visible: t.panel.isVisible(), showCalls: t.panel.showCalls }));
+    t.fake.ipcOn['tray:ball-hover']({ sender: t.ballSender }, false);
+    await wait(170);
+    t.fake.ipcHandle['tray:ball-expand']({ sender: t.ballSender }, 'hover');
+    check('再次悬停复用已绘制面板：仅新增一次显示', t.panel.isVisible() === true && t.panel.showCalls === 2, JSON.stringify({ visible: t.panel.isVisible(), showCalls: t.panel.showCalls }));
+    t.mgr.dispose();
+    fs.rmSync(t.tmp, { recursive: true, force: true });
+  }
+
+  // 场景 B：首帧先绘制，渲染层后回传内容就绪 → 齐备后才显示一次
+  {
+    const t = makeManager('b');
+    t.panel.emit('ready-to-show');
+    check('先绘制后应用内容：首帧绘制后面板仍保持隐藏', t.panel.isVisible() === false && t.panel.showCalls === 0);
+    t.fake.ipcHandle['tray:panel-ready']({ sender: t.panelSender });
+    check('先绘制后应用内容：面板就绪时仍保持隐藏', t.panel.isVisible() === false && t.panel.showCalls === 0);
+    t.fake.ipcOn['tray:panel-shown']({ sender: t.panelSender });
+    check('先绘制后应用内容：内容就绪后显示一次', t.panel.isVisible() === true && t.panel.showCalls === 1, JSON.stringify({ visible: t.panel.isVisible(), showCalls: t.panel.showCalls }));
+    t.mgr.dispose();
+    fs.rmSync(t.tmp, { recursive: true, force: true });
+  }
+}
+
 // ---------------- 5. 悬浮球悬停延时与球窗交互（源码约束） ----------------
 {
   const ballSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'tray', 'ball.js'), 'utf8');
@@ -382,6 +446,12 @@ async function managerFlow() {
   check('主窗口失焦/最小化显示悬浮球、聚焦收起，系统弹框期间不触发', /function hideBallIfMainShown[\s\S]{0,320}?isVisible[\s\S]{0,220}?isMinimized[\s\S]{0,160}?hideBall\(\)/.test(mainJs) && /win\.on\('focus'[\s\S]{0,80}?hideBallIfMainShown\(win\)/.test(mainJs) && /win\.on\('show'[\s\S]{0,80}?hideBallIfMainShown\(win\)/.test(mainJs) && /win\.on\('blur'/.test(mainJs) && /win\.on\('minimize'/.test(mainJs) && /wrapNativeDialogs\(\)/.test(mainJs) && /scheduleBallOnBlur/.test(mainJs));
   check('两窗分离：球窗不再缩放、面板按 panelLayout 定位、主进程接线 panel.html', /panelLayout\(pos/.test(mgrJs) && /makeTrayWindow\(PANEL_W, PANEL_H/.test(mgrJs) && !/width: EXPANDED_W/.test(mgrJs) && /panelHtmlPath/.test(mainJs) && /makeTrayWindow\(BALL_SIZE, BALL_SIZE/.test(mgrJs));
   check('两窗 IPC 覆盖球/面板 hover、就绪与状态推送', /tray:ball-hover/.test(mgrJs) && /tray:panel-hover/.test(mgrJs) && /tray:panel-ready/.test(mgrJs) && /tray:ball-state/.test(mgrJs) && /tray:panel-mode/.test(mgrJs) && /panelReady:/.test(trayPreload) && /onPanelMode:/.test(trayPreload));
+  check(
+    '面板显示握手：渲染层应用初始状态后回传 panelShown，主进程等首帧绘制与内容就绪齐备才显示',
+    /panelShown:\s*\(\)\s*=>\s*ipcRenderer\.send\('tray:panel-shown'\)/.test(trayPreload) &&
+      /api\.panelShown\(\)/.test(srcOf('src/tray/panel.js')) &&
+      /ipcMain\.on\('tray:panel-shown'/.test(mgrJs) && /showPanelIfReady\(\)/.test(mgrJs)
+  );
 
   // E2 图标方案落地：主图标/悬浮球资源接线、球体外观去蓝底、打包排除设计存档
   const hasFile = (rel) => fs.existsSync(path.join(__dirname, '..', rel));
@@ -408,6 +478,8 @@ async function managerFlow() {
 (async function () {
   console.log('[1] 悬浮球几何与位置记忆');
   await managerFlow();
+  console.log('\n[2] 面板首帧显示时机');
+  await panelRevealFlow();
   console.log('\n通过 ' + (total - failed) + ' / ' + total + ' 项');
   process.exit(failed ? 1 : 0);
 })().catch((err) => {

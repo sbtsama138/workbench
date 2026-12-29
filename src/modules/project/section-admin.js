@@ -59,30 +59,15 @@
     });
   }
 
-  /**
-   * 版块结构变化后同步 `.work/项目索引.md`（project-index-sync.js）。
-   * opts 只有改名的 dropNames：不传的话索引里会同时留下旧名与新名两个节点。
-   */
-  function syncIndex(opts) {
-    var S = root.WBProjectIndexSync;
-    if (S && typeof S.sync === 'function') S.sync(opts);
-  }
-
   /** 统一写路径：当前项目没了就抛错（storage.update 只认抛错，不认返回值） */
-  function updateProject(source, fn, opts) {
+  function updateProject(source, fn) {
     var st = storage();
     if (!st || typeof st.update !== 'function') return Promise.resolve({ ok: false });
-    return st
-      .update(function (draft) {
-        var p = findActive(draft);
-        if (!p) throw new Error('当前项目不存在');
-        fn(p);
-      }, { source: source })
-      .then(function (r) {
-        // 写盘成功才写索引：台账没落地时先写索引会两处错位
-        if (r && r.ok) syncIndex(opts);
-        return r;
-      });
+    return st.update(function (draft) {
+      var p = findActive(draft);
+      if (!p) throw new Error('当前项目不存在');
+      fn(p);
+    }, { source: source });
   }
 
   function reportFailure(r, title) {
@@ -256,7 +241,7 @@
       el(
         'p',
         'sf-hint',
-        '勾选要移除的版块。这些版块下的标签记录会一起删除，磁盘上的文件与索引 md 一律保留（索引会记进「清理失效索引」）。'
+        '勾选要移除的版块。这些版块下的标签记录会一起删除，磁盘上的文件一律保留；版块结构和归档记录会留档在工作台数据库里，同名再建时可恢复。'
       )
     );
 
@@ -311,7 +296,7 @@
           names.join('、') +
           '。\n' +
           (tagCount ? '它们下面的 ' + tagCount + ' 个标签会一起删除。' : '这些版块下没有标签。') +
-          '\n磁盘文件和索引 md 都会保留，仅标签记录消失。此操作不可撤销。',
+          '\n磁盘文件都会保留；版块结构与标签会留在工作台数据库的留档里，同名再建时可按旧结构恢复。此操作不可撤销。',
         confirmLabel: '确认移除',
         danger: true,
       }).then(function (ok) {
@@ -338,6 +323,13 @@
       var now = Date.now();
       if (!Array.isArray(p.tags)) p.tags = [];
       if (!Array.isArray(p.orphanIndexes)) p.orphanIndexes = [];
+      if (!Array.isArray(p.sectionArchive)) p.sectionArchive = [];
+      ids.forEach(function (sid) {
+        var node = II && typeof II.nodeOfSection === 'function' ? II.nodeOfSection(p, sid) : null;
+        if (!node) return;
+        p.sectionArchive = p.sectionArchive.filter(function (x) { return !x || x.name !== node.name; });
+        p.sectionArchive.push(node);
+      });
 
       var kept = [];
       p.tags.forEach(function (t) {

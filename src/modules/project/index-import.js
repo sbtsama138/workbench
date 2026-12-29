@@ -212,8 +212,35 @@
     };
   }
 
+  /** 把一个现行版块连同它的子版块、标签整理成留档节点（删版块时存进 project.sectionArchive） */
+  function nodeOfSection(project, sectionId) {
+    var list = M && typeof M.listSections === 'function' ? M.listSections(project) : [];
+    var sec = list.filter(function (s) { return s && s.id === sectionId; })[0];
+    if (!sec) return null;
+    var subs = (Array.isArray(project && project.subsections) ? project.subsections : []).filter(function (s) {
+      return s && s.section === sectionId;
+    });
+    var subName = Object.create(null);
+    subs.forEach(function (s) { subName[s.id] = s.name; });
+    var tags = (Array.isArray(project && project.tags) ? project.tags : [])
+      .filter(function (t) { return t && t.section === sectionId; })
+      .map(function (t) {
+        var item = { name: t.name, index: t.index, path: t.path };
+        if (t.subsection && subName[t.subsection]) item.subsection = subName[t.subsection];
+        return item;
+      });
+    return {
+      name: sec.name,
+      dateFolder: !!sec.dateFolder,
+      subsections: subs.map(function (s) { return s.name; }),
+      tags: tags,
+      archivedAt: Date.now(),
+    };
+  }
+
   var API = {
     cleanSectionName: cleanSectionName,
+    nodeOfSection: nodeOfSection,
     cleanSubsectionName: cleanSubsectionName,
     resolveSubsections: resolveSubsections,
     usableTags: usableTags,

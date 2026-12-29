@@ -39,10 +39,7 @@
       if (!p) throw new Error('当前项目不存在');
       if (!Array.isArray(p.tags)) p.tags = [];
       fn(p);
-    }, { source: source }).then(function (r) {
-      if (r && r.ok && root.WBProjectIndexSync) root.WBProjectIndexSync.sync();
-      return r;
-    });
+    }, { source: source });
   }
 
   // ---------------- 文件检查 ----------------
@@ -326,6 +323,12 @@
       if (Array.isArray(p.orphanIndexes)) {
         p.orphanIndexes = p.orphanIndexes.filter(function (o) {
           return !o || !used[M.orphanKey(o)];
+        });
+      }
+      // 从留档里恢复后，该版块的旧留档节点不再保留
+      if (Array.isArray(p.sectionArchive)) {
+        p.sectionArchive = p.sectionArchive.filter(function (x) {
+          return !x || x.name !== name;
         });
       }
     });

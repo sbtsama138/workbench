@@ -121,7 +121,7 @@ async function boot() {
 
 app.whenReady().then(async () => {
   const ready = await boot();
-  check('启动：左侧导航 5 项按默认顺序，启动进入首页，默认主题 A 浅色', ready && (await navOrder()) === 'home,project,calendar,knowledge,settings' && (await attr('data-scheme')) === 'a' && (await attr('data-theme')) === 'light', JSON.stringify({ ready, order: await navOrder() }));
+  check('启动：左侧导航 6 项按默认顺序，启动进入首页，默认主题 A 浅色', ready && (await navOrder()) === 'home,project,calendar,library,knowledge,settings' && (await attr('data-scheme')) === 'a' && (await attr('data-theme')) === 'light', JSON.stringify({ ready, order: await navOrder() }));
 
   // ---------------- 1. 设置页新外观 ----------------
   await run("document.querySelector('#nav .nav-item[data-id=\"settings\"]').click()");
@@ -162,7 +162,7 @@ app.whenReady().then(async () => {
   const orderAfterDrag = await navOrder();
   const activeAfterDrag = await run("window.Workbench.kernel.active()");
   const diskOrder1 = disk().settings.navOrder;
-  check('拖动「日历」到首位：DOM 顺序与落盘一致，当前页面不被误切', orderAfterDrag === 'calendar,home,project,knowledge,settings' && JSON.stringify(diskOrder1) === JSON.stringify(['calendar', 'home', 'project', 'knowledge', 'settings']) && activeAfterDrag === 'home', JSON.stringify({ orderAfterDrag, diskOrder1, activeAfterDrag }));
+  check('拖动「日历」到首位：DOM 顺序与落盘一致，当前页面不被误切', orderAfterDrag === 'calendar,home,project,library,knowledge,settings' && JSON.stringify(diskOrder1) === JSON.stringify(['calendar', 'home', 'project', 'library', 'knowledge', 'settings']) && activeAfterDrag === 'home', JSON.stringify({ orderAfterDrag, diskOrder1, activeAfterDrag }));
 
   // 拖后吞点击：紧随其后的 click 不触发切页
   await run("document.querySelector('#nav .nav-item[data-id=\"calendar\"]').click()");
@@ -174,7 +174,7 @@ app.whenReady().then(async () => {
   const homeR1 = rects1.filter((r) => r.id === 'home')[0];
   await drag('settings', homeR1.top + 2, { escape: true });
   const afterEsc = { order: await navOrder(), ghost: await run("document.querySelectorAll('.nav-reorder-ghost, .nav-reorder-line').length"), disk: disk().settings.navOrder };
-  check('拖动中按 Esc：取消且不保存，顺序不变', afterEsc.order === 'calendar,home,project,knowledge,settings' && afterEsc.ghost === 0 && JSON.stringify(afterEsc.disk) === JSON.stringify(['calendar', 'home', 'project', 'knowledge', 'settings']), JSON.stringify(afterEsc));
+  check('拖动中按 Esc：取消且不保存，顺序不变', afterEsc.order === 'calendar,home,project,library,knowledge,settings' && afterEsc.ghost === 0 && JSON.stringify(afterEsc.disk) === JSON.stringify(['calendar', 'home', 'project', 'library', 'knowledge', 'settings']), JSON.stringify(afterEsc));
 
   // ---------------- 3. 右键菜单 ----------------
   await openMenu('calendar');
@@ -192,9 +192,9 @@ app.whenReady().then(async () => {
   await clickMenu('下移');
   const afterMenuMove = await waitFor(async () => {
     const o = await navOrder();
-    return o === 'home,calendar,project,knowledge,settings' && JSON.stringify(disk().settings.navOrder) === JSON.stringify(['home', 'calendar', 'project', 'knowledge', 'settings']) ? o : null;
+    return o === 'home,calendar,project,library,knowledge,settings' && JSON.stringify(disk().settings.navOrder) === JSON.stringify(['home', 'calendar', 'project', 'library', 'knowledge', 'settings']) ? o : null;
   }, 4000);
-  check('右键「下移」：换位并立即落盘', afterMenuMove === 'home,calendar,project,knowledge,settings', JSON.stringify({ afterMenuMove, order: await navOrder() }));
+  check('右键「下移」：换位并立即落盘', afterMenuMove === 'home,calendar,project,library,knowledge,settings', JSON.stringify({ afterMenuMove, order: await navOrder() }));
   await openMenu('settings');
   await waitFor(async () => (await menuInfo()).length > 0, 3000);
   const menuLast = await menuInfo();
@@ -202,9 +202,9 @@ app.whenReady().then(async () => {
   await clickMenu('恢复默认顺序');
   const afterReset = await waitFor(async () => {
     const o = await navOrder();
-    return o === 'home,project,calendar,knowledge,settings' && JSON.stringify(disk().settings.navOrder) === JSON.stringify(['home', 'project', 'calendar', 'knowledge', 'settings']) ? o : null;
+    return o === 'home,project,calendar,library,knowledge,settings' && JSON.stringify(disk().settings.navOrder) === JSON.stringify(['home', 'project', 'calendar', 'library', 'knowledge', 'settings']) ? o : null;
   }, 4000);
-  check('右键「恢复默认顺序」：回到注册顺序并落盘', afterReset === 'home,project,calendar,knowledge,settings');
+  check('右键「恢复默认顺序」：回到注册顺序并落盘', afterReset === 'home,project,calendar,library,knowledge,settings');
 
   // ---------------- 4. 保存失败回滚 ----------------
   await run("(function(){ var s=window.Workbench.storage; window.__origUpdate=s.update; s.update=function(){ return Promise.resolve({ ok:false, error:'磁盘只读' }); }; return true; })()");
@@ -216,7 +216,7 @@ app.whenReady().then(async () => {
     return toast.indexOf('保存失败') !== -1 ? { toast: toast, order: await navOrder() } : null;
   }, 4000);
   await run("window.Workbench.storage.update = window.__origUpdate; true");
-  check('保存失败：恢复原顺序并弹出提示，落盘未变', !!rollback && rollback.order === 'home,project,calendar,knowledge,settings' && JSON.stringify(disk().settings.navOrder) === JSON.stringify(['home', 'project', 'calendar', 'knowledge', 'settings']), JSON.stringify(rollback));
+  check('保存失败：恢复原顺序并弹出提示，落盘未变', !!rollback && rollback.order === 'home,project,calendar,library,knowledge,settings' && JSON.stringify(disk().settings.navOrder) === JSON.stringify(['home', 'project', 'calendar', 'library', 'knowledge', 'settings']), JSON.stringify(rollback));
 
   // ---------------- 5. 重启保持 + 启动仍进首页 ----------------
   const rects2 = await navRects();
@@ -224,19 +224,19 @@ app.whenReady().then(async () => {
   await drag('knowledge', homeR2.top + 2);
   const orderPersist = await waitFor(async () => {
     const o = await navOrder();
-    return o === 'knowledge,home,project,calendar,settings' && JSON.stringify(disk().settings.navOrder) === JSON.stringify(['knowledge', 'home', 'project', 'calendar', 'settings']) ? o : null;
+    return o === 'knowledge,home,project,calendar,library,settings' && JSON.stringify(disk().settings.navOrder) === JSON.stringify(['knowledge', 'home', 'project', 'calendar', 'library', 'settings']) ? o : null;
   }, 4000);
-  check('拖动「知识库」到首位：落盘成功', orderPersist === 'knowledge,home,project,calendar,settings');
+  check('拖动「记忆宫殿」到首位：落盘成功', orderPersist === 'knowledge,home,project,calendar,library,settings');
   await win.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
   const boot2 = await waitFor(async () => (await navOrder()) && (await run("window.Workbench.kernel.active()")) === 'home', 15000);
-  check('重启（重新加载）：顺序保持，仍默认进入首页', boot2 && (await navOrder()) === 'knowledge,home,project,calendar,settings' && (await run("window.Workbench.kernel.active()")) === 'home' && (await attr('data-scheme')) === 'd' && (await attr('data-theme')) === 'dark', JSON.stringify({ order: await navOrder(), active: await run("window.Workbench.kernel.active()") }));
+  check('重启（重新加载）：顺序保持，仍默认进入首页', boot2 && (await navOrder()) === 'knowledge,home,project,calendar,library,settings' && (await run("window.Workbench.kernel.active()")) === 'home' && (await attr('data-scheme')) === 'd' && (await attr('data-theme')) === 'dark', JSON.stringify({ order: await navOrder(), active: await run("window.Workbench.kernel.active()") }));
   // 人为把「设置」排在首位，启动仍应进入首页（排序不改启动默认页）
   const d2 = disk();
   d2.settings.navOrder = ['settings', 'home', 'project', 'calendar', 'knowledge'];
   inst.save(d2);
   await win.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
   const boot3 = await waitFor(async () => (await navOrder()) && (await run("window.Workbench.kernel.active()")) === 'home', 15000);
-  check('排序把「设置」排首位时，启动仍默认进入首页', boot3 && (await navOrder()) === 'settings,home,project,calendar,knowledge' && (await run("window.Workbench.kernel.active()")) === 'home', JSON.stringify({ order: await navOrder(), active: await run("window.Workbench.kernel.active()") }));
+  check('旧版 5 入口的自定义顺序仍保留，新增「资料库」补在末尾，启动仍默认进入首页', boot3 && (await navOrder()) === 'settings,home,project,calendar,knowledge,library' && (await run("window.Workbench.kernel.active()")) === 'home', JSON.stringify({ order: await navOrder(), active: await run("window.Workbench.kernel.active()") }));
 
   check('无渲染进程报错', errors.length === 0, errors.join(' | '));
   finish();

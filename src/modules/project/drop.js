@@ -114,40 +114,52 @@
     runMove(tag, paths, false);
   }
 
-  function appendEntries(tag, paths) {
-    var b = needBridge();
-    if (!b) return Promise.resolve({ okCount: 0, failed: [] });
-    var stamp = M.formatStamp(new Date());
-    var okCount = 0;
-    var failed = [];
-
-    function step(i) {
-      if (i >= paths.length) return Promise.resolve({ okCount: okCount, failed: failed });
-      var p = paths[i];
-      var name = M.lastSegment(p);
-      // 第 5 个参数是标签名：md 还不存在（或为空）时用它当首行标题；
-      // 旧文件（已有内容）只追加条目，一个字节都不动
-      return Promise.resolve(b.appendEntry(tag.path, tag.index, name, stamp, tag.name)).then(
-        function (res) {
-          if (res && res.ok) okCount++;
-          else failed.push({ path: p, error: (res && res.error) || '未知错误' });
-          return step(i + 1);
+  /** 归档记录写进工作台数据库（不再往标签目录追加 md）：记下哪个文件、什么时间、归到哪 */
+  function recordEntries(tag, paths, when) {
+    var moved = (paths || []).filter(Boolean);
+    if (!moved.length) return Promise.resolve({ okCount: 0, failed: [] });
+    var at = M.formatStamp(when instanceof Date ? when : new Date());
+    var date = at.slice(0, 10);
+    var time = at.slice(11, 16);
+    var records = moved.map(function (p) {
+      return {
+        tagId: tag.id || '',
+        tagName: tag.name || '',
+        path: tag.path || '',
+        index: tag.index || '',
+        fileName: M.lastSegment(p),
+        date: date,
+        time: time,
+        at: at,
+      };
+    });
+    function failed(err) {
+      return { okCount: 0, failed: moved.map(function (p) { return { path: p, error: err || '保存失败' }; }) };
+    }
+    return Promise.resolve()
+      .then(function () {
+        return deps.updateProject(function (proj) {
+          if (!Array.isArray(proj.archiveLog)) proj.archiveLog = [];
+          proj.archiveLog = proj.archiveLog.concat(records);
+          if (proj.archiveLog.length > 5000) proj.archiveLog = proj.archiveLog.slice(-5000);
+        }, { source: 'project:archive-log' });
+      })
+      .then(
+        function (r) {
+          if (r && r.ok) return { okCount: records.length, failed: [] };
+          return failed((r && r.error) || '保存失败');
         },
         function (err) {
-          failed.push({ path: p, error: (err && err.message) || '未知错误' });
-          return step(i + 1);
+          return failed((err && err.message) || '保存失败');
         }
       );
-    }
-
-    return step(0);
   }
 
   function reportIndexFailure(failed) {
     if (!failed || !failed.length) return;
     deps.message({
-      title: '文件已移动，索引未写入',
-      text: '以下 ' + failed.length + ' 个文件已经移动到位，但索引写入失败。可稍后重试或在 md 里手动补一行。',
+      title: '文件已移动，归档记录未写入',
+      text: '以下 ' + failed.length + ' 个文件已经移动到位，但归档记录没写进工作台数据库，请稍后重试移动或查看历史确认。',
       detail: failed
         .map(function (f) {
           return f.path + '（' + f.error + '）';
@@ -327,7 +339,7 @@
 
         if (!overwrite && split.conflictCount) {
           // 先把已经移动成功的写进索引（文件已真实移动，不能丢记录）
-          appendEntries(tag, moved).then(function (first) {
+          recordEntries(tag, moved, stamp).then(function (first) {
             var names = split.conflicts
               .slice(0, 5)
               .map(function (c) {
@@ -343,7 +355,7 @@
                   ' 个同名文件：' +
                   names +
                   (split.conflictCount > 5 ? ' 等' : '') +
-                  '。\n覆盖会把旧文件移到系统回收站，再放入新文件；旧记录保留在索引里。',
+                  '。\n覆盖会把旧文件移到系统回收站，再放入新文件；旧记录保留在工作台归档记录里。',
                 confirmLabel: '覆盖并继续',
                 cancelLabel: '跳过这些文件',
                 danger: true,
@@ -365,7 +377,7 @@
           return;
         }
 
-        appendEntries(tag, moved).then(function (w) {
+        recordEntries(tag, moved, stamp).then(function (w) {
           deps.render();
           reportIndexFailure(w.failed);
           var stats = statsOf(moved, overwritten, split.skipped);
@@ -402,7 +414,7 @@
         var split2 = M.resolveNameConflict(res2.skipped || []);
         var before = done0 || { moved: [], overwritten: [] };
 
-        appendEntries(tag, moved2).then(function (second) {
+        recordEntries(tag, moved2, stamp).then(function (second) {
           deps.render();
           var failed = (first.failed || []).concat(second.failed || []);
           reportIndexFailure(failed);

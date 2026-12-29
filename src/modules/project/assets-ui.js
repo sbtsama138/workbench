@@ -1,8 +1,8 @@
 /**
  * 项目文件与版本 · 面板（项目页右下角「文件与版本」/ 知识库页搜索共用）
  * ---------------------------------------------------------------
- * 一个弹窗 = 搜索筛选 + 文件列表 + 文件详情（版本 / 关联 / 被关联 / 关系图）。
- * 操作零多余步骤：点「升版」存当前文件成一版（可写一句备注）；旧版点「取回」；关联 4 类点选。
+ * 一个弹窗 = 搜索筛选 + 文件列表 + 文件详情（版本 / 文件关联 / 被其它文件关联 / 关系图）。
+ * 操作零多余步骤：点「升版」存当前文件成一版（可写一句备注）；旧版点「取回」；文件关联 4 类点选。
  * 不直接碰磁盘：全部经 window.wbAssets（main 进程档案库）；渲染片段在 assets-views.js。
  */
 (function (root) {
@@ -54,6 +54,7 @@
           '<button type="button" data-only="lag">待复核</button>' +
         '</div>' +
         '<button type="button" class="assets-rescan" data-act="rescan" title="重新扫描项目目录">刷新</button>' +
+        '<button type="button" class="assets-rescan" data-act="cleanup-deleted" title="清理已删除项目的档案" hidden>清理已删项目档案</button>' +
       '</div>' +
       '<div class="assets-status" aria-live="polite"></div>' +
       '<div class="assets-split">' +
@@ -89,6 +90,12 @@
     function renderSummary() {
       var sm = API.summarize(state);
       refs.summary.textContent = sm.total ? '共 ' + sm.total + ' 个文件 · 待升版 ' + sm.dirty + ' · 待复核 ' + sm.lagEdges + ' 处' : '还没有文件';
+      var btn = body.querySelector('[data-act="cleanup-deleted"]');
+      if (btn) {
+        var gone = Object.keys(state.assets || {}).filter(function (k) { return state.assets[k] && state.assets[k].projectDeleted; }).length;
+        btn.hidden = !gone;
+        btn.textContent = '清理已删项目档案（' + gone + ' 个文件）';
+      }
     }
     function filteredRows() {
       var q = view.q.trim().toLowerCase();
@@ -151,7 +158,7 @@
     function renderDetail() {
       var a = state.assets[view.selectedId];
       if (!a) {
-        refs.detail.innerHTML = '<div class="assets-empty">选一个文件，查看它的版本与关联。</div>';
+        refs.detail.innerHTML = '<div class="assets-empty">选一个文件，查看它的版本与文件关联。</div>';
         return;
       }
       if (view.mode === 'graph' && root.WBAssetsGraph) {
@@ -190,6 +197,9 @@
         renderAll();
         return false;
       }
+      if (root.Workbench && root.Workbench.bus) {
+        try { root.Workbench.bus.emit('assets:changed', { source: 'assets' }); } catch (_) {}
+      }
       setStatus(okText || '', okText ? 'ok' : 'info');
       renderAll();
       return true;
@@ -205,6 +215,9 @@
           if (res && res.ok && res.data) {
             state = res.data;
             notify();
+            if (root.Workbench && root.Workbench.bus) {
+              try { root.Workbench.bus.emit('assets:changed', { source: 'assets' }); } catch (_) {}
+            }
             var sm = API.summarize(state);
             setStatus(sm.total ? '' : '还没有文件：请确认项目已绑定目录，且目录里有文件。', sm.total ? 'info' : 'warn');
           } else {
@@ -266,17 +279,17 @@
       Promise.resolve(api.addRef(input)).then(function (res) {
         if (res && res.ok) {
           view.addOpen = false;
-          applyResult(res, '已添加关联');
+          applyResult(res, '已添加文件关联');
         } else {
           applyResult(res, '');
         }
       });
     }
     function doRemoveRef(refId) {
-      O.ui.confirm({ title: '删除关联', message: '删除这条关联？', detail: '只删除关联记录，不影响文件与历史版本。', confirmLabel: '删除', danger: true }).then(function (ok) {
+      O.ui.confirm({ title: '删除文件关联', message: '删除这条文件关联？', detail: '只删除文件关联记录，不影响文件与历史版本。', confirmLabel: '删除', danger: true }).then(function (ok) {
         if (!ok) return;
         Promise.resolve(api.removeRef(refId)).then(function (res) {
-          applyResult(res, res && res.ok ? '已删除关联' : '');
+          applyResult(res, res && res.ok ? '已删除文件关联' : '');
         });
       });
     }
@@ -302,6 +315,16 @@
         return;
       }
       if (act === 'rescan') return refreshScan();
+      if (act === 'cleanup-deleted') {
+        O.ui.confirm({ title: '清理已删项目档案', message: '删掉已删除项目的文件版本记录与只被它们用到的副本？磁盘上的原文件不受影响。', confirmLabel: '清理', danger: true }).then(function (ok) {
+          if (!ok) return;
+          Promise.resolve(api.cleanupDeleted()).then(function (res) {
+            if (res && res.ok) { state = res.data || state; notify(); renderAll(); setStatus('已清理 ' + (res.removed || 0) + ' 个文件档案', 'ok'); }
+            else setStatus((res && res.error) || '清理失败', 'warn');
+          });
+        });
+        return;
+      }
       if (act === 'bump') return doBump();
       if (act === 'reveal') {
         Promise.resolve(api.reveal(view.selectedId)).then(function (res) {

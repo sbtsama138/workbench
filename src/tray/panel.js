@@ -22,6 +22,14 @@
   var saving = false;
   var blurTimer = null;
   var todos = [];
+  var shownReported = false;
+
+  // 通知主进程初始状态已应用到 DOM，主进程等首帧绘制与本信号齐备后才显示窗口
+  function reportShown() {
+    if (shownReported) return;
+    shownReported = true;
+    if (typeof api.panelShown === 'function') api.panelShown();
+  }
 
   function setError(msg) {
     if (msg) {
@@ -189,7 +197,10 @@
         setTodos(res.todos || []);
         setMode(res.mode || '');
       }
+      reportShown();
     },
-    function () {}
+    function () {
+      reportShown();
+    }
   );
 })();

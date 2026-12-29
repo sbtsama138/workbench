@@ -1,13 +1,13 @@
 /**
- * 知识库 · 标准件库弹窗（新建大类 / 整理散落文件 / 关联到项目 / 打开文件夹）
+ * 资料库 · 标准件弹窗（新建大类 / 整理散落文件 / 打开文件夹）
  * ---------------------------------------------------------------
- * 只负责弹窗交互；真正的文件读取与移动在主进程，关联写入走 WBProjectRefDialogs。
+ * 只负责弹窗交互；真正的文件读取与移动在主进程。
+ * 「添加到项目」统一在项目页右侧「项目参考」里完成，这里不再提供「关联到项目」弹窗。
  */
 (function (root) {
   'use strict';
   var el = root.WBOverlay.el;
   var O = root.WBOverlay;
-  var KM = root.WBKnowledgeModel;
 
   function errorText(res, fallback) {
     return (res && res.error) || fallback || '操作失败';
@@ -229,86 +229,6 @@
       if (buttons[0]) buttons[0].onclick = dialog.close;
     }
 
-    function associateDialog(cat, name) {
-      var list = (Array.isArray(data().projects) ? data().projects : []).filter(function (p) {
-        return p && p.id;
-      });
-      if (!list.length) {
-        msg('还没有项目', '请先到「项目管理」新建项目，再回来关联标准件。');
-        return;
-      }
-      var body = el('div', 'sf-body');
-      body.appendChild(el('p', 'sf-hint', '选一个项目，把这个标准件记到它的参考里；同步后 Obsidian 里会生成项目与标准件的双链。'));
-      var pRow = el('div', 'sf-row');
-      pRow.appendChild(el('label', 'sf-label', '关联到项目'));
-      var pBox = el('div', 'sf-control');
-      var sel = el('select', 'lc-select');
-      sel.setAttribute('data-field', 'project');
-      list.forEach(function (p) {
-        var opt = el('option', null, (p.name || '未命名项目') + (p.customer ? '（' + p.customer + '）' : ''));
-        opt.value = p.id;
-        sel.appendChild(opt);
-      });
-      var activeId = data().activeProjectId || '';
-      if (activeId && list.some(function (p) { return p.id === activeId; })) sel.value = activeId;
-      pBox.appendChild(sel);
-      var pErr = el('div', 'proj-field-err');
-      pErr.hidden = true;
-      pBox.appendChild(pErr);
-      pRow.appendChild(pBox);
-      body.appendChild(pRow);
-      var nRow = el('div', 'sf-row');
-      nRow.appendChild(el('label', 'sf-label', '说明（可选）'));
-      var nBox = el('div', 'sf-control');
-      var noteInput = el('input', 'fd-input');
-      noteInput.type = 'text';
-      noteInput.maxLength = KM ? KM.MAX_NOTE : 200;
-      noteInput.placeholder = '例如：用在前保支架固定处（可留空）';
-      noteInput.setAttribute('data-field', 'note');
-      nBox.appendChild(noteInput);
-      nRow.appendChild(nBox);
-      body.appendChild(nRow);
-      var busy = false;
-      function submit() {
-        if (busy) return;
-        pErr.hidden = true;
-        var pid = sel.value;
-        if (!pid) {
-          pErr.textContent = '请选择项目';
-          pErr.hidden = false;
-          return;
-        }
-        busy = true;
-        Promise.resolve(root.WBProjectRefDialogs.addStandardRef(pid, cat, name, noteInput.value.trim()))
-          .then(function (res) {
-            busy = false;
-            if (!res || !res.ok) {
-              pErr.textContent = errorText(res, '关联失败');
-              pErr.hidden = false;
-              return;
-            }
-            dialog.close();
-            onChanged();
-          })
-          .catch(function (err) {
-            busy = false;
-            pErr.textContent = (err && err.message) || '关联失败';
-            pErr.hidden = false;
-          });
-      }
-      var dialog = O.ui.openDialog({
-        title: '关联到项目',
-        body: body,
-        width: 500,
-        footer: [
-          { label: '取消', onClick: function () {} },
-          { label: '关联', primary: true, onClick: submit },
-        ],
-      });
-      var buttons = dialog.footer.querySelectorAll('button');
-      if (buttons[0]) buttons[0].onclick = dialog.close;
-    }
-
     function openDir(path) {
       if (!path) return;
       var api = root.wbProject;
@@ -330,7 +250,6 @@
     return {
       chooseCategory: chooseCategory,
       organize: organizeDialog,
-      associate: associateDialog,
       openDir: openDir,
     };
   }

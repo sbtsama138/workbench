@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const createStore = require('./lib/store');
 const projectFs = require('./lib/project-fs');
 const projectIndex = require('./lib/project-index');
+const projectUpgrade = require('./lib/project-upgrade');
 const treePreset = require('./lib/tree-preset');
 const treeScan = require('./lib/tree-scan');
 const settingsIo = require('./lib/settings-io');
@@ -198,11 +199,15 @@ function requestQuit() {
 
 function registerIpc() {
   store = createStore.init(app);
+  projectUpgrade.registerIpc(ipcMain);
   createAssetManager({ ipcMain, dataDir: store.dir, shell, getMainWindow: () => mainWindow });
   try {
     bootResult = store.load();
     bootPending = true;
-    if (bootResult && bootResult.ok) updateTreeCache(bootResult.data);
+    if (bootResult && bootResult.ok) {
+      projectUpgrade.run(store, bootResult.data);
+      updateTreeCache(bootResult.data);
+    }
   } catch (_) {
     bootResult = null;
     activeTreeDirs = treePreset.defaultTreeSeed().dirs;
@@ -261,20 +266,14 @@ function registerIpc() {
     onCaptureEnd: () => { ocrCaptureBusy = false; },
   });
   ocrApi.registerIpc();
-  ipcMain.handle('wb-project:ensure-index', (_evt, dirPath, indexName, title, prevTitle) =>
-    projectFs.ensureIndex(dirPath, indexName, title, prevTitle)
-  );
-  ipcMain.handle('wb-project:append-entry', (_evt, dirPath, indexName, fileName, stamp, title) =>
-    projectFs.appendEntry(dirPath, indexName, fileName, stamp, title)
-  );
   ipcMain.handle('wb-project:read-history', (_evt, dirPath, indexName) =>
     projectFs.readHistory(dirPath, indexName)
   );
   // 项目级索引 md（<项目根>/.work/项目索引.md），实现在 lib/project-index.js
+  ipcMain.handle('wb-project:ensure-index', (_evt, d, i, t, p) => projectFs.ensureIndex(d, i, t, p));
+  ipcMain.handle('wb-project:append-entry', (_evt, d, i, n, s, t) => projectFs.appendEntry(d, i, n, s, t));
   ipcMain.handle('wb-project:read-project-index', (_evt, rootPath) => projectIndex.readIndex(rootPath));
-  ipcMain.handle('wb-project:write-project-index', (_evt, rootPath, sections, opts) =>
-    projectIndex.writeIndex(rootPath, sections, opts)
-  );
+  ipcMain.handle('wb-project:write-project-index', (_evt, r, sec, o) => projectIndex.writeIndex(r, sec, o));
   ipcMain.handle('wb-project:move-files', (_evt, dirPath, filePaths, options) =>
     projectFs.moveFiles(dirPath, filePaths, options)
   );

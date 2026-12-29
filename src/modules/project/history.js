@@ -1,9 +1,10 @@
 /**
- * 项目管理 · 查看历史
+ * 项目管理 · 查看历史（归档记录）
  * ---------------------------------------------------------------
- * 现读（不缓存）标签对应的 md，解析一级标题，按日期聚合：
- *   2026-12-09（3 条）  → 点开显示「时间 + 文件名」
- * 空文件 → 暂无记录；读不到 → 无法读取索引文件 + 路径 + 重建入口。
+ * 归档记录现在存在工作台数据库 project.archiveLog 里（拖文件归档时记一条；
+ * 升级时从旧标签目录 md 收编进来）。不再读磁盘 md，也不再提供「重建空的索引文件」。
+ *   - 按日期聚合：2026-12-09（3 条） → 点开显示「时间 + 文件名」
+ *   - 数据库里没有记录 → 暂无记录
  */
 (function (root) {
   'use strict';
@@ -11,6 +12,23 @@
   var O = root.WBOverlay;
   var M = root.WBProjectModel;
 
+  function storage() {
+    return root.Workbench && root.Workbench.storage;
+  }
+  function currentProject() {
+    var st = storage();
+    return st && typeof st.activeProject === 'function' ? st.activeProject() : null;
+  }
+  function entriesOfTag(project, tag) {
+    var list = project && Array.isArray(project.archiveLog) ? project.archiveLog : [];
+    var wantKey = M.pathKey(tag.path) + '|' + String(tag.index || '');
+    return list.filter(function (e) {
+      if (!e || typeof e !== 'object') return false;
+      if (e.tagId && tag.id && e.tagId === tag.id) return true;
+      if (e.tagId) return false;
+      return M.pathKey(e.path) + '|' + String(e.index || '') === wantKey;
+    });
+  }
 
   function open(opts) {
     var options = opts || {};
@@ -18,7 +36,7 @@
     var mdPath = M.joinPath(tag.path, M.mdFileName(tag.index));
 
     var body = el('div', 'proj-hist');
-    body.appendChild(el('p', 'sf-hint', '索引文件：' + mdPath));
+    body.appendChild(el('p', 'sf-hint', '归档记录保存在工作台数据库里；标签目录：' + (tag.path || '—')));
 
     var listBox = el('div', 'proj-hist-list');
     body.appendChild(listBox);
@@ -36,36 +54,6 @@
         },
       ],
     });
-
-    function load() {
-      listBox.innerHTML = '';
-      listBox.appendChild(el('div', 'proj-hist-empty', '正在读取…'));
-
-      var bridge = window.wbProject;
-      if (!bridge) {
-        renderError('文件接口未就绪');
-        return;
-      }
-
-      Promise.resolve(bridge.readHistory(tag.path, tag.index)).then(
-        function (res) {
-          if (!res || !res.ok) {
-            renderError((res && res.error) || '');
-            return;
-          }
-          var entries = Array.isArray(res.entries) ? res.entries : [];
-          if (!entries.length) {
-            listBox.innerHTML = '';
-            listBox.appendChild(el('div', 'proj-hist-empty', '暂无记录'));
-            return;
-          }
-          renderGroups(M.groupByDate(entries));
-        },
-        function (err) {
-          renderError((err && err.message) || '');
-        }
-      );
-    }
 
     function renderGroups(groups) {
       listBox.innerHTML = '';
@@ -97,34 +85,30 @@
       });
     }
 
-    function renderError(reason) {
+    function load() {
       listBox.innerHTML = '';
-      var box = el('div', 'proj-hist-err');
-      box.appendChild(el('div', 'proj-hist-err-title', '无法读取索引文件'));
-      box.appendChild(el('div', 'proj-hist-path', mdPath));
-      if (reason) box.appendChild(el('div', 'proj-hist-reason', String(reason)));
-
-      var retry = el('button', 'btn btn-sm', '重新创建空的索引文件');
-      retry.type = 'button';
-      retry.addEventListener('click', function () {
-        var bridge = window.wbProject;
-        if (!bridge) return;
-        Promise.resolve(bridge.ensureIndex(tag.path, tag.index)).then(
-          function (res) {
-            if (res && res.ok) {
-              load();
-              return;
-            }
-            var msg = el('div', 'proj-hist-reason', '创建失败：' + ((res && res.error) || '未知错误'));
-            box.appendChild(msg);
-          },
-          function (err) {
-            box.appendChild(el('div', 'proj-hist-reason', '创建失败：' + ((err && err.message) || '未知错误')));
-          }
-        );
+      var project = currentProject();
+      if (!project) {
+        listBox.appendChild(el('div', 'proj-hist-empty', '暂无记录'));
+        return;
+      }
+      var list = entriesOfTag(project, tag).map(function (e) {
+        return {
+          date: e.date || '',
+          time: e.time || '',
+          title: e.fileName || '',
+          at: e.at || '',
+          extra: e.extra || '',
+        };
       });
-      box.appendChild(retry);
-      listBox.appendChild(box);
+      if (!list.length) {
+        listBox.appendChild(el('div', 'proj-hist-empty', '暂无记录'));
+        return;
+      }
+      list.sort(function (a, b) {
+        return String(b.at || '').localeCompare(String(a.at || ''));
+      });
+      renderGroups(M.groupByDate(list));
     }
 
     load();

@@ -13,9 +13,8 @@
  *   - 导入分支不调 WBProjectIndexSync.sync()：索引本身已是磁盘真相，
  *     回写会被 mergeIndex 把旧节点再留一份，还会抹掉索引里「索引名为中文」这类条目
  *   - 预设分支只在「目录里没有可用索引导入条目」且预设配置了版块时生效：
- *     先建树、按预设展开并 ensureIndex 补齐 md（失败标签跳过），再保存项目并显式 sync()
- *   - 无导入且空预设（或预设清洗后无版块）时保存显式 sections: []，不写任何版块、不调 sync
- *     （主进程写索引对空结果直接跳过，不会创建 .work 目录或空文件）
+ *     先建树、按预设展开并直接落数据库（不再建标签 md、不再写 .work/项目索引.md）
+ *   - 无导入且空预设（或预设清洗后无版块）时保存显式 sections: []，不写任何版块
  *   - 不碰 DOM：弹窗一律走 WBOverlay / WBProjectDialogs
  *
  * 对外：window.WBProjectCreateFlow = { init(deps), start(), treeErrorText(res) }
@@ -323,34 +322,13 @@
           dirs: dirs,
         });
 
-        // 逐个补齐 <path>\<index>.md：失败（含同步抛错 / Promise 拒绝）跳过并记录名字，项目台账只收成功的标签
-        var kept = [];
-        var skipped = [];
-        var chain = Promise.resolve();
-        expanded.tags.forEach(function (tag) {
-          chain = chain.then(function () {
-            return Promise.resolve()
-              .then(function () {
-                return b.ensureIndex(tag.path, tag.index, tag.name);
-              })
-              .then(
-                function (res) {
-                  if (res && res.ok) kept.push(tag);
-                  else skipped.push(tag.name);
-                },
-                function () {
-                  skipped.push(tag.name);
-                }
-              );
-          });
-        });
-        return chain.then(function () {
-          return save(tree, name, dirPath, null, {
-            sections: expanded.sections,
-            tags: kept,
-            skippedNames: skipped,
-          }, customer);
-        });
+        // 不再往项目文件夹写标签索引 md：预设展开的版块/标签直接落数据库
+        var kept = expanded.tags.slice();
+        return save(tree, name, dirPath, null, {
+          sections: expanded.sections,
+          tags: kept,
+          skippedNames: [],
+        }, customer);
       })
       .then(null, function (err) {
         D.message({
@@ -419,8 +397,6 @@
         ).then(function (r) {
           if (!r || !r.ok) return failed(r && r.error);
           if (typeof deps.onCreated === 'function') deps.onCreated(id);
-          // 索引导入不回写索引（见文件头注释）；预设分支显式回写，0 版块不调 sync
-          if (!plan && preset && preset.sections.length && root.WBProjectIndexSync) root.WBProjectIndexSync.sync();
 
           var existed = Array.isArray(tree.existed) ? tree.existed.length : 0;
           var created = Array.isArray(tree.created) ? tree.created.length : 0;

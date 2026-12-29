@@ -82,10 +82,6 @@
     var next = (Array.isArray(ids) ? ids : []).slice();
     return updateProject('project:section-order', function (p) {
       p.sectionOrder = next;
-    }).then(function (r) {
-      // 项目索引里的版块顺序就是这个顺序：台账落盘成功才写索引，失败别把索引改成错的
-      if (r && r.ok && root.WBProjectIndexSync) root.WBProjectIndexSync.sync();
-      return r;
     });
   }
 
