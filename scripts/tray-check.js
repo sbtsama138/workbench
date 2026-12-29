@@ -134,6 +134,8 @@ function makeFakeElectron(screenState, extra) {
       this.visible = false;
       this.focused = false;
       this.showCalls = 0;
+      this.hideCalls = 0;
+      this.moveCalls = 0;
       created.windows.push(this);
     }
     isDestroyed() { return this.destroyed; }
@@ -143,11 +145,11 @@ function makeFakeElectron(screenState, extra) {
       this.emit('ready-to-show');
       this.webContents.emit('did-finish-load');
     }
-    setBounds(b) { this.bounds = { x: b.x, y: b.y, width: b.width, height: b.height }; }
+    setBounds(b) { this.moveCalls++; this.bounds = { x: b.x, y: b.y, width: b.width, height: b.height }; }
     getBounds() { return Object.assign({}, this.bounds); }
     setAlwaysOnTop() {}
     showInactive() { this.showCalls++; this.visible = true; }
-    hide() { this.visible = false; }
+    hide() { this.hideCalls++; this.visible = false; }
     advance() {}
     focus() { this.focused = true; }
     blur() { this.focused = false; }
@@ -185,6 +187,7 @@ function makeFakeElectron(screenState, extra) {
   const screen = {
     getPrimaryDisplay: () => ({ workArea: screenState.wa }),
     getDisplayMatching: () => ({ workArea: screenState.wa }),
+    getAllDisplays: () => screenState.displays || [{ bounds: screenState.wa, workArea: screenState.wa }],
     getCursorScreenPoint: () => ({ x: screenState.cursor.x, y: screenState.cursor.y }),
   };
   return { ipcMain, ipcOn, ipcHandle, created, FakeWin, FakeTray, Menu, nativeImage, screen };
@@ -263,17 +266,18 @@ async function managerFlow() {
   ]);
   check('主窗口快照转发到已就绪球窗', ballSender.sent.some((m) => m.ch === 'tray:todos' && m.payload.length === 2 && m.payload[0].text === '未完成一'));
 
-  // 悬停展开：球窗不缩放，另建独立面板窗
+  // 悬停展开：球窗不缩放，另建独立面板窗（先在屏幕外完成首次显示，避免系统淡入被看到）
+  const isOnScreen = (w) => !!w && w.bounds.x >= 0 && w.bounds.x + w.bounds.width <= screenState.wa.width;
   const exp = fake.ipcHandle['tray:ball-expand']({ sender: ballSender }, 'hover');
   const panel = fake.created.windows[2];
   check(
-    '悬停展开：球窗保持 64×64，另建 260×300 面板窗并贴靠左侧',
+    '悬停展开：球窗保持 64×64，另建 260×300 面板窗并先在屏幕外显示',
     exp.ok === true && exp.dirH === 'left' && exp.dirV === 'top' && exp.mode === 'hover' &&
       ball.bounds.width === 64 && ball.bounds.height === 64 && ball.bounds.x === 1840 && ball.bounds.y === 508 &&
       !!panel && panel.opts.transparent === true && panel.opts.alwaysOnTop === true && panel.opts.skipTaskbar === true &&
       panel.bounds.width === PANEL_W && panel.bounds.height === PANEL_H &&
-      panel.bounds.x === 1840 - (PANEL_W + M.PANEL_GAP) && panel.bounds.y === 508 && panel.isVisible() === false,
-    JSON.stringify({ exp, ball: ball.bounds, panel: panel && panel.bounds })
+      panel.bounds.x < 0 && !isOnScreen(panel) && panel.visible === true && panel.showCalls === 1,
+    JSON.stringify({ exp, ball: ball.bounds, panel: panel && { bounds: panel.bounds, visible: panel.visible, showCalls: panel.showCalls } })
   );
   check('面板窗使用独立页面与 preload', panel.opts.webPreferences.preload === 'src/tray/preload.js' && panel.opts.webPreferences.contextIsolation === true && panel.opts.webPreferences.nodeIntegration === false);
   const panelSender = panel.webContents;
@@ -283,33 +287,34 @@ async function managerFlow() {
   check('非面板来源的就绪调用被拒', badPr.ok === false);
   const pr = fake.ipcHandle['tray:panel-ready']({ sender: panelSender });
   check('面板就绪返回当前待办快照与模式', pr.ok === true && pr.todos.length === 2 && pr.mode === 'hover', JSON.stringify(pr));
-  check('面板就绪但渲染层尚未回传内容就绪时不显示', panel.isVisible() === false && panel.showCalls === 0, JSON.stringify({ visible: panel.isVisible(), showCalls: panel.showCalls }));
+  check('面板就绪但渲染层尚未回传内容就绪时仍在屏幕外', !isOnScreen(panel) && panel.bounds.x < 0 && panel.showCalls === 1, JSON.stringify({ bounds: panel.bounds, showCalls: panel.showCalls }));
   fake.ipcOn['tray:panel-shown']({ sender: ballSender });
-  check('非面板来源的内容就绪信号被忽略', panel.isVisible() === false && panel.showCalls === 0);
+  check('非面板来源的内容就绪信号被忽略', !isOnScreen(panel) && panel.showCalls === 1);
   fake.ipcOn['tray:panel-shown']({ sender: panelSender });
-  check('面板内容就绪且首帧已绘制后显示一次', panel.isVisible() === true && panel.showCalls === 1, JSON.stringify({ visible: panel.isVisible(), showCalls: panel.showCalls }));
+  await wait(280);
+  check('面板就绪且内容就绪并等离屏显示动画结束后才移入球旁（只 showInactive 一次）', isOnScreen(panel) && panel.bounds.x === 1840 - (PANEL_W + M.PANEL_GAP) && panel.bounds.y === 508 && panel.showCalls === 1 && panel.hideCalls === 0, JSON.stringify({ bounds: panel.bounds, showCalls: panel.showCalls, hideCalls: panel.hideCalls }));
   fake.ipcOn['tray:renderer-todos']({ sender: mainSender }, [{ id: 't3', text: '面板新增', done: false }]);
   check('主窗口快照转发到已就绪面板窗', panelSender.sent.some((m) => m.ch === 'tray:todos' && m.payload.length === 1 && m.payload[0].text === '面板新增'));
 
   // 球/面板 hover 协调收起
   fake.ipcOn['tray:ball-hover']({ sender: ballSender }, false);
   await wait(170);
-  check('球与面板都离开 hover 后面板延时收起（球窗保留）', panel.isVisible() === false && mgr.isExpanded() === '' && ball.isDestroyed() === false);
+  check('球与面板都离开 hover 后面板延时收起（移回屏幕外，不隐藏窗口），球窗保留', !isOnScreen(panel) && panel.bounds.x < 0 && panel.hideCalls === 0 && mgr.isExpanded() === '' && ball.isDestroyed() === false, JSON.stringify({ bounds: panel.bounds, hideCalls: panel.hideCalls }));
 
   fake.ipcHandle['tray:ball-expand']({ sender: ballSender }, 'hover');
-  check('再次悬停复用同一面板窗并重新显示', fake.created.windows.length === 3 && panel.isVisible() === true && mgr.isExpanded() === 'hover');
+  check('再次悬停复用同一面板窗，只移动入屏不再 showInactive（不触发系统淡入）', fake.created.windows.length === 3 && isOnScreen(panel) && panel.bounds.x === 1840 - (PANEL_W + M.PANEL_GAP) && panel.showCalls === 1 && panel.hideCalls === 0 && mgr.isExpanded() === 'hover', JSON.stringify({ bounds: panel.bounds, showCalls: panel.showCalls }));
   fake.ipcOn['tray:panel-hover']({ sender: panelSender }, true);
   fake.ipcOn['tray:ball-hover']({ sender: ballSender }, false);
   await wait(170);
-  check('指针在面板上时球离开 hover 不收起面板', panel.isVisible() === true && mgr.isExpanded() === 'hover');
+  check('指针在面板上时球离开 hover 不收起面板', isOnScreen(panel) && mgr.isExpanded() === 'hover');
   fake.ipcOn['tray:panel-hover']({ sender: panelSender }, false);
   await wait(170);
-  check('指针离开面板后延时收起面板', panel.isVisible() === false && mgr.isExpanded() === '');
+  check('指针离开面板后延时收起面板', !isOnScreen(panel) && panel.bounds.x < 0 && mgr.isExpanded() === '');
 
   fake.ipcHandle['tray:ball-expand']({ sender: ballSender }, 'add');
-  check('add 模式：面板显示且球窗尺寸不变', panel.isVisible() === true && mgr.isExpanded() === 'add' && ball.bounds.width === 64 && ball.bounds.height === 64);
+  check('add 模式：面板显示且球窗尺寸不变', isOnScreen(panel) && mgr.isExpanded() === 'add' && ball.bounds.width === 64 && ball.bounds.height === 64);
   const col = fake.ipcHandle['tray:ball-collapse']({ sender: panelSender });
-  check('面板 Esc/失焦收起走面板来源，隐藏面板且球窗保留', col.ok === true && panel.isVisible() === false && mgr.isExpanded() === '' && ball.isDestroyed() === false);
+  check('面板 Esc/失焦收起走面板来源：面板移回屏幕外且球窗保留', col.ok === true && !isOnScreen(panel) && panel.bounds.x < 0 && panel.hideCalls === 0 && mgr.isExpanded() === '' && ball.isDestroyed() === false);
   check('主窗口来源的面板收起调用被拒', fake.ipcHandle['tray:ball-collapse']({ sender: mainSender }).ok === false);
   check('非球窗来源的展开调用被拒', fake.ipcHandle['tray:ball-expand']({ sender: panelSender }, 'hover').ok === false);
 
@@ -337,7 +342,7 @@ async function managerFlow() {
   fake.ipcHandle['tray:ball-expand']({ sender: ballSender }, 'hover');
   screenState.cursor = { x: 1860, y: 540 };
   fake.ipcOn['tray:ball-drag-start']({ sender: ballSender });
-  check('按下拖动先收起已展开的面板', panel.isVisible() === false && mgr.isExpanded() === '');
+  check('按下拖动先收起已展开的面板（移回屏幕外）', !isOnScreen(panel) && panel.bounds.x < 0 && panel.hideCalls === 0 && mgr.isExpanded() === '');
   const endClick = fake.ipcHandle['tray:ball-drag-end']({ sender: ballSender });
   check('按下未拖动：判定为单击，不写位置偏好', endClick.ok === true && endClick.moved === false && !fs.existsSync(prefsPath), JSON.stringify(endClick));
 
@@ -369,7 +374,8 @@ async function managerFlow() {
 // ---------------- 4.5 面板首帧显示时机（悬停弹出闪烁复现） ----------------
 async function panelRevealFlow() {
   const screenState = { wa: { x: 0, y: 0, width: 1920, height: 1080 }, cursor: { x: 0, y: 0 } };
-  function makeManager(tag) {
+  const isOnScreen = (w) => !!w && w.bounds.x >= 0 && w.bounds.x + w.bounds.width <= screenState.wa.width;
+  function makeManager(tag, autoExpand) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-tray-reveal-' + tag + '-'));
     const fake = makeFakeElectron(screenState, { deferLoad: true });
     const mainWin = new fake.FakeWin({ x: 0, y: 0, width: 1200, height: 800 });
@@ -385,38 +391,59 @@ async function panelRevealFlow() {
     mgr.createTray();
     mgr.showBall();
     const ball = fake.created.windows[1];
-    fake.ipcHandle['tray:ball-expand']({ sender: ball.webContents }, 'hover');
-    const panel = fake.created.windows[2];
-    return { tmp, fake, mgr, ball, panel, ballSender: ball.webContents, panelSender: panel.webContents };
+    if (autoExpand !== false) fake.ipcHandle['tray:ball-expand']({ sender: ball.webContents }, 'hover');
+    const panel = fake.created.windows[2] || null;
+    return { tmp, fake, mgr, ball, panel, ballSender: ball.webContents, panelSender: panel ? panel.webContents : null };
   }
 
-  // 场景 A：渲染层先就绪并回传内容就绪，首帧绘制（ready-to-show）后才显示
+  // 场景 A：渲染层先就绪并回传内容就绪，首帧绘制（ready-to-show）后才移入屏幕
   {
     const t = makeManager('a');
-    check('真实加载时序：面板窗创建后首帧未绘制前不显示（不抢跑 showInactive）', t.panel.isVisible() === false && t.panel.showCalls === 0, JSON.stringify({ visible: t.panel.isVisible(), showCalls: t.panel.showCalls }));
+    check('真实加载时序：面板窗创建后停在屏幕外，不提前移入屏幕', !!t.panel && !isOnScreen(t.panel) && t.panel.bounds.x < 0 && t.panel.showCalls === 0, JSON.stringify({ bounds: t.panel && t.panel.bounds, showCalls: t.panel && t.panel.showCalls }));
     const pr = t.fake.ipcHandle['tray:panel-ready']({ sender: t.panelSender });
-    check('真实加载时序：面板就绪早于首帧绘制时不显示（不闪空面板）', pr.ok === true && t.panel.isVisible() === false && t.panel.showCalls === 0, JSON.stringify({ pr, visible: t.panel.isVisible(), showCalls: t.panel.showCalls }));
+    check('真实加载时序：面板就绪先在屏幕外完成显示（淡入发生在屏幕外）', pr.ok === true && t.panel.bounds.x < 0 && !isOnScreen(t.panel) && t.panel.visible === true && t.panel.showCalls === 1, JSON.stringify({ pr, bounds: t.panel.bounds, showCalls: t.panel.showCalls }));
     t.fake.ipcOn['tray:panel-shown']({ sender: t.panelSender });
-    check('真实加载时序：内容就绪但首帧未绘制时仍不显示', t.panel.isVisible() === false && t.panel.showCalls === 0, JSON.stringify({ visible: t.panel.isVisible(), showCalls: t.panel.showCalls }));
+    check('真实加载时序：内容就绪但首帧未绘制时仍停在屏幕外', !isOnScreen(t.panel) && t.panel.bounds.x < 0 && t.panel.showCalls === 1, JSON.stringify({ bounds: t.panel.bounds, showCalls: t.panel.showCalls }));
     t.panel.emit('ready-to-show');
-    check('真实加载时序：首帧绘制完成后只显示一次（无二次 showInactive 闪烁）', t.panel.isVisible() === true && t.panel.showCalls === 1, JSON.stringify({ visible: t.panel.isVisible(), showCalls: t.panel.showCalls }));
+    await wait(280);
+    check('真实加载时序：首帧绘制且离屏显示稳定后移入球旁，全程只 showInactive 一次', isOnScreen(t.panel) && t.panel.bounds.x === 1840 - (PANEL_W + M.PANEL_GAP) && t.panel.showCalls === 1 && t.panel.hideCalls === 0, JSON.stringify({ bounds: t.panel.bounds, showCalls: t.panel.showCalls, hideCalls: t.panel.hideCalls }));
     t.fake.ipcOn['tray:ball-hover']({ sender: t.ballSender }, false);
-    await wait(170);
+    await wait(180);
+    check('真实加载时序：收起只移回屏幕外，不 hide 窗口', !isOnScreen(t.panel) && t.panel.bounds.x < 0 && t.panel.hideCalls === 0 && t.mgr.isExpanded() === '', JSON.stringify({ bounds: t.panel.bounds, hideCalls: t.panel.hideCalls }));
     t.fake.ipcHandle['tray:ball-expand']({ sender: t.ballSender }, 'hover');
-    check('再次悬停复用已绘制面板：仅新增一次显示', t.panel.isVisible() === true && t.panel.showCalls === 2, JSON.stringify({ visible: t.panel.isVisible(), showCalls: t.panel.showCalls }));
+    check('真实加载时序：再次悬停只移动回球旁，不再次 showInactive（无系统淡入闪烁）', isOnScreen(t.panel) && t.panel.showCalls === 1 && t.panel.hideCalls === 0 && t.mgr.isExpanded() === 'hover', JSON.stringify({ bounds: t.panel.bounds, showCalls: t.panel.showCalls }));
     t.mgr.dispose();
     fs.rmSync(t.tmp, { recursive: true, force: true });
   }
 
-  // 场景 B：首帧先绘制，渲染层后回传内容就绪 → 齐备后才显示一次
+  // 场景 B：首帧先绘制，渲染层后回传内容就绪 → 齐备且离屏稳定后才移入屏幕
   {
     const t = makeManager('b');
     t.panel.emit('ready-to-show');
-    check('先绘制后应用内容：首帧绘制后面板仍保持隐藏', t.panel.isVisible() === false && t.panel.showCalls === 0);
+    check('先绘制后应用内容：首帧绘制后在屏幕外完成显示，仍不移入屏幕', t.panel.bounds.x < 0 && !isOnScreen(t.panel) && t.panel.showCalls === 1);
     t.fake.ipcHandle['tray:panel-ready']({ sender: t.panelSender });
-    check('先绘制后应用内容：面板就绪时仍保持隐藏', t.panel.isVisible() === false && t.panel.showCalls === 0);
+    check('先绘制后应用内容：面板就绪时仍停在屏幕外', !isOnScreen(t.panel) && t.panel.bounds.x < 0 && t.panel.showCalls === 1);
     t.fake.ipcOn['tray:panel-shown']({ sender: t.panelSender });
-    check('先绘制后应用内容：内容就绪后显示一次', t.panel.isVisible() === true && t.panel.showCalls === 1, JSON.stringify({ visible: t.panel.isVisible(), showCalls: t.panel.showCalls }));
+    await wait(280);
+    check('先绘制后应用内容：内容就绪且离屏稳定后移入球旁', isOnScreen(t.panel) && t.panel.showCalls === 1 && t.panel.hideCalls === 0, JSON.stringify({ bounds: t.panel.bounds, showCalls: t.panel.showCalls }));
+    t.mgr.dispose();
+    fs.rmSync(t.tmp, { recursive: true, force: true });
+  }
+
+  // 场景 C：悬停信号提前创建面板（停留 350ms 期间就在屏幕外加载，展开时几乎立刻可见）
+  {
+    const t = makeManager('c', false);
+    const before = t.fake.created.windows.length;
+    t.fake.ipcOn['tray:ball-hover']({ sender: t.ballSender }, true);
+    const panel = t.fake.created.windows[2];
+    check('悬停信号提前在屏幕外创建面板窗', t.fake.created.windows.length === before + 1 && !!panel && panel.bounds.x < 0 && !isOnScreen(panel));
+    t.fake.ipcHandle['tray:ball-expand']({ sender: t.ballSender }, 'hover');
+    check('正式展开复用提前创建的面板窗（不重复创建）', t.fake.created.windows.length === before + 1 && t.fake.created.windows[2] === panel);
+    t.fake.ipcHandle['tray:panel-ready']({ sender: panel.webContents });
+    t.fake.ipcOn['tray:panel-shown']({ sender: panel.webContents });
+    panel.emit('ready-to-show');
+    await wait(280);
+    check('提前创建的面板齐备后移入球旁', isOnScreen(panel) && panel.showCalls === 1 && panel.bounds.x === 1840 - (PANEL_W + M.PANEL_GAP));
     t.mgr.dispose();
     fs.rmSync(t.tmp, { recursive: true, force: true });
   }
@@ -451,6 +478,12 @@ async function panelRevealFlow() {
     /panelShown:\s*\(\)\s*=>\s*ipcRenderer\.send\('tray:panel-shown'\)/.test(trayPreload) &&
       /api\.panelShown\(\)/.test(srcOf('src/tray/panel.js')) &&
       /ipcMain\.on\('tray:panel-shown'/.test(mgrJs) && /showPanelIfReady\(\)/.test(mgrJs)
+  );
+  check(
+    '防悬停闪烁：面板在离屏位置预显示、悬停只移入屏幕，收起不 hide；悬浮球去掉原生 title 提示',
+    /offscreenPanelPos\(/.test(mgrJs) && /stagePanel\(/.test(mgrJs) && /movePanelOnScreen\(/.test(mgrJs) && /movePanelOffScreen\(/.test(mgrJs) &&
+      !/panelWin\.hide\(\)/.test(mgrJs) &&
+      !/id="ball"[^>]*\btitle=/.test(srcOf('src/tray/index.html')) && /id="ball"[^>]*aria-label=/.test(srcOf('src/tray/index.html'))
   );
 
   // E2 图标方案落地：主图标/悬浮球资源接线、球体外观去蓝底、打包排除设计存档
