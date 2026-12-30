@@ -21,6 +21,24 @@ contextBridge.exposeInMainWorld('wbHost', {
  * getDroppedPath：Electron 32 起拖拽事件不再补 file.path，只能用 webUtils.getPathForFile，
  * 且必须在 preload 里调用后再经 contextBridge 交给渲染层。同步返回，取不到返回空串。
  */
+/**
+ * 主窗口自绘顶栏的窗口按钮（主进程 lib/window-controls.js）：
+ * 最小化 / 最大化还原 / 关闭到托盘，并接收最大化状态变化。
+ */
+contextBridge.exposeInMainWorld('wbWindow', {
+  minimize: () => ipcRenderer.send('wb-window:minimize'),
+  toggleMaximize: () => ipcRenderer.send('wb-window:toggle-maximize'),
+  close: () => ipcRenderer.send('wb-window:close'),
+  onMaximizedChange: (cb) => {
+    if (typeof cb !== 'function') return function () {};
+    const listener = (_evt, on) => {
+      try { cb(!!on); } catch (_) {}
+    };
+    ipcRenderer.on('wb-window:maximized', listener);
+    return () => ipcRenderer.removeListener('wb-window:maximized', listener);
+  },
+});
+
 contextBridge.exposeInMainWorld('wbProject', {
   pickDirectory: () => ipcRenderer.invoke('wb-project:pick-directory'),
   createTree: (rootPath) => ipcRenderer.invoke('wb-project:create-tree', rootPath),

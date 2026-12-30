@@ -26,6 +26,8 @@
   var SF = window.WBSettingsFile;
   var FUI = window.WBSettingsFileUI;
   var AU = window.WBSettingsAppearanceUI;
+  var MU = window.WBSettingsMotionUI;
+  var MOT = window.WBMotion;
   var DR = window.WBDefaultReset;
   var T16949 = window.WBSettingsTemplate16949UI;
   var LM = window.WBLifecycleModel;
@@ -48,6 +50,7 @@
     var cur = T.readFrom(ctx.storage.get());
     cur.trees = savedTrees();
     cur.template16949 = LM.normalizeTemplate16949((ctx.storage.get().settings || {}).template16949);
+    cur.motion = S.normalizeMotion((ctx.storage.get().settings || {}).motion);
     if (CFG) cur.template16949 = CFG.cleanTemplatePaths(cur.template16949, cur.trees);
     return cur;
   }
@@ -57,6 +60,9 @@
   function draftAppearance() {
     if (dom.appearanceUI) return dom.appearanceUI.get();
     return saved().appearance;
+  }
+  function draftMotion() {
+    return dom.motionUI ? dom.motionUI.get() : saved().motion;
   }
   function draftPreset() {
     return dom.presetUI ? dom.presetUI.get() : { sections: [] };
@@ -161,7 +167,8 @@
         return Promise.resolve({ ok: false, error: pathMsg });
       }
     }
-    var payload = { appearance: appearance, name: name, preset: preset, trees: trees, template16949: template };
+    var motion = S.normalizeMotion(n.motion || draftMotion());
+    var payload = { appearance: appearance, name: name, preset: preset, trees: trees, template16949: template, motion: motion };
     return Promise.resolve()
       .then(function () {
         return ctx.storage.update(
@@ -172,6 +179,7 @@
             draft.settings.newProjectPreset = payload.preset;
             draft.settings.standardTrees = payload.trees;
             draft.settings.template16949 = payload.template16949;
+            draft.settings.motion = payload.motion;
           },
           { source: 'settings:appearance' }
         );
@@ -202,6 +210,7 @@
     var cur = saved();
     if (S.normalizeName(dom.name.value) !== cur.name) return true;
     if (JSON.stringify(S.normalizeAppearance(draftAppearance())) !== JSON.stringify(S.normalizeAppearance(cur.appearance))) return true;
+    if (draftMotion() !== cur.motion) return true;
     var p1 = NP ? NP.normalizePreset(draftPreset()) : draftPreset();
     var p2 = NP ? NP.normalizePreset(cur.preset) : cur.preset;
     if (JSON.stringify(p1) !== JSON.stringify(p2)) return true;
@@ -223,6 +232,7 @@
     return {
       appName: S.normalizeName(s.appName),
       appearance: S.normalizeAppearance(s.appearance),
+      motion: S.normalizeMotion(s.motion),
       standardTrees: TM ? TM.cleanState(trees) : trees,
       newProjectPreset: preset,
     };
@@ -232,6 +242,7 @@
     var cur = saved();
     applyToForm(cur);
     T.apply(cur.appearance, cur.name);
+    if (MOT) MOT.restore();
     renderPreview(cur.appearance);
     setStatus('');
     hideSaveError();
@@ -245,6 +256,7 @@
     var appearance = draftAppearance();
     var name = dom.name ? dom.name.value : undefined;
     T.apply(appearance, name);
+    if (MOT) MOT.preview(draftMotion());
     renderPreview(appearance);
   }
   function renderPreview() {
@@ -292,6 +304,21 @@
       apprSec.appendChild(dom.appearanceUI.el);
     }
     page.appendChild(apprSec);
+    // 动效速度（点选立即预览，随保存落盘；生效在 core/motion.js）
+    var motSec = el('section', 'set-sec');
+    motSec.appendChild(el('h3', 'set-sec-title', '动效'));
+    if (MU) {
+      dom.motionUI = MU.create({
+        value: S.DEFAULT_MOTION,
+        onInput: function () {
+          setStatus('');
+          hideSaveError();
+          preview();
+        },
+      });
+      motSec.appendChild(dom.motionUI.el);
+    }
+    page.appendChild(motSec);
     // 新建项目预设（草稿交互全在 preset-ui.js，保存前不写盘）
     if (PU) {
       dom.presetUI = PU.create({
@@ -389,6 +416,7 @@
   function applyToForm(next) {
     var a = S.normalizeAppearance(next.appearance);
     if (dom.appearanceUI) dom.appearanceUI.set(a);
+    if (dom.motionUI) dom.motionUI.set(S.normalizeMotion(next.motion));
     if (dom.name) dom.name.value = next.name === undefined ? S.DEFAULT_NAME : next.name;
     if (dom.treeUI) dom.treeUI.set(next.trees !== undefined ? next.trees : savedTrees());
     if (dom.presetUI && NP) dom.presetUI.set(NP.normalizePreset(next.preset));
@@ -402,6 +430,7 @@
     var cur = saved();
     applyToForm(cur);
     T.apply(cur.appearance, cur.name);
+    if (MOT) MOT.restore();
     renderPreview(cur.appearance);
     hideSaveError();
   }
@@ -450,6 +479,7 @@
     unmount: function () {
       // 离开页面时把未保存的预览撤掉，回到已落盘的样子
       if (T && T.restore) T.restore();
+      if (MOT && MOT.restore) MOT.restore();
       // 设置页里的弹窗挂在 body 上，必须随卸载收口
       if (O && O.ui) O.ui.closeTransient();
       if (dom.treeUI && dom.treeUI.destroy) dom.treeUI.destroy();

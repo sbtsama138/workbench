@@ -34,7 +34,7 @@ function clock(ts) {
 
 console.log('会议监测调试（窗口信号，周期 ' + pollMs + 'ms）');
 console.log('规则: 飞书窗口标题含「飞书会议」；腾讯会议(wemeetapp) 窗口标题不是「腾讯会议」等固定界面');
-console.log('切换会议: 同一平台最上层会议窗口 hwnd 换成另一个（连续 2 次）→ 自动补 end + 新 start');
+console.log('同一场会议: 换窗口/辅助窗盖顶/Z 序切换 → 静默续接，不重复发 start；全部窗口消失约 8s 才 end');
 console.log('提示: 开会前先运行本脚本；会议中观察「命中=」，结束后等约 10 秒看 EVENT end。Ctrl+C 结束。\n');
 
 const tmpDir = path.join(os.tmpdir(), 'wb-meeting-watch');

@@ -339,6 +339,7 @@
       var lines = [
         ['工作台名称', s.appName],
         ['外观', SM ? SM.appearanceLabel({ scheme: s.scheme, mode: s.mode }) : s.scheme + ' · ' + s.mode],
+        ['动效', SM ? SM.motionLabel(s.motion) : s.motion],
         ['生效目录树', s.activeTreeName + '（' + s.activeDirCount + ' 个目录）'],
         ['保留的目录树（' + s.treeNames.length + ' 棵）', s.treeNames.join('、')],
         ['新建项目预设', '版块 ' + s.sectionCount + ' 个 · 标签 ' + s.tagCount + ' 个'],
@@ -403,6 +404,7 @@
       var patch = {
         appName: imported.appName,
         appearance: imported.appearance,
+        motion: imported.motion,
         standardTrees: standardTrees,
         newProjectPreset: imported.newProjectPreset,
       };

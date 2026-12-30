@@ -4,7 +4,7 @@
  * 设置文件导出 / 导入 · 纯 Node 用例（不弹窗、不碰真实数据）
  * ---------------------------------------------------------------
  * 运行：node scripts/settings-io-check.js
- * 覆盖：导出形状（只含 4 个设置键）、parse 严格校验各拒绝分支、未知字段忽略、
+ * 覆盖：导出形状（只含 5 个设置键，含动效速度）、parse 严格校验各拒绝分支、未知字段忽略、
  *       目录树合并全分支（复用/改名/重名冲突/新增/≤3/>3/active 映射）、
  *       3 选校验（恰好 3 棵 + active + 预设缺路径阻止）、覆写只改 4 键、
  *       8MB/UTF-8 BOM/UTF-16 拒绝、lib/settings-io 注入 fs/dialog 的原子写与失败清理。
@@ -47,6 +47,7 @@ function validSettings() {
   return {
     appName: '我的工作台',
     appearance: { scheme: 'b', mode: 'dark' },
+    motion: 'fast',
     standardTrees: {
       trees: [
         { id: 'default', name: 'Default', dirs: DEFAULT_DIRS.slice() },
@@ -83,16 +84,18 @@ eq('顶层键只有 kind/version/exportedAt/settings', Object.keys(exp), ['kind'
 eq('kind/version/exportedAt 正确', [exp.kind, exp.version, exp.exportedAt], ['workbench-settings', 2, '2026-12-16T10:00:00.000Z']);
 eq('外观只导出 scheme/mode 两键', Object.keys(exp.settings.appearance), ['scheme', 'mode']);
 eq('外观导出值', exp.settings.appearance, { scheme: 'b', mode: 'dark' });
-eq('settings 只含 4 个设置键（不含项目/画布配色/dockOrder/layout）', Object.keys(exp.settings), ['appName', 'appearance', 'standardTrees', 'newProjectPreset']);
+eq('动效速度导出值', exp.settings.motion, 'fast');
+eq('settings 只含 5 个设置键（不含项目/画布配色/dockOrder/layout）', Object.keys(exp.settings), ['appName', 'appearance', 'motion', 'standardTrees', 'newProjectPreset']);
 ok('导出 JSON 不含 projects/mindmap/dockOrder/layout', ['"projects"', '"mindmap"', '"dockOrder"', '"layout"'].every((k) => exportedText.indexOf(k) === -1));
 ok('导出文本可被 parseSettingsFile 回读', SF.parseSettingsFile(exportedText).ok === true);
 const parsedValid = SF.parseSettingsFile(wrap(validSettings()));
-ok('合法文件解析通过并保留方案/明暗', parsedValid.ok && parsedValid.settings.appearance.scheme === 'b' && parsedValid.settings.appearance.mode === 'dark', parsedValid);
+ok('合法文件解析通过并保留方案/明暗/动效', parsedValid.ok && parsedValid.settings.appearance.scheme === 'b' && parsedValid.settings.appearance.mode === 'dark' && parsedValid.settings.motion === 'fast', parsedValid);
+ok('缺少 motion 的旧版文件按 normal 处理', (() => { const old = validSettings(); delete old.motion; const r = SF.parseSettingsFile(wrap(old)); return r.ok === true && r.settings.motion === 'normal'; })());
 ok('v1 旧文件可导入并按 A 浅色处理', (() => {
   const legacy = validSettings();
   legacy.appearance = { sidebarBg: '#141B27', sidebarFg: '#CDD5E0' };
   const r = SF.parseSettingsFile(JSON.stringify({ kind: 'workbench-settings', version: 1, exportedAt: '2026-12-16T10:00:00.000Z', settings: legacy }));
-  return r.ok === true && r.settings.appearance.scheme === 'a' && r.settings.appearance.mode === 'light';
+  return r.ok === true && r.settings.appearance.scheme === 'a' && r.settings.appearance.mode === 'light' && r.settings.motion === 'normal';
 })());
 ok('v1 旧文件颜色非法也拒绝', (() => {
   const legacy = validSettings();
@@ -147,6 +150,7 @@ parseMut('scheme 大写拒绝', (s) => { s.appearance.scheme = 'A'; }, 'scheme')
 parseMut('scheme 缺失拒绝', (s) => { delete s.appearance.scheme; }, 'scheme');
 parseMut('mode 非法值拒绝', (s) => { s.appearance.mode = 'auto'; }, 'mode');
 parseMut('mode 缺失拒绝', (s) => { delete s.appearance.mode; }, 'mode');
+parseMut('motion 非法值拒绝', (s) => { s.motion = 'warp'; }, 'motion');
 parseMut('standardTrees 非对象拒绝', (s) => { s.standardTrees = null; }, 'standardTrees');
 parseMut('trees 非数组拒绝', (s) => { s.standardTrees.trees = {}; }, 'trees');
 parseMut('0 棵目录树拒绝', (s) => { s.standardTrees.trees = []; }, '至少');
@@ -315,7 +319,7 @@ ok('直接合并时生效树缺路径同样阻止', SF.finalizeImport(importedWi
 ok('finalizeImport 拒绝不存在的生效树', SF.finalizeImport(importedWithPreset, selTrees, 'nope').ok === false);
 
 // ---------- 覆写只改 4 键 ----------
-section('5 套用只覆写 4 个设置键');
+section('5 套用只覆写 5 个设置键');
 const data = {
   version: 4,
   activeProjectId: 'p1',
@@ -325,6 +329,7 @@ const data = {
     project: { dockOrder: ['settings', 'project'] },
     appName: '旧名',
     appearance: { scheme: 'a', mode: 'light' },
+    motion: 'slow',
     standardTrees: { trees: [{ id: 'old', name: 'Old', dirs: ['old'] }], activeId: 'old' },
     newProjectPreset: { sections: [] },
     extraSetting: 'keep-me',
@@ -336,17 +341,19 @@ const before = JSON.parse(JSON.stringify(data));
 const newSettings = {
   appName: '新名',
   appearance: { scheme: 'c', mode: 'system' },
+  motion: 'fast',
   standardTrees: selOk.standardTrees,
   newProjectPreset: importedWithPreset.newProjectPreset,
 };
 const returned = SF.applySettingsToData(data, newSettings);
 ok('applySettingsToData 返回同一数据对象', returned === data);
-eq('appName/appearance/standardTrees/newProjectPreset 已覆写', [
+eq('appName/appearance/motion/standardTrees/newProjectPreset 已覆写', [
   data.settings.appName,
   data.settings.appearance,
+  data.settings.motion,
   data.settings.standardTrees.activeId,
   data.settings.newProjectPreset.sections[0].tags[0].index,
-], ['新名', { scheme: 'c', mode: 'system' }, selOk.standardTrees.activeId, 'echo_idx']);
+], ['新名', { scheme: 'c', mode: 'system' }, 'fast', selOk.standardTrees.activeId, 'echo_idx']);
 eq('保留 mindmap / dockOrder / extraSetting', [data.settings.mindmap, data.settings.project, data.settings.extraSetting], [before.settings.mindmap, before.settings.project, 'keep-me']);
 eq('保留 layout / projects / activeProjectId / version', [data.layout, data.projects, data.activeProjectId, data.version], [before.layout, before.projects, 'p1', 4]);
 ok('覆写后引用不共享（改结果不影响源对象）', (() => {

@@ -185,8 +185,8 @@ button {
   border-bottom: 1px solid var(--line-soft);
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 168px 0 24px;
+  justify-content: flex-start;
+  padding: 0 10px 0 24px;
   -webkit-app-region: drag;
 }
 
@@ -206,6 +206,7 @@ button {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-left: auto;
 }
 
 .view {
@@ -213,28 +214,6 @@ button {
   min-height: 0;
   overflow: auto;
   padding: 20px 24px 28px;
-}
-
-.view::-webkit-scrollbar {
-  width: 12px;
-  height: 12px;
-}
-
-.view::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.view::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
-  border: 3px solid transparent;
-  border-radius: 8px;
-  background-clip: padding-box;
-}
-
-.view::-webkit-scrollbar-thumb:hover {
-  background: var(--scroll-thumb-hover);
-  border: 3px solid transparent;
-  background-clip: padding-box;
 }
 
 /* ================= 通用组件 ================= */
@@ -292,6 +271,11 @@ button {
   padding: 24px;
 }
 
+/* 退场动画期间不拦截点击 */
+.wb-modal.is-closing {
+  pointer-events: none;
+}
+
 /* 原生 dialog 进入顶层：始终相对窗口居中，不被页面高度/滚动容器影响 */
 dialog.wb-modal {
   width: 100vw;
@@ -328,7 +312,6 @@ dialog.wb-modal::backdrop {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  animation: wb-pop 0.16s ease-out;
 }
 
 @media (max-height: 640px) {
@@ -536,7 +519,7 @@ dialog.wb-modal::backdrop {
 
 /* ================= 崩溃面板 ================= */
 .module-host {
-  animation: fade-in 0.18s ease-out;
+  min-width: 0;
 }
 
 @keyframes fade-in {

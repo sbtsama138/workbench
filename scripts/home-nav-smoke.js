@@ -245,7 +245,7 @@ app.whenReady().then(async () => {
   await waitFor(async () => (await dlgTitle()) === '无法移除主机厂', 3000);
   const blockText = await run("(document.querySelector('.wb-dialog .lc-form-hint')||{}).textContent||''");
   await dlgClick('知道了');
-  await sleep(120);
+  await waitFor(async () => (await run("document.querySelectorAll('.wb-dialog').length")) === 0, 3000);
   const afterBlock = await run("(function(){ return { dlg: document.querySelectorAll('.wb-dialog').length, hasBeiqi: !!document.querySelector('.pn-branch[data-group-name=\"北汽\"]') }; })()");
   check('有项目的主机厂禁止移除：弹窗提示先在首页导航移动项目，确认后分组与数据都不变', blockText.indexOf('还有 1 个项目') !== -1 && blockText.indexOf('移到其他主机厂') !== -1 && afterBlock.dlg === 0 && afterBlock.hasBeiqi === true && disk().customers.join(',') === '吉利', JSON.stringify({ blockText, afterBlock }));
   // 移除空组：直接移除并重渲染

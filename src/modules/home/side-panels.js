@@ -69,11 +69,11 @@
       adding = false;
       host.innerHTML =
         '<section class="sd-card sd-alerts" aria-label="超期报警">' +
-          '<header class="sd-card-head"><h3 class="sd-card-title">超期报警</h3><span class="sd-count sd-alert-count" data-alert-count>0</span></header>' +
+          '<header class="sd-card-head"><h3 class="sd-card-title">超期报警</h3><span class="sd-count sd-alert-count" data-alert-count>0</span><span class="sd-more">点卡片看全部</span></header>' +
           '<div class="sd-alert-list" data-alert-list></div>' +
         '</section>' +
         '<section class="sd-card sd-todos" aria-label="待办">' +
-          '<header class="sd-card-head"><h3 class="sd-card-title">待办</h3><span class="sd-count sd-todo-count" data-todo-count></span></header>' +
+          '<header class="sd-card-head"><h3 class="sd-card-title">待办</h3><span class="sd-count sd-todo-count" data-todo-count></span><span class="sd-more">点卡片看全部</span></header>' +
           '<div class="sd-todo-add">' +
             '<input class="sd-todo-input" type="text" maxlength="200" placeholder="添加待办，回车保存" spellcheck="false" aria-label="添加待办">' +
             '<button class="sd-todo-add-btn" type="button" data-sd-act="add" title="添加待办" aria-label="添加待办">' + icon('plus') + '</button>' +
@@ -90,6 +90,7 @@
         doneBox: host.querySelector('[data-todo-done]'),
       };
       host.addEventListener('click', onClick);
+      host.addEventListener('click', onCardClick);
       host.addEventListener('keydown', onKeydown);
       host.addEventListener('input', onInput);
       host.addEventListener('focusout', onFocusOut);
@@ -182,6 +183,16 @@
         editingDraft = '';
         renderTodos();
       }
+    }
+    /** 点击卡片空白区域（或非按钮的行文本）打开详情弹窗；卡片内按钮/输入框保持原操作 */
+    function onCardClick(e) {
+      if (typeof o.onOpenDetail !== 'function') return;
+      var t = e.target;
+      if (!t || !t.closest) return;
+      if (t.closest('button, input, textarea, select, a, label')) return;
+      var card = t.closest('.sd-card');
+      if (!card || !host || !host.contains(card)) return;
+      o.onOpenDetail(card.classList.contains('sd-alerts') ? 'alerts' : 'todos');
     }
     function onKeydown(e) {
       var t = e.target;
@@ -276,6 +287,7 @@
     function destroy() {
       if (host) {
         host.removeEventListener('click', onClick);
+        host.removeEventListener('click', onCardClick);
         host.removeEventListener('keydown', onKeydown);
         host.removeEventListener('input', onInput);
         host.removeEventListener('focusout', onFocusOut);

@@ -21,6 +21,7 @@
   var ALERTS = window.WBLifecycleAlerts;
   var TODOS = window.WBLifecycleTodos;
   var ACTIONS = window.WBHomeActions;
+  var ZOOM = window.WBLifecycleZoom;
   var ctx = null;
   var root = null;
   var handlers = null;
@@ -28,6 +29,9 @@
   var topHandler = null;
   var dragCtl = null, filesCtl = null, navCtl = null, pinCtl = null, sideCtl = null, actions = null;
   var collapsed = {}; // projectId:groupId -> true（仅会话内记忆）
+  var zoomByProject = {}; // projectId -> 缩放倍率（仅本次运行记住，默认/最小 1×）
+  var zoomRaf = 0, pendingZoom = null;
+  var detailCtl = null, detailKind = '', detailHandle = null, lastSide = null;
   var suppressClickUntil = 0;
 
   function toggleGroup(groupId) {
@@ -69,19 +73,77 @@
     navCtl.mount(host);
     navCtl.update(st);
   }
-  /** 右侧栏：超期报警统计当前项目（交付物 + pin），待办为全工作台共用列表 */
-  function renderSide(lc, today, data) {
-    if (!root || !sideCtl) return;
-    var host = root.querySelector('[data-home-side]');
-    if (!host) return;
-    sideCtl.mount(host);
-    sideCtl.update({
+  function sideState(lc, today, data) {
+    return {
       alerts: ALERTS ? ALERTS.collectAlerts(lc, today) : [],
       todos: TODOS ? TODOS.visibleTodos(data && data.todos, today) : [],
       today: today,
-    });
+    };
   }
-  function render() {
+  function detailTitle(kind, st) {
+    if (kind === 'alerts') return '超期报警（' + ((st.alerts && st.alerts.length) || 0) + '）';
+    var pending = (st.todos || []).filter(function (t) { return !t.done; }).length;
+    return '待办（' + pending + '）';
+  }
+  /** 下方卡片：超期报警统计当前项目（交付物 + pin），待办为全工作台共用列表；打开详情弹窗时同步刷新弹窗内容 */
+  function renderSide(lc, today, data) {
+    if (!root) return;
+    var st = sideState(lc, today, data);
+    lastSide = st;
+    var host = root.querySelector('[data-home-side]');
+    if (host && sideCtl) {
+      sideCtl.mount(host);
+      sideCtl.update(st);
+    }
+    if (detailCtl) {
+      if (detailHandle && !detailHandle.el.isConnected) {
+        detailCtl = null;
+        detailKind = '';
+        detailHandle = null;
+      } else {
+        detailCtl.update(st);
+        if (detailHandle) {
+          var tt = detailHandle.el.querySelector('.wb-dialog-title');
+          if (tt) tt.textContent = detailTitle(detailKind, st);
+        }
+      }
+    }
+  }
+  /** 点卡片空白区域打开详情弹窗：复用同一套侧栏控制器渲染完整列表（可滚动、可勾选/编辑/删除/新增待办） */
+  function openDetail(kind) {
+    if (detailCtl || !SIDE || !actions || !lastSide) return;
+    var st = lastSide;
+    if (kind === 'alerts' && !(st.alerts && st.alerts.length)) return;
+    if (kind === 'todos' && !(st.todos && st.todos.length)) return;
+    var body = document.createElement('div');
+    body.className = 'sd-detail is-' + kind;
+    var ctl = SIDE.create({
+      onAdd: actions.todoAdd,
+      onToggle: actions.todoToggle,
+      onRename: actions.todoRename,
+      onRemove: actions.todoRemove,
+    });
+    ctl.mount(body);
+    ctl.update(st);
+    detailCtl = ctl;
+    detailKind = kind;
+    var dlg = O.ui.openDialog({
+      title: detailTitle(kind, st),
+      body: body,
+      width: 640,
+      footer: [{ label: '关闭', primary: true, onClick: function () { dlg.close(); } }],
+      onClose: function () {
+        if (detailCtl === ctl) {
+          detailCtl = null;
+          detailKind = '';
+          detailHandle = null;
+        }
+        ctl.destroy();
+      },
+    });
+    detailHandle = dlg;
+  }
+  function render(opts) {
     if (!root || !actions) return;
     var p = actions.activeProject();
     if (!p) {
@@ -99,10 +161,81 @@
       summary: LM.summary(lc, today),
       collapsed: collapsed,
       today: today,
+      zoom: zoomByProject[p.id] || 1,
     });
+    if (opts && opts.ganttOnly) return;
     renderNav();
     renderSide(lc, today, data);
     if (filesCtl) filesCtl.refresh(p, lc);
+  }
+  // ---------------- 甘特横向无级缩放（Ctrl + 滚轮） ----------------
+  function applyZoom(p, factor, dayIndex, cursorOffset) {
+    zoomByProject[p.id] = factor;
+    render({ ganttOnly: true });
+    if (!root) return;
+    var scrollEl = root.querySelector('.lc-scroll');
+    var chart = root.querySelector('.lc-chart');
+    if (!scrollEl || !chart) return;
+    var newDayW = parseFloat(chart.style.getPropertyValue('--lc-day-w')) || 16;
+    var labelW = parseFloat(chart.style.getPropertyValue('--lc-label-w')) || 252;
+    var maxScroll = Math.max(0, scrollEl.scrollWidth - scrollEl.clientWidth);
+    scrollEl.scrollLeft = ZOOM
+      ? ZOOM.scrollLeftForAnchor({ dayIndex: dayIndex, newDayW: newDayW, labelW: labelW, cursorOffset: cursorOffset, maxScroll: maxScroll })
+      : scrollEl.scrollLeft;
+  }
+  function flushZoom() {
+    zoomRaf = 0;
+    var pz = pendingZoom;
+    pendingZoom = null;
+    if (!pz || !root || !actions) return;
+    var p = actions.activeProject();
+    if (!p || p.id !== pz.pid) return;
+    applyZoom(p, pz.factor, pz.dayIndex, pz.cursorOffset);
+  }
+  function onWheel(e) {
+    if (!e.ctrlKey || !root) return;
+    var scrollEl = e.target && e.target.closest ? e.target.closest('.lc-scroll') : null;
+    if (!scrollEl || !root.contains(scrollEl)) return;
+    e.preventDefault(); // 拦掉 Electron 页面整体缩放；只在甘特滚动区生效
+    if (dragCtl && typeof dragCtl.isDragging === 'function' && dragCtl.isDragging()) return;
+    var p = actions && actions.activeProject();
+    if (!p) return;
+    var cur = zoomByProject[p.id] || 1;
+    if (pendingZoom && pendingZoom.pid === p.id) cur = pendingZoom.factor;
+    var next = ZOOM ? ZOOM.nextFactor(cur, e.deltaY) : cur;
+    if (next === cur) return;
+    var chart = root.querySelector('.lc-chart');
+    if (!chart) return;
+    var labelW = parseFloat(chart.style.getPropertyValue('--lc-label-w')) || 252;
+    var oldDayW = parseFloat(chart.style.getPropertyValue('--lc-day-w')) || 16;
+    var sr = scrollEl.getBoundingClientRect();
+    var cursorOffset = e.clientX - sr.left;
+    var dayIndex = ZOOM
+      ? ZOOM.anchorDayIndex({ cursorX: e.clientX, scrollLeft: scrollEl.scrollLeft, scrollRectLeft: sr.left, labelW: labelW, dayW: oldDayW })
+      : 0;
+    pendingZoom = { pid: p.id, factor: next, dayIndex: dayIndex, cursorOffset: cursorOffset };
+    if (!zoomRaf) zoomRaf = requestAnimationFrame(flushZoom);
+  }
+  function resetZoom() {
+    var p = actions && actions.activeProject();
+    if (!p || !root) return;
+    var cur = zoomByProject[p.id] || 1;
+    if (cur === 1) return;
+    var scrollEl = root.querySelector('.lc-scroll');
+    var chart = root.querySelector('.lc-chart');
+    if (!scrollEl || !chart) {
+      zoomByProject[p.id] = 1;
+      render();
+      return;
+    }
+    var sr = scrollEl.getBoundingClientRect();
+    var cursorOffset = scrollEl.clientWidth / 2;
+    var labelW = parseFloat(chart.style.getPropertyValue('--lc-label-w')) || 252;
+    var oldDayW = parseFloat(chart.style.getPropertyValue('--lc-day-w')) || 16;
+    var dayIndex = ZOOM
+      ? ZOOM.anchorDayIndex({ cursorX: sr.left + cursorOffset, scrollLeft: scrollEl.scrollLeft, scrollRectLeft: sr.left, labelW: labelW, dayW: oldDayW })
+      : 0;
+    applyZoom(p, 1, dayIndex, cursorOffset);
   }
   function onClick(e) {
     if (Date.now() < suppressClickUntil) return;
@@ -139,6 +272,9 @@
         break;
       case 'prog':
         actions.toggleDone(itemId);
+        break;
+      case 'zoom-reset':
+        resetZoom();
         break;
       default:
         break;
@@ -277,8 +413,10 @@
       });
       handlers = {
         click: ctx.safe(onClick, 'home:click'),
+        wheel: ctx.safe(onWheel, 'home:wheel'),
       };
       root.addEventListener('click', handlers.click);
+      root.addEventListener('wheel', handlers.wheel, { passive: false });
       if (NAV) navCtl = NAV.create({ onSwitch: actions.switchProject, onAddCustomer: addCustomer, onRemoveCustomer: removeCustomer, onMoveProject: moveProjectCustomer });
       bindDrag();
       bindPinUi();
@@ -289,6 +427,7 @@
           onToggle: actions.todoToggle,
           onRename: actions.todoRename,
           onRemove: actions.todoRemove,
+          onOpenDetail: openDetail,
         });
       }
       bus.on(
@@ -319,10 +458,21 @@
         pinCtl.detach();
         pinCtl = null;
       }
+      if (detailCtl) {
+        detailCtl.destroy();
+        detailCtl = null;
+        detailKind = '';
+        detailHandle = null;
+      }
       if (sideCtl) {
         sideCtl.destroy();
         sideCtl = null;
       }
+      if (zoomRaf) {
+        cancelAnimationFrame(zoomRaf);
+        zoomRaf = 0;
+      }
+      pendingZoom = null;
       if (filesCtl) {
         filesCtl.destroy();
         filesCtl = null;
@@ -333,7 +483,10 @@
       }
       if (O && O.ui) O.ui.closeTransient();
       if (root) {
-        if (handlers) root.removeEventListener('click', handlers.click);
+        if (handlers) {
+          root.removeEventListener('click', handlers.click);
+          root.removeEventListener('wheel', handlers.wheel);
+        }
         root.classList.remove('mod-home');
         root.innerHTML = '';
       }

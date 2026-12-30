@@ -20,6 +20,7 @@
 
   var openDialogs = [];
   var openMenus = [];
+  var closingDialogs = []; // 正在播放退场动画的弹窗：新弹窗打开或模块卸载时立即收尾
 
   // 统一点击规则参数：按下到松开超过该时长视为「长按」，不触发点击
   var PRESS_MAX_MS = 500;
@@ -86,6 +87,13 @@
    * @param {{title:string, body:Node, footer?:Array, width?:number, onClose?:Function}} opts
    */
   function openDialog(opts) {
+    // 新弹窗打开前把仍在退场动画里的旧弹窗立即收尾，避免旧节点干扰选择器
+    closingDialogs.slice().forEach(function (c) { c.finalize(); });
+    // 记录触发控件：弹窗从它的大小和位置放大出来，关闭时缩回原处
+    var DM = root.WBDialogMotion;
+    var originEl = DM ? DM.pickOrigin(opts) : null;
+    var originInfo = DM ? DM.measure(originEl) : null;
+    var prevFocus = document.activeElement;
     // 用原生 dialog + showModal 进入顶层，弹窗永远相对窗口居中，不受页面滚动/容器变换影响
     var overlay = document.createElement('dialog');
     overlay.className = 'wb-modal';
@@ -112,11 +120,17 @@
     dialog.appendChild(body);
     dialog.appendChild(foot);
 
+    var motionCtl = DM
+      ? DM.create({ overlay: overlay, mask: mask, dialog: dialog, head: head, body: body, foot: foot, originEl: originEl, originRect: originInfo })
+      : null;
+    var closing = false, finalized = false;
+
     var handle = {
       el: overlay,
       body: body,
       footer: foot,
       close: close,
+      finalize: finalize,
       addButton: function (opt) {
         var btn = makeButton(opt);
         foot.appendChild(btn);
@@ -124,15 +138,36 @@
       },
     };
 
-    function close() {
+    function finalize() {
+      if (finalized) return;
+      finalized = true;
       var i = openDialogs.indexOf(handle);
       if (i >= 0) openDialogs.splice(i, 1);
+      var ci = closingDialogs.indexOf(handle);
+      if (ci >= 0) closingDialogs.splice(ci, 1);
       document.removeEventListener('keydown', onKey, true);
       try {
         if (overlay.open) overlay.close();
       } catch (_) {}
       if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+      restoreFocus(prevFocus);
       if (typeof opts.onClose === 'function') opts.onClose();
+    }
+
+    /** immediate=true（模块卸载等）跳过退场动画立即收尾；正常关闭缩回触发控件后收尾 */
+    function close(immediate) {
+      if (closing) return;
+      closing = true;
+      var i = openDialogs.indexOf(handle);
+      if (i >= 0) openDialogs.splice(i, 1);
+      document.removeEventListener('keydown', onKey, true);
+      if (immediate || !motionCtl) {
+        finalize();
+        return;
+      }
+      closingDialogs.push(handle);
+      overlay.classList.add('is-closing');
+      if (!motionCtl.playLeave(finalize)) finalize();
     }
 
     function onKey(e) {
@@ -143,8 +178,8 @@
       }
     }
 
-    mask.addEventListener('click', close);
-    closeBtn.addEventListener('click', close);
+    mask.addEventListener('click', function () { close(); });
+    closeBtn.addEventListener('click', function () { close(); });
     overlay.addEventListener('cancel', function (e) {
       e.preventDefault();
       close();
@@ -162,6 +197,7 @@
     } catch (_) {
       overlay.setAttribute('open', '');
     }
+    if (motionCtl) motionCtl.playEnter();
     // 避免默认把焦点落在右上角关闭按钮上：优先聚焦第一个文本输入，其次主按钮，否则聚焦弹窗容器
     function applyInitialFocus() {
       if (!overlay.isConnected) return;
@@ -402,8 +438,9 @@
   function closeTransient() {
     closeMenus();
     openDialogs.slice().forEach(function (d) {
-      d.close();
+      d.close(true);
     });
+    closingDialogs.slice().forEach(function (c) { c.finalize(); });
   }
 
   /**

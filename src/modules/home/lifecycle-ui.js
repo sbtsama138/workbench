@@ -25,6 +25,8 @@
   var TICK_MIN_DAY_W = 14; // 单日数字标签（16px 常规日宽）可读的最小格宽
   var TICK_MIN_STEP_W = 34; // 多日日期标签（MM-DD）可读的最小格宽
   var TICK_STEPS = [1, 2, 3, 5, 7, 14, 30, 60, 90, 180, 365, 730, 1460, 3650];
+  var PER_DAY_MAX_DAYS = 3660; // 10 年内默认 16px/天、每天独立一格；更长跨度退回自适应防 DOM 爆炸
+  var ZOOM_MAX = 4;
 
   function icon(name, cls) {
     return '<img class="lc-ico' + (cls ? ' ' + cls : '') + '" src="../assets/icons/' + name + '.png" alt="" draggable="false">';
@@ -35,18 +37,20 @@
   function px(v) {
     return (Math.round(Number(v) * 100) / 100 || 0) + 'px';
   }
-  function dayWidthFor(totalDays) {
-    if (totalDays <= 180) return 16;
-    if (totalDays <= 540) return 8;
-    if (totalDays <= 1800) return 3;
-    if (totalDays <= 6000) return 1.5;
-    return 1;
+  /** 基础日宽：常规跨度固定 16px/天（保证最小档每天一格）；超过 10 年才按旧规则自适应；缩放倍率 1–4 连续叠加 */
+  function dayWidthFor(totalDays, factor) {
+    var base = totalDays <= PER_DAY_MAX_DAYS ? 16 : totalDays <= 6000 ? 1.5 : 1;
+    var f = Number(factor);
+    if (!(f >= 1)) f = 1;
+    if (f > ZOOM_MAX) f = ZOOM_MAX;
+    return Math.round(base * f * 100) / 100;
   }
-  /** 按日宽与刻度上限挑步长：单日数字至少 14px，多日日期标签至少 34px，过小则继续放大步长隐藏标签 */
+  /** 按日宽与刻度上限挑步长：单日数字至少 14px，多日日期标签至少 34px；每天一格的跨度放宽刻度上限 */
   function tickStepFor(totalDays, dayW) {
+    var cap = totalDays <= PER_DAY_MAX_DAYS ? totalDays : MAX_TICKS;
     for (var i = 0; i < TICK_STEPS.length; i++) {
       var step = TICK_STEPS[i];
-      if (Math.ceil(totalDays / step) > MAX_TICKS) continue;
+      if (Math.ceil(totalDays / step) > cap) continue;
       if (step === 1 ? dayW >= TICK_MIN_DAY_W : step * dayW >= TICK_MIN_STEP_W) return step;
     }
     return Math.max(90, Math.ceil(totalDays / MAX_TICKS));
@@ -67,7 +71,7 @@
   }
 
   /** 时间范围覆盖今天 + 全部阶段起止 + 全部条目起止，两侧各留 7 天边距（限 1970–2100） */
-  function buildTimeline(lc, today) {
+  function buildTimeline(lc, today, zoomFactor) {
     var dates = [];
     var push = function (d) {
       if (LM.isValidDate(d)) dates.push(d);
@@ -99,7 +103,7 @@
       end = LM.addDays(today, 13);
       totalDays = 14;
     }
-    var dayW = dayWidthFor(totalDays);
+    var dayW = dayWidthFor(totalDays, zoomFactor);
     var step = tickStepFor(totalDays, dayW);
     var sp = parseYmd(start);
     var ep = parseYmd(end);
@@ -375,7 +379,10 @@
     var collapsed = st.collapsed || {};
     var stages = LM.sortStages(lc.stages);
     var pins = Array.isArray(lc.pins) ? lc.pins : [];
-    var tl = buildTimeline(lc, today);
+    var zoom = Number(st.zoom);
+    if (!(zoom >= 1)) zoom = 1;
+    if (zoom > ZOOM_MAX) zoom = ZOOM_MAX;
+    var tl = buildTimeline(lc, today, zoom);
     var prevScroll = rootEl.querySelector('.lc-scroll');
     var scrollLeft = prevScroll ? prevScroll.scrollLeft : 0;
     var scrollTop = prevScroll ? prevScroll.scrollTop : 0;
@@ -392,7 +399,7 @@
     html.push('<div class="lc-card">');
     html.push('<div class="lc-scroll">');
     html.push(
-      '<div class="lc-chart" data-tl-start="' + esc(tl.start) + '" style="--lc-label-w:' + labelW + 'px;--lc-day-w:' + tl.dayW + 'px;--lc-tl-w:' + px(tl.width) + ';--lc-today-x:' + tl.todayX + 'px">'
+      '<div class="lc-chart" data-tl-start="' + esc(tl.start) + '" data-zoom="' + Math.round(zoom * 100) + '" style="--lc-label-w:' + labelW + 'px;--lc-day-w:' + tl.dayW + 'px;--lc-tl-w:' + px(tl.width) + ';--lc-today-x:' + tl.todayX + 'px">'
     );
     html.push(
       '<div class="lc-today-line" data-today="' + esc(today) + '" style="left:calc(var(--lc-label-w) + ' + tl.todayX + 'px)" title="今天 ' + esc(today) + '"></div>'
@@ -430,6 +437,7 @@
     html.push('</div>'); // lc-scroll
     html.push('<div class="lc-foot">');
     html.push(renderLegend());
+    html.push('<button class="lc-zoom" type="button" data-act="zoom-reset" title="Ctrl + 滚轮横向缩放时间轴，点击复位到 100%"><span>缩放</span><b>' + Math.round(zoom * 100) + '%</b></button>');
     html.push(
       '<div class="lc-actions">' +
         '<button class="lc-add-group" type="button" data-act="group-add">' + icon('plus') + '<span>添加类别</span></button>' +

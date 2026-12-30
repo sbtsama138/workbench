@@ -1,0 +1,223 @@
+/* ============================================================
+   应用内控件外观（柔雾风格）：下拉 / 日期 / 颜色 / 复选框 / 搜索 / 滚动条 / 浮层 / 提示
+   ------------------------------------------------------------
+   颜色全部来自 theme-light.css / theme-dark.css 的变量；
+   原生控件保留在 DOM 中承担 value / input / change，外观由本文件与 core/controls.js 接管。
+   ============================================================ */
+
+/* ---------- 原生下拉：去掉系统外观与箭头，改用自绘箭头 ---------- */
+select.wb-select {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: var(--ctl-chev);
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 12px 12px;
+  padding-right: 28px !important;
+  cursor: pointer;
+}
+select.wb-select:hover { border-color: var(--line-strong); }
+select.wb-select:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
+select.wb-select:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* ---------- 日期 / 日期时间：隐藏系统图标与弹窗，自绘日历图标 ---------- */
+input.wb-date {
+  background-image: var(--ctl-cal);
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 15px 15px;
+  padding-right: 32px !important;
+  cursor: pointer;
+}
+input.wb-date::-webkit-calendar-picker-indicator { display: none; -webkit-appearance: none; opacity: 0; }
+
+/* ---------- 颜色输入：显示为圆角色块，点击弹自绘色板 ---------- */
+input.wb-color {
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 3px;
+  background: var(--field-bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+input.wb-color::-webkit-color-swatch-wrapper { padding: 0; }
+input.wb-color::-webkit-color-swatch { border: none; border-radius: 7px; }
+input.wb-color:hover { border-color: var(--brand-border); }
+
+/* ---------- 复选框：17px 圆角方框，勾选色跟主题 ---------- */
+input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  border-radius: 6px;
+  border: 1.5px solid var(--line-strong);
+  background: var(--panel) center / 11px 11px no-repeat;
+  vertical-align: -3px;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: background-color 0.12s, border-color 0.12s, box-shadow 0.12s;
+}
+input[type="checkbox"]:hover { border-color: var(--brand); }
+input[type="checkbox"]:checked { background-color: var(--brand); border-color: var(--brand); background-image: var(--check-mark); }
+input[type="checkbox"]:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus-ring); }
+input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ---------- 搜索框：隐藏系统清除按钮，自绘 × 与点击清空 ---------- */
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; display: none; }
+input.wb-search.wb-has-val {
+  background-image: var(--ctl-clear);
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 11px 11px;
+  padding-right: 28px !important;
+}
+
+/* ---------- 全局滚动条：透明轨道 + 圆角胶囊滑块 ---------- */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 16%, transparent); border: 2px solid transparent; border-radius: 999px; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--text) 32%, transparent); border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* ---------- 顶层浮层（Popover API，弹窗内也能盖在最上层） ---------- */
+.wb-pop[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 6px;
+  z-index: 4000;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  box-shadow: 0 12px 34px color-mix(in srgb, var(--text) 14%, transparent), 0 2px 6px color-mix(in srgb, var(--text) 5%, transparent);
+  overflow: visible;
+  font: inherit;
+}
+.wb-pop[popover]::backdrop { background: transparent; }
+.wb-sel-pop { padding: 6px; }
+.wb-sel-list { display: flex; flex-direction: column; gap: 1px; max-height: 264px; overflow-y: auto; }
+.wb-pop-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+.wb-pop-item:hover, .wb-pop-item.is-active { background: var(--panel-3); }
+.wb-pop-item.is-sel { background: var(--brand-soft); color: var(--brand-dark); font-weight: 600; }
+.wb-pop-item.is-sel:hover, .wb-pop-item.is-sel.is-active { background: var(--brand-soft); }
+.wb-pop-item:disabled { opacity: 0.45; cursor: not-allowed; background: transparent; }
+.wb-pop-mark { width: 15px; height: 15px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; color: var(--brand-dark); opacity: 0; }
+.wb-pop-item.is-sel .wb-pop-mark { opacity: 1; }
+.wb-pop-label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+
+/* ---------- 月历浮层 ---------- */
+.wb-cal-pop { padding: 10px; width: 268px; }
+.wb-cal-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 8px; }
+.wb-cal-title { font-size: 13px; font-weight: 600; letter-spacing: 0.1px; }
+.wb-cal-nav { display: inline-flex; gap: 2px; }
+.wb-cal-navbtn { width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-2); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.wb-cal-navbtn:hover { background: var(--panel-3); color: var(--text); }
+.wb-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.wb-cal-wk { height: 24px; line-height: 24px; font-size: 11px; color: var(--text-3); }
+.wb-cal-day {
+  position: relative;
+  height: 30px;
+  line-height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+.wb-cal-day:hover { background: var(--panel-3); }
+.wb-cal-day.is-out { color: var(--text-3); opacity: 0.45; }
+.wb-cal-day.is-today { color: var(--brand-dark); font-weight: 700; }
+.wb-cal-day.is-today:not(.is-sel)::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--brand); }
+.wb-cal-day.is-sel { background: var(--brand); color: var(--on-brand); font-weight: 600; box-shadow: 0 4px 10px color-mix(in srgb, var(--brand) 30%, transparent); }
+.wb-cal-day.is-sel:hover { background: var(--brand); }
+.wb-cal-time { display: flex; align-items: center; gap: 5px; margin-top: 4px; padding: 9px 4px 2px; border-top: 1px solid var(--line-soft); font-size: 12px; color: var(--text-2); }
+.wb-cal-time .wb-cal-tl { margin-right: 2px; }
+.wb-cal-step { width: 24px; height: 26px; padding: 0; border: 0; border-radius: 8px; background: var(--panel-2); color: var(--text-2); cursor: pointer; font-size: 13px; line-height: 1; }
+.wb-cal-step:hover { background: var(--brand-soft); color: var(--brand-dark); }
+.wb-cal-tv { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 26px; border-radius: 8px; background: var(--panel-2); color: var(--text); font-size: 12px; font-weight: 500; }
+.wb-cal-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 9px 4px 0; border-top: 1px solid var(--line-soft); font-size: 11.5px; color: var(--text-3); }
+.wb-cal-foot .wb-cal-actions { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.wb-cal-link { padding: 3px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--brand-dark); font-size: 11.5px; font-weight: 500; cursor: pointer; }
+.wb-cal-link:hover { background: var(--brand-soft); }
+.wb-cal-ok { padding: 5px 12px; border: 0; border-radius: 8px; background: var(--brand); color: var(--on-brand); font-size: 12px; font-weight: 600; cursor: pointer; }
+.wb-cal-ok:hover { background: var(--brand-dark); }
+
+/* ---------- 阶段色板浮层 ---------- */
+.wb-pal-pop { width: 256px; padding: 10px; }
+.wb-pal-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 7px; }
+.wb-pal-sw { height: 24px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 6%, transparent); transition: transform 0.1s; }
+.wb-pal-sw:hover { transform: translateY(-1px); }
+.wb-pal-sw.is-sel { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--brand); }
+.wb-pal-row { display: flex; align-items: center; gap: 8px; margin-top: 11px; }
+.wb-pal-chip { width: 28px; height: 28px; border-radius: 9px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 8%, transparent); }
+.wb-pal-hex { flex: 1 1 auto; height: 30px; line-height: 30px; padding: 0 10px; border-radius: 9px; background: var(--panel-2); font: 12px ui-monospace, Consolas, monospace; color: var(--text); }
+
+/* ---------- 悬停提示气泡 ---------- */
+.wb-tip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  max-width: 280px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: var(--tooltip-bg);
+  color: var(--tooltip-ink);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--text) 14%, transparent);
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+  z-index: 6000;
+}
+.wb-tip.is-in { opacity: 1; transform: none; }
+
+/* ---------- 顶栏自绘窗口按钮 ---------- */
+.wb-winbtns { display: flex; align-items: center; gap: 6px; margin-left: 6px; -webkit-app-region: no-drag; }
+.wb-win-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+.wb-win-btn:hover { background: var(--panel-3); color: var(--text); }
+.wb-win-btn.is-close:hover { background: var(--red-soft); color: var(--red); }
+.wb-win-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus-ring); }
+.wb-win-btn svg { display: block; }
+.wb-win-btn .wb-win-ico-restore { display: none; }
+.wb-win-btn.is-max .wb-win-ico-max { display: none; }
+.wb-win-btn.is-max .wb-win-ico-restore { display: block; }

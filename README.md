@@ -87,11 +87,11 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
   - `model.js`：纯逻辑（版块配置、标签校验、md 解析、清理结算、路径判重，可被 Node 直接测）
 - `src/modules/settings/`：设置模块
   - `model.js`：名称 / 外观（四套方案 + 明暗模式）纯逻辑（归一、明暗解析、显示名与摘要）
-  - `appearance-ui.js`：设置页「外观」组件（四张方案卡 + 浅色/深色/跟随系统，点选即预览）
+  - `appearance-ui.js`：设置页「外观」组件（四张方案卡 + 浅色/深色/跟随系统，点选即预览）；`motion-ui.js`：设置页「动效」速度四档（关闭 / 舒缓 0.75× / 标准 1× / 轻快 1.35×，点选即预览，保存后写 `settings.motion`）
   - `preset-model.js`：新建项目预设校验 / 清洗 / 展开（标签路径在 dirs 内、跨版块重复、上限）
   - `tree-model.js`：目录树渲染层纯逻辑（与 `lib/tree-preset.js` 同口径：normDirs / 树名 / 结构判重 / CRUD / 目录编辑 / 上传合并）
   - `settings-tree-merge.js`：导入目录树合并 / 3 选校验 / 按所选生效树校验导入预设
-  - `settings-file.js`：设置文件格式（导出 `version: 2`，兼容导入 `version: 1` 旧配色）、严格解析、序列化、只覆写 4 个设置键
+  - `settings-file.js`：设置文件格式（导出 `version: 2`，兼容导入 `version: 1` 旧配色）、严格解析、序列化、只覆写 5 个设置键（含动效速度，旧文件缺省按 normal）
   - `theme.js`：把方案与明暗写到 `html[data-scheme][data-theme]`、记 localStorage 供首帧预铺、跟随系统实时切换，并通知主进程同步窗口底色与右上角按钮区
   - `preset-ui.js` / `tree-ui.js` / `tree-view.js` / `tree-ui-dialogs.js` / `settings-file-ui.js` / `template16949-ui.js` / `template16949-dialogs.js` / `template16949-path.js` / `leave-guard.js` / `default-reset.js`：设置页各区块与弹窗（草稿交互，不直接写 storage）；标准目录树与 16949 检查表为「左树右详情」资源管理器（`tree-ui.js` 管工具栏 / 选中 / 草稿操作，`tree-view.js` 拼左树右详情 HTML；16949 的树 / 详情与类别、检查项弹窗在 `template16949-ui.js` / `template16949-dialogs.js`，关联目录区与路径选择弹窗在 `template16949-path.js`，离开未保存三按钮守卫在 `leave-guard.js`）
   - `module.js`：设置页骨架、草稿保存（一次 `storage.update` 写 5 项：名称 / 外观 / 标准目录树 / 新建项目预设 / 16949 检查表；保存前清理失效树 paths 并校验启用项关联目录）、回滚、恢复默认、导入套用后刷新、离开未保存守卫接入（`guardLeave`）
@@ -105,7 +105,7 @@ Electron 桌面应用。双击桌面快捷方式「工作台」启动，无需�
 - `scripts/project-fs-check.js`：文件层建树 / 移动 / 回收站 / 路径判定 / `dirsHaveFiles` 批量状态、realpath 与逐段 lstat 拒绝链接/junction 安全边界检查（124 项）
 - `scripts/standard-tree-check.js`：目录树 pure 逻辑 + 渲染层 tree-model 与主进程口径一致性检查（116 项）
 - `scripts/tree-scan-check.js`：本地目录扫描纯逻辑检查（34 项）
-- `scripts/settings-io-check.js`：设置文件导出/导入与合并纯逻辑检查（138 项；含 v2 导出/解析、v1 旧文件兼容、非法 scheme/mode 拒绝；注入 fs/dialog）
+- `scripts/settings-io-check.js`：设置文件导出/导入与合并纯逻辑检查（141 项；含 v2 导出/解析、v1 旧文件兼容、非法 scheme/mode/motion 拒绝；注入 fs/dialog）；`scripts/motion-check.js` 校验动效档位与时长换算
 - `scripts/nav-order-check.js`：左侧导航排序纯逻辑检查（29 项：缺省顺序、未知/重复过滤、新模块补尾、上移/下移、恢复默认、幂等）
 - `scripts/size-check.js`：文件行数棘轮（配置 `scripts/size-baseline.json`；历史基线按 ref 回退链取，防止提交后抬高基线绕过）
 - `scripts/size-check-cases.js`：棘轮判定用例（10 项，纯函数，不碰磁盘与 git）
@@ -186,8 +186,8 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm run pack
 - 资料树：`rootPath` 为项目根目录（空串＝未绑定）；`tags[]` 为 `{ id, section, name, index, path, createdAt }`，`section` 是版块 id，`index` 只允许 `[A-Za-z0-9_-]` 且对应目录下的 `<index>.md`
 - 版块：`sections[]` 为 `{ id, name, dateFolder }`；`sectionOrder[]` 与 `hiddenSections[]` 每项目独立
 - 失效索引台账：`orphanIndexes[]` 记 `{ path, index, removedAt }`，清理成功即移除
-- 全局：`settings.appName`、`settings.appearance.{scheme,mode}`（`scheme`: a/b/c/d，`mode`: light/dark/system；默认 `{scheme:'a',mode:'light'}`，旧 `{sidebarBg,sidebarFg}` 读到即回落 A 浅色、下次保存设置时写回新结构）、`settings.navOrder`（左侧导航顺序，模块 id 数组；不进 `validateShape`、不升数据版本、不进设置导出；缺省按模块注册顺序）、`settings.standardTrees.{trees:[{id,name,dirs}],activeId}`（1–3 棵、默认 `Default`/`default` + 45 个模板目录）、`settings.newProjectPreset.{sections:[{name,dateFolder,tags:[{name,index,path}]}]}`、`settings.template16949.{groups,items}`（全局 16949 检查表，项 `{ id, groupId, name, desc, enabled, paths }`：`enabled` 默认 true，`paths` 为 `{ 树id: 相对目录 }` 默认 {}，键按字典序稳定；旧键 `deliverableTemplate` 启动时一次性迁移并删除旧键）、`settings.mindmap.{currentColor,normalColor}`、`settings.project.{dockOrder}`、`layout.home.panels.{id}.{span,height}`（遗留）
-- 设置文件导出（`workbench-settings-*.json`）：`{ kind:'workbench-settings', version:2, exportedAt, settings:{ appName, appearance:{scheme,mode}, standardTrees, newProjectPreset } }`，不含项目 / 画布配色 / dockOrder / layout / 16949 检查表；导入兼容 `version:1` 旧文件（按 A 浅色）；未知字段忽略、已知字段严格校验；导入合并目录树与 3 选规则见上文「设置」一节
+- 全局：`settings.appName`、`settings.appearance.{scheme,mode}`（`scheme`: a/b/c/d，`mode`: light/dark/system；默认 `{scheme:'a',mode:'light'}`，旧 `{sidebarBg,sidebarFg}` 读到即回落 A 浅色、下次保存设置时写回新结构）、`settings.motion`（动效速度 `off/slow/normal/fast`，默认 `normal`；不进 `validateShape`、不升数据版本）、`settings.navOrder`（左侧导航顺序，模块 id 数组；不进 `validateShape`、不升数据版本、不进设置导出；缺省按模块注册顺序）、`settings.standardTrees.{trees:[{id,name,dirs}],activeId}`（1–3 棵、默认 `Default`/`default` + 45 个模板目录）、`settings.newProjectPreset.{sections:[{name,dateFolder,tags:[{name,index,path}]}]}`、`settings.template16949.{groups,items}`（全局 16949 检查表，项 `{ id, groupId, name, desc, enabled, paths }`：`enabled` 默认 true，`paths` 为 `{ 树id: 相对目录 }` 默认 {}，键按字典序稳定；旧键 `deliverableTemplate` 启动时一次性迁移并删除旧键）、`settings.mindmap.{currentColor,normalColor}`、`settings.project.{dockOrder}`、`layout.home.panels.{id}.{span,height}`（遗留）
+- 设置文件导出（`workbench-settings-*.json`）：`{ kind:'workbench-settings', version:2, exportedAt, settings:{ appName, appearance:{scheme,mode}, motion, standardTrees, newProjectPreset } }`，不含项目 / 画布配色 / dockOrder / layout / 16949 检查表；导入兼容 `version:1` 旧文件（按 A 浅色）；未知字段忽略、已知字段严格校验；导入合并目录树与 3 选规则见上文「设置」一节
 
 旧数据启动时自动迁移，结果立即落盘，原文件先备份为 `.bak`：
 

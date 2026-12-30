@@ -286,6 +286,7 @@
       appName: s.appName,
       scheme: s.appearance ? s.appearance.scheme : '',
       mode: s.appearance ? s.appearance.mode : '',
+      motion: s.motion || 'normal',
       activeTreeName: active ? active.name : '',
       activeDirCount: active ? active.dirs.length : 0,
       treeNames: st.trees.map(function (t) { return t.name; }),

@@ -60,9 +60,6 @@
 .ex-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-right: 1px solid var(--line-soft); background: var(--panel); }
 .ex-pane-title { padding: 8px 10px 6px; font-size: 11.5px; font-weight: 600; color: var(--text-3); border-bottom: 1px solid var(--line-soft); }
 .ex-tree { flex: 1 1 auto; min-height: 0; padding: 6px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
-.ex-tree::-webkit-scrollbar, .ex-detail::-webkit-scrollbar { width: 10px; }
-.ex-tree::-webkit-scrollbar-thumb, .ex-detail::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border: 2px solid transparent; border-radius: 6px; background-clip: padding-box; }
-.ex-tree::-webkit-scrollbar-thumb:hover, .ex-detail::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); border: 2px solid transparent; background-clip: padding-box; }
 .ex-detail { min-width: 0; min-height: 0; padding: 12px 14px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
 .ex-branch { display: flex; flex-direction: column; }
 .ex-node { display: flex; align-items: center; gap: 2px; min-width: 0; min-height: 30px; padding: 1px 4px; border-radius: 7px; }

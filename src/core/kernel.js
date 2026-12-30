@@ -276,7 +276,8 @@
   function openNow(id) {
     const rec = reg.get(id);
     if (!rec) return false;
-    if (activeId && activeId !== id) unmount(activeId);
+    const isSwitch = !!activeId && activeId !== id;
+    if (isSwitch) unmount(activeId);
 
     activeId = id;
     titleEl.textContent = rec.def.title || id;
@@ -289,6 +290,12 @@
 
     if (!rec.mounted) mount(rec);
     updateNav();
+    // 切换模块（非首次进入）时内容逐块轻微浮现；速度/减弱动态由 WBMotion 统一控制
+    if (isSwitch && root.WBMotion && typeof root.WBMotion.reveal === 'function') {
+      try {
+        root.WBMotion.reveal(rec.el);
+      } catch (_) {}
+    }
     bus.emit('kernel:module:entered', { id });
     return true;
   }

@@ -34,6 +34,7 @@
   var HEX_RE = /^#[0-9a-fA-F]{6}$/;
   var SCHEME_RE = /^[abcd]$/;
   var MODE_VALUES = ['light', 'dark', 'system'];
+  var MOTION_VALUES = ['off', 'slow', 'normal', 'fast'];
   var CTRL_RE = /[\u0000-\u001f\u007f]/;
   var SECTION_MAX = (NP && NP.SECTION_MAX) || 50;
   var TAG_MAX = (NP && NP.TAG_MAX) || 2000;
@@ -107,6 +108,7 @@
           scheme: appr.scheme,
           mode: appr.mode,
         },
+        motion: MOTION_VALUES.indexOf(s.motion) !== -1 ? s.motion : 'normal',
         standardTrees: {
           trees: st.trees.map(function (t) {
             return { id: t.id, name: t.name, dirs: t.dirs.slice() };
@@ -140,6 +142,15 @@
       return { error: '明暗模式（appearance.mode）不合法，仅支持 light / dark / system' };
     }
     return { error: '', value: { scheme: v.scheme, mode: v.mode } };
+  }
+
+  /** 动效速度：可缺省（旧设置文件按 normal 处理），出现时必须是 off/slow/normal/fast */
+  function validateMotion(v) {
+    if (v === undefined) return { error: '', value: 'normal' };
+    if (typeof v !== 'string' || MOTION_VALUES.indexOf(v) === -1) {
+      return { error: '动效速度（motion）不合法，仅支持 off / slow / normal / fast' };
+    }
+    return { error: '', value: v };
   }
 
   /** 旧版外观（version 1）：保留旧的 #RRGGBB 校验，合法即按默认 A 浅色 */
@@ -339,6 +350,8 @@
     if (nameErr) return fail(nameErr);
     var appr = legacy ? validateLegacyAppearance(s.appearance) : validateAppearance(s.appearance);
     if (appr.error) return fail(appr.error);
+    var motionRes = legacy ? { error: '', value: 'normal' } : validateMotion(s.motion);
+    if (motionRes.error) return fail(motionRes.error);
     var treesRes = validateStandardTrees(s.standardTrees);
     if (treesRes.error) return fail(treesRes.error);
     var active = null;
@@ -352,6 +365,7 @@
       settings: {
         appName: s.appName,
         appearance: appr.value,
+        motion: motionRes.value,
         standardTrees: treesRes.value,
         newProjectPreset: presetRes.value,
       },
@@ -367,6 +381,7 @@
       scheme: s.appearance.scheme,
       mode: s.appearance.mode,
     };
+    data.settings.motion = MOTION_VALUES.indexOf(s.motion) !== -1 ? s.motion : 'normal';
     data.settings.standardTrees = {
       trees: (s.standardTrees && s.standardTrees.trees ? s.standardTrees.trees : []).map(cloneTree),
       activeId: s.standardTrees ? s.standardTrees.activeId : '',

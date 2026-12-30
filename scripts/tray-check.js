@@ -16,6 +16,7 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const M = require('../lib/tray-model');
 const { createTrayManager, BALL_SIZE, PANEL_W, PANEL_H, EXPANDED_W } = require('../lib/tray-manager');
+const V = require('../lib/tray-visibility');
 
 let failed = 0;
 let total = 0;
@@ -470,7 +471,35 @@ async function panelRevealFlow() {
   const mgrJs = srcOf('lib/tray-manager.js');
   check('悬浮球右键事件与 preload 菜单通道已接线', /addEventListener\('contextmenu'/.test(ballJs) && /api\.showMenu\(\)/.test(ballJs) && /showMenu:.*tray:ball-menu/.test(trayPreload));
   check('悬浮球悬停不再变手形（仅拖动时抓取）', /\.tray-ball \{[^}]*cursor: default;/.test(trayCss) && /\.tray-ball:hover \{[^}]*cursor: default;/.test(trayCss) && !/\.tray-ball \{[^}]*cursor: grab;/.test(trayCss) && /\.tray-ball\.is-dragging \{[^}]*cursor: grabbing;/.test(trayCss) && /classList\.add\('is-dragging'\)/.test(ballJs));
-  check('主窗口失焦/最小化显示悬浮球、聚焦收起，系统弹框期间不触发', /function hideBallIfMainShown[\s\S]{0,320}?isVisible[\s\S]{0,220}?isMinimized[\s\S]{0,160}?hideBall\(\)/.test(mainJs) && /win\.on\('focus'[\s\S]{0,80}?hideBallIfMainShown\(win\)/.test(mainJs) && /win\.on\('show'[\s\S]{0,80}?hideBallIfMainShown\(win\)/.test(mainJs) && /win\.on\('blur'/.test(mainJs) && /win\.on\('minimize'/.test(mainJs) && /wrapNativeDialogs\(\)/.test(mainJs) && /scheduleBallOnBlur/.test(mainJs));
+  check(
+    '主窗口失焦/最小化显示悬浮球、聚焦收起，系统弹框期间不触发（显隐判定走 tray-visibility）',
+    /function hideBallIfMainShown[\s\S]{0,260}?shouldHideBall\(\{ visible: win\.isVisible\(\), minimized: win\.isMinimized\(\) \}\)[\s\S]{0,120}?hideBall\(\)/.test(mainJs) &&
+      /win\.on\('focus'[\s\S]{0,80}?hideBallIfMainShown\(win\)/.test(mainJs) && /win\.on\('show'[\s\S]{0,80}?hideBallIfMainShown\(win\)/.test(mainJs) &&
+      /win\.on\('blur'/.test(mainJs) && /win\.on\('minimize'/.test(mainJs) && /wrapNativeDialogs\(\)/.test(mainJs) &&
+      /shouldShowBall\(\{ visible: mainWindow\.isVisible\(\), minimized: mainWindow\.isMinimized\(\), focused: mainWindow\.isFocused\(\) \}\)/.test(mainJs) && /trayMgr\.showBall\(\)/.test(mainJs) && /win\.on\('restore', \(\) => hideBallIfMainShown\(win\)\)/.test(mainJs) && /if \(mainWindow && !mainWindow\.isDestroyed\(\)\) scheduleBallOnBlur\(\)/.test(mainJs)
+  );
+  // 2026-12-30 回归：Electron 实测最小化后 isVisible()=false、isMinimized()=true、isFocused() 仍为 true（只发 minimize 不发 blur）
+  check(
+    '最小化后显示悬浮球（不受 isVisible=false / focused 仍为 true 的上报影响）',
+    V.shouldShowBall({ visible: false, minimized: true, focused: true }) === true &&
+      V.shouldShowBall({ visible: false, minimized: true, focused: false }) === true &&
+      V.shouldShowBall({ visible: true, minimized: true, focused: true }) === true
+  );
+  check(
+    '失焦未最小化显示悬浮球；仍聚焦或已隐藏（关闭到托盘）不走失焦路径',
+    V.shouldShowBall({ visible: true, minimized: false, focused: false }) === true &&
+      V.shouldShowBall({ visible: true, minimized: false, focused: true }) === false &&
+      V.shouldShowBall({ visible: false, minimized: false, focused: false }) === false &&
+      V.shouldShowBall({ destroyed: true, visible: true, minimized: false, focused: false }) === false
+  );
+  check(
+    '收起判定：仅真正可见且未最小化才收起；隐藏/最小化态迟到的 focus/show 不误销毁悬浮球',
+    V.shouldHideBall({ visible: true, minimized: false }) === true &&
+      V.shouldHideBall({ visible: false, minimized: true }) === false &&
+      V.shouldHideBall({ visible: false, minimized: false }) === false &&
+      V.shouldHideBall({ visible: true, minimized: true }) === false &&
+      V.shouldHideBall({ destroyed: true, visible: true, minimized: false }) === false
+  );
   check('两窗分离：球窗不再缩放、面板按 panelLayout 定位、主进程接线 panel.html', /panelLayout\(pos/.test(mgrJs) && /makeTrayWindow\(PANEL_W, PANEL_H/.test(mgrJs) && !/width: EXPANDED_W/.test(mgrJs) && /panelHtmlPath/.test(mainJs) && /makeTrayWindow\(BALL_SIZE, BALL_SIZE/.test(mgrJs));
   check('两窗 IPC 覆盖球/面板 hover、就绪与状态推送', /tray:ball-hover/.test(mgrJs) && /tray:panel-hover/.test(mgrJs) && /tray:panel-ready/.test(mgrJs) && /tray:ball-state/.test(mgrJs) && /tray:panel-mode/.test(mgrJs) && /panelReady:/.test(trayPreload) && /onPanelMode:/.test(trayPreload));
   check(

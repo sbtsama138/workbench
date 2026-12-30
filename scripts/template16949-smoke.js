@@ -311,8 +311,8 @@ app.whenReady().then(async () => {
   const expText = fs.existsSync(expPath) ? fs.readFileSync(expPath, 'utf8') : '';
   const expObj = expText ? JSON.parse(expText) : {};
   check(
-    '导出设置文件仍只含 4 个键，不含 template16949 / deliverableTemplate',
-    !!expMsg && JSON.stringify(Object.keys(expObj.settings || {})) === JSON.stringify(['appName', 'appearance', 'standardTrees', 'newProjectPreset']) && expText.indexOf('template16949') === -1 && expText.indexOf('deliverableTemplate') === -1 && expText.indexOf('16949') === -1,
+    '导出设置文件仍只含 5 个键（含动效），不含 template16949 / deliverableTemplate',
+    !!expMsg && JSON.stringify(Object.keys(expObj.settings || {})) === JSON.stringify(['appName', 'appearance', 'motion', 'standardTrees', 'newProjectPreset']) && expText.indexOf('template16949') === -1 && expText.indexOf('deliverableTemplate') === -1 && expText.indexOf('16949') === -1,
     Object.keys(expObj.settings || {}).join(',')
   );
   const importPayload = {
@@ -593,7 +593,7 @@ app.whenReady().then(async () => {
   const dlgCountWhilePending = await run("document.querySelectorAll('.wb-dialog').length");
   check(SX, '有未保存修改离开弹三按钮守卫且防重入（挂起时其它切换被忽略）', navPending === false && guardOpen.active === 'settings' && guardOpen.btns.join(',') === '继续编辑,不保存并离开,保存并离开' && reentry === false && dlgCountWhilePending === 1, JSON.stringify({ navPending, guardOpen, reentry, dlgCountWhilePending }));
   await clickAnyDlgBtn('继续编辑');
-  await sleep(150);
+  await waitFor(async () => (await run("document.querySelectorAll('.wb-dialog').length")) === 0, 3000);
   const afterStay = await run("(function(){ var i=document.querySelector('input.set-input:not(.is-num)'); return { active: window.Workbench.kernel.active(), dlg: document.querySelectorAll('.wb-dialog').length, val: i ? i.value : '' }; })()");
   check(SX, '「继续编辑」关闭守卫留在设置页且草稿保留', afterStay.active === 'settings' && afterStay.dlg === 0 && afterStay.val === '未保存甲', JSON.stringify(afterStay));
 
@@ -603,7 +603,7 @@ app.whenReady().then(async () => {
     if (mode === 'mask') await run("document.querySelector('.wb-mask').click()");
     else if (mode === 'esc') await run("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
     else await run("document.querySelector('.wb-close').click()");
-    await sleep(120);
+    await waitFor(async () => (await run("document.querySelectorAll('.wb-dialog').length")) === 0, 3000);
     const st = await run("({ active: window.Workbench.kernel.active(), dlg: document.querySelectorAll('.wb-dialog').length })");
     check(SX, '守卫弹窗 ' + mode + ' 关闭等价继续编辑并释放锁（留在设置页）', st.active === 'settings' && st.dlg === 0, JSON.stringify(st));
   }

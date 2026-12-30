@@ -205,7 +205,7 @@ app.whenReady().then(async () => {
   check('首页三栏与 5 条交付物 + 右栏两张卡片渲染', !!ready, JSON.stringify({ rows: await count('.lc-item-row'), cards: await count('.sd-card') }));
   if (!ready) return finish();
 
-  // 1. 三栏布局：nav 208 / 甘特 / 右栏 232；两张卡片等宽等高、同导航圆角/边框/阴影、底边贴页面底部、内部滚动
+  // 1. 新四框布局：左导航通高 208；右上甘特图、右下并排「超期报警 + 待办」（各约 3 条高、双列不滚动）
   await sleep(200);
   const layout = await run(`(function(){
     var shell=document.querySelector('.lc-shell');
@@ -218,27 +218,64 @@ app.whenReady().then(async () => {
     var cr=cards.map(function(c){ return c.getBoundingClientRect(); });
     var cs=cards.map(function(c){ var s=getComputedStyle(c); return s.borderRadius+'|'+s.borderTopWidth+'|'+s.boxShadow; });
     var ns=getComputedStyle(navEl);
+    var al=document.querySelector('.sd-alert-list'), tl=document.querySelector('.sd-todo-list');
     return { kids:kids, navW:nav.width, navLeft:nav.left, navRight:nav.right, navTop:nav.top, navBottom:nav.bottom, sideW:side.width, sideLeft:side.left, sideRight:side.right, sideTop:side.top, sideBottom:side.bottom, viewLeft:view.left, viewRight:view.right, viewTop:view.top, viewBottom:view.bottom, ganttLeft:gantt.left, ganttRight:gantt.right, ganttTop:gantt.top, ganttBottom:gantt.bottom,
-      cards:cr.map(function(r){ return { w:r.width, h:r.height, top:r.top, bottom:r.bottom, left:r.left }; }),
+      cards:cr.map(function(r){ return { w:r.width, h:r.height, top:r.top, bottom:r.bottom, left:r.left, right:r.right }; }),
       navStyle: ns.borderRadius+'|'+ns.borderTopWidth+'|'+ns.boxShadow, cardStyle: cs,
       viewOverflow:getComputedStyle(viewEl).overflow,
-      alertOverflow:getComputedStyle(document.querySelector('.sd-alert-list')).overflowY, todoOverflow:getComputedStyle(document.querySelector('.sd-todo-list')).overflowY,
+      alertDisplay:getComputedStyle(al).display, alertOverflow:getComputedStyle(al).overflowY, todoDisplay:getComputedStyle(tl).display, todoOverflow:getComputedStyle(tl).overflowY,
+      alertCols:getComputedStyle(al).gridTemplateColumns.split(' ').length, todoCols:getComputedStyle(tl).gridTemplateColumns.split(' ').length,
       titles:[].slice.call(document.querySelectorAll('.sd-card-title')).map(function(x){ return x.textContent; }) };
   })()`);
-  check('三栏顺序：导航 → 甘特页 → 右侧栏；导航 208px、右栏 232px（略宽于导航）',
-    layout.kids.join(',') === 'lc-nav,lc-page,lc-side' && Math.abs(layout.navW - 208) <= 1 && layout.sideW >= 225 && layout.sideW <= 240 && layout.sideW > layout.navW, JSON.stringify(layout));
+  check('四框顺序与位置：导航 208px 通高，甘特图在右上，侧栏移到甘特下方且与甘特同宽（不再占右侧栏）',
+    layout.kids.join(',') === 'lc-nav,lc-page,lc-side' && Math.abs(layout.navW - 208) <= 1 && Math.abs(layout.sideW - (layout.ganttRight - layout.ganttLeft)) <= 1.5 &&
+      near0(layout.sideLeft, layout.ganttLeft) && near0(layout.sideRight, layout.ganttRight) && near0(layout.sideTop - layout.ganttBottom, 16) && layout.ganttBottom < layout.sideTop,
+    JSON.stringify({ navW: layout.navW, sideW: layout.sideW, ganttW: layout.ganttRight - layout.ganttLeft, sideLeft: layout.sideLeft, ganttLeft: layout.ganttLeft, gapV: layout.sideTop - layout.ganttBottom }));
   function near(a, b) { return Math.abs(a - b) <= 1.5; }
-  check('首页四框等距 16px：外圈四边留白与导航↔甘特↔右栏、右栏上下卡片之间间距一致，外层无滚动条',
+  function near0(a, b) { return Math.abs(a - b) <= 1.5; }
+  check('首页四框等距 16px：外圈四边留白、导航↔甘特、甘特↔下方卡片、两张卡片之间间距一致，外层无滚动条',
     layout.viewOverflow === 'hidden' &&
-      near(layout.navLeft - layout.viewLeft, 16) && near(layout.ganttTop - layout.viewTop, 16) && near(layout.viewRight - layout.sideRight, 16) && near(layout.viewBottom - layout.ganttBottom, 16) &&
-      near(layout.ganttLeft - layout.navRight, 16) && near(layout.sideLeft - layout.ganttRight, 16) && near(layout.cards[1].top - layout.cards[0].bottom, 16),
-    JSON.stringify({ navLeft: layout.navLeft - layout.viewLeft, top: layout.ganttTop - layout.viewTop, right: layout.viewRight - layout.sideRight, bottom: layout.viewBottom - layout.ganttBottom, g1: layout.ganttLeft - layout.navRight, g2: layout.sideLeft - layout.ganttRight, vgap: layout.cards[1].top - layout.cards[0].bottom, overflow: layout.viewOverflow }));
-  check('右栏上下两张卡片：标题「超期报警」「待办」、等宽等高、与导航同圆角/边框/阴影、底边与导航/甘特一起距页面底边 16px',
+      near(layout.navLeft - layout.viewLeft, 16) && near(layout.ganttTop - layout.viewTop, 16) && near(layout.viewRight - layout.sideRight, 16) && near(layout.viewBottom - layout.sideBottom, 16) &&
+      near(layout.ganttLeft - layout.navRight, 16) && near(layout.sideTop - layout.ganttBottom, 16) && near(layout.cards[1].left - layout.cards[0].right, 16),
+    JSON.stringify({ navLeft: layout.navLeft - layout.viewLeft, top: layout.ganttTop - layout.viewTop, right: layout.viewRight - layout.sideRight, bottom: layout.viewBottom - layout.sideBottom, g1: layout.ganttLeft - layout.navRight, vgap: layout.sideTop - layout.ganttBottom, hgap: layout.cards[1].left - layout.cards[0].right, overflow: layout.viewOverflow }));
+  check('下方两张卡片：标题「超期报警」「待办」、并排等宽等高、与导航同圆角/边框/阴影、底边贴页面底部 16px、高度压到约 3 条（220px）',
     layout.titles.join(',') === '超期报警,待办' && layout.cards.length === 2 && Math.abs(layout.cards[0].w - layout.cards[1].w) <= 1 && Math.abs(layout.cards[0].h - layout.cards[1].h) <= 1 &&
+      layout.cards[0].h <= 224 && layout.cards[0].h >= 180 &&
       layout.cardStyle.every(function(s){ return s === layout.navStyle; }) && layout.cardStyle[0].indexOf('none') !== 0 &&
-      near(layout.viewBottom - layout.sideBottom, 16) && near(layout.viewBottom - layout.navBottom, 16) && near(layout.viewBottom - layout.ganttBottom, 16) && near(layout.cards[1].bottom - layout.sideBottom, 0),
-    JSON.stringify(layout));
-  check('超期报警列表与待办列表各自内部滚动（overflow-y: auto）', layout.alertOverflow === 'auto' && layout.todoOverflow === 'auto', JSON.stringify({ a: layout.alertOverflow, t: layout.todoOverflow }));
+      near(layout.viewBottom - layout.navBottom, 16) && near(layout.cards[0].bottom - layout.sideBottom, 0) && near(layout.cards[1].bottom - layout.sideBottom, 0),
+    JSON.stringify({ titles: layout.titles, h: layout.cards.map(function(c){ return c.h; }), w: layout.cards.map(function(c){ return c.w; }) }));
+  check('两张卡片列表均为双列、不出现内部滚动（overflow hidden）',
+    layout.alertDisplay === 'grid' && layout.todoDisplay === 'grid' && layout.alertCols === 2 && layout.todoCols === 2 && layout.alertOverflow === 'hidden' && layout.todoOverflow === 'hidden',
+    JSON.stringify({ ad: layout.alertDisplay, td: layout.todoDisplay, ac: layout.alertCols, tc: layout.todoCols, ao: layout.alertOverflow, to: layout.todoOverflow }));
+
+  // 1.2 点卡片打开详情弹窗：完整内容可滚动
+  const alertFull = await count('.sd-alert-row');
+  await run("(function(){ var c=document.querySelector('.sd-alerts'); if(c) c.click(); return true; })()");
+  const detailInfo = await waitFor(async () => {
+    const t = await dlgTitle();
+    if (!t) return null;
+    return run("(function(){ var d=document.querySelector('.wb-dialog .sd-detail'); if(!d) return null; var cs=getComputedStyle(d); return { title:(document.querySelector('.wb-dialog-title')||{}).textContent||'', kind:d.className, rows:d.querySelectorAll('.sd-alert-row').length, overflowY:cs.overflowY, todoShown:!!d.querySelector('.sd-todos') && getComputedStyle(d.querySelector('.sd-todos')).display!=='none' }; })()");
+  }, 3000);
+  check('点超期报警卡片打开详情弹窗：标题带数量、完整列表复用、弹窗内可滚动、只显示报警不显示待办',
+    !!detailInfo && detailInfo.title.indexOf('超期报警（') === 0 && detailInfo.kind.indexOf('is-alerts') !== -1 && detailInfo.rows === alertFull && alertFull > 0 && detailInfo.overflowY === 'auto' && detailInfo.todoShown === false,
+    JSON.stringify({ detailInfo, alertFull }));
+  await run("(function(){ var b=document.querySelector('.wb-dialog .wb-close'); if(b) b.click(); return true; })()");
+  await waitFor(async () => (await count('.wb-dialog')) === 0, 3000);
+
+  // 1.3 Ctrl+滚轮横向无级缩放：默认 100% 每天独立一格、最小档不可再缩、向上连续放大、点击复位
+  const zoom0 = await run("(function(){ var c=document.querySelector('.lc-chart'); var cs=getComputedStyle(c); var days=[].slice.call(document.querySelectorAll('.lc-day')); return { dayW:parseFloat(cs.getPropertyValue('--lc-day-w'))||0, zoom:c.dataset.zoom, label:(document.querySelector('.lc-zoom b')||{}).textContent||'', dayCount:days.length, allSingle:days.length>0 && days.every(function(d){ return Number(d.dataset.span)===1 && d.textContent.trim()!==''; }) }; })()");
+  check('默认即最小档：日宽 16px、100%、日期每天独立一格（单日刻度且都有日期数字）',
+    zoom0.dayW === 16 && zoom0.zoom === '100' && zoom0.label === '100%' && zoom0.allSingle && zoom0.dayCount > 30, JSON.stringify(zoom0));
+  await run("(function(){ var s=document.querySelector('.lc-scroll'); var r=s.getBoundingClientRect(); s.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,ctrlKey:true,deltaY:120,clientX:r.left+r.width/2,clientY:r.top+80})); return true; })()");
+  await sleep(90);
+  const zoomMin = await run("(function(){ var c=document.querySelector('.lc-chart'); return { dayW:parseFloat(getComputedStyle(c).getPropertyValue('--lc-day-w'))||0, zoom:c.dataset.zoom, label:(document.querySelector('.lc-zoom b')||{}).textContent||'' }; })()");
+  check('Ctrl+滚轮向下：默认已是最小档，不能再缩小（仍 16px / 100%）', zoomMin.dayW === 16 && zoomMin.zoom === '100' && zoomMin.label === '100%', JSON.stringify(zoomMin));
+  await run("(function(){ var s=document.querySelector('.lc-scroll'); var r=s.getBoundingClientRect(); s.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,ctrlKey:true,deltaY:-120,clientX:r.left+r.width/2,clientY:r.top+80})); return true; })()");
+  const zoomIn = await waitFor(() => run("(function(){ var c=document.querySelector('.lc-chart'); var z=parseInt(c.dataset.zoom,10)||100; return z>100 ? { dayW:parseFloat(getComputedStyle(c).getPropertyValue('--lc-day-w'))||0, zoom:z, label:(document.querySelector('.lc-zoom b')||{}).textContent||'' } : null; })()"), 2000);
+  check('Ctrl+滚轮向上：横向连续放大（日宽 >16px 且 ≤64px、百分比同步更新）', !!zoomIn && zoomIn.dayW > 16 && zoomIn.dayW <= 64 && zoomIn.label === zoomIn.zoom + '%', JSON.stringify(zoomIn));
+  await run("(function(){ var b=document.querySelector('.lc-zoom'); if(b) b.click(); return true; })()");
+  const zoomReset = await waitFor(() => run("(function(){ var c=document.querySelector('.lc-chart'); var cs=getComputedStyle(c); return parseFloat(cs.getPropertyValue('--lc-day-w')) === 16 && c.dataset.zoom === '100' ? { ok:true } : null; })()"), 2000);
+  check('点击底部缩放百分比复位到 100%（日宽回到 16px）', !!zoomReset, JSON.stringify(zoomReset));
 
   // 1.5 表头重构：项目名/阶段信息移入左上角固定列、周数行（ISO 周 WKxx）、无顶栏、底部右下角添加按钮、侧栏左下角日期、底栏已删除
   const isoToday = D.isoWeek(today);
@@ -683,7 +720,7 @@ app.whenReady().then(async () => {
     JSON.stringify({ evilTodoDom, evilPinDom }));
 
   // 多日刻度：按 x 坐标落点 / 横向滚动后点击日期格仍落在正确日期
-  await run(`window.Workbench.storage.update(function(d){ var p=d.projects.filter(function(x){ return x.id==='p2'; })[0]; p.lifecycle.stages=[{id:'ps0',name:'长周期一',start:${JSON.stringify(add(-100))},end:${JSON.stringify(add(50))},color:'#3b82f6'},{id:'ps1',name:'长周期二',start:${JSON.stringify(add(51))},end:${JSON.stringify(add(200))},color:'#f59e0b'}]; d.activeProjectId='p2'; }, { source:'smoke:multiday' }).then(function(r){ return !!(r && r.ok); })`);
+  await run(`window.Workbench.storage.update(function(d){ var p=d.projects.filter(function(x){ return x.id==='p2'; })[0]; p.lifecycle.stages=[{id:'ps0',name:'长周期一',start:${JSON.stringify(add(-1800))},end:${JSON.stringify(add(0))},color:'#3b82f6'},{id:'ps1',name:'长周期二',start:${JSON.stringify(add(1))},end:${JSON.stringify(add(2500))},color:'#f59e0b'}]; d.activeProjectId='p2'; }, { source:'smoke:multiday' }).then(function(r){ return !!(r && r.ok); })`);
   const longReady = await waitFor(async () => disk().activeProjectId === 'p2' && (await run("(function(){ var c=document.querySelector('.lc-day.is-step'); return !!(c && Number(c.dataset.span)>=5); })()")) === true, 6000);
   const mdA = longReady ? await run(`(function(){
     var scroll=document.querySelector('.lc-scroll'); scroll.scrollLeft=0;
@@ -714,8 +751,8 @@ app.whenReady().then(async () => {
   })()`) : null;
   const mdDateB = await waitFor(async () => (await dlgTitle()) === '添加标记' ? run("(document.querySelector('.wb-dialog .lc-pin-date')||{}).value || ''") : null, 4000);
   if (mdDateB) { await clickDlgBtn('取消'); await dialogClosed(); }
-  check('多日刻度（step=5、日宽 8px）点击日期格按 x 落点：3.4 日宽→+3 天；横向滚动 420px 后点击可见格（2.35 日宽→+2 天）仍落正确日期',
-    !!mdA && !!mdB && mdA.dayW === 8 && mdA.span >= 5 && mdA.scrollLeft === 0 && mdDateA === D.addDays(mdA.start, 3) && mdB.scrollLeft >= 400 && mdB.visible > 0 && mdB.span >= 5 && mdDateB === D.addDays(mdB.start, 2),
+  check('超长跨度（>10 年）退回多日刻度（日宽 1.5px、step≥5）点击日期格按 x 落点：3.4 日宽→+3 天；横向滚动 420px 后（2.35 日宽→+2 天）仍落正确日期',
+    !!mdA && !!mdB && mdA.dayW === 1.5 && mdA.span >= 5 && mdA.scrollLeft === 0 && mdDateA === D.addDays(mdA.start, 3) && mdB.scrollLeft >= 400 && mdB.visible > 0 && mdB.span >= 5 && mdDateB === D.addDays(mdB.start, 2),
     JSON.stringify({ mdA, mdDateA, mdB, mdDateB, expA: mdA ? D.addDays(mdA.start, 3) : '', expB: mdB ? D.addDays(mdB.start, 2) : '' }));
 
   check('无渲染进程报错', errors.length === 0, errors.join(' | '));

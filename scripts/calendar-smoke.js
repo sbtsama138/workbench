@@ -412,11 +412,11 @@ app.whenReady().then(async () => {
   await run("(function(){ var s=document.querySelector('.wb-dialog select.fd-input'); s.value=" + JSON.stringify(subId) + "; s.dispatchEvent(new Event('change',{bubbles:true})); return true; })()");
   const tagBtns = await run("[].slice.call(document.querySelectorAll('.wb-dialog-foot button')).map(function(b){ return b.textContent.trim(); })");
   const tagClick = await clickDlgBtn('保存');
-  await sleep(250);
+  const tagClosed = await waitFor(async () => (await count('.wb-dialog')) === 0, 3000);
   const tagAfter = await run("(function(){ return { dlgs:document.querySelectorAll('.wb-dialog').length, errs:[].slice.call(document.querySelectorAll('.proj-field-err:not([hidden])')).map(function(x){ return x.textContent; }) }; })()");
   const assigned = await waitFor(async () => disk().projects[0].tags[0].subsection === subId, 4000);
   await sleep(200);
-  check('所属子版块下拉变更保存后标签归入子版块（弹窗关闭无报错）', tagBtns.join(',') === '取消,保存' && tagClick === true && tagAfter.dlgs === 0 && tagAfter.errs.length === 0 && !!assigned, JSON.stringify({ tagBtns, tagClick, tagAfter, assigned }));
+  check('所属子版块下拉变更保存后标签归入子版块（弹窗关闭无报错）', tagBtns.join(',') === '取消,保存' && tagClick === true && !!tagClosed && tagAfter.dlgs === 0 && tagAfter.errs.length === 0 && !!assigned, JSON.stringify({ tagBtns, tagClick, tagClosed, tagAfter, assigned }));
   await sleep(200);
   const subDom2 = await run("(function(){ var s=document.querySelector('.proj-sub[data-subsection]'); return { count:(s.querySelector('.proj-sub-count')||{}).textContent||'', cards:s.querySelectorAll('.proj-card[data-tag=\"t1\"]').length, main:document.querySelectorAll('.proj-cards-main .proj-card').length }; })()");
   check('标签归入子版块后显示在子版块内（主版块区不再重复）', !!assigned && subDom2.count === '1 个标签' && subDom2.cards === 1 && subDom2.main === 0, JSON.stringify({ assigned, subDom2 }));

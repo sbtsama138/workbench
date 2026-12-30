@@ -466,7 +466,8 @@ function main() {
     const hiddenOk = tl.ticks.every((t) => t.label !== '' || t.width < 34);
     const monthsOk = tl.months.every(monthLabelOk) && tl.months.filter((m) => m.width >= 26).every((m) => m.label !== '');
     const monthDays = tl.months.reduce((sum, m) => sum + m.days, 0);
-    const okAll = tl.totalDays === D && tl.ticks.length >= 1 && tl.ticks.length <= 720 && stepWidthOk && fullLabelOk && hiddenOk && monthsOk && monthDays === D;
+    const perDay = D <= 3660;
+    const okAll = tl.totalDays === D && tl.ticks.length >= 1 && (perDay ? tl.dayW === 16 && tl.step === 1 && tl.ticks.length === D : tl.ticks.length <= 720) && stepWidthOk && fullLabelOk && hiddenOk && monthsOk && monthDays === D;
     ok('跨度 ' + D + ' 天：dayW=' + tl.dayW + ' step=' + tl.step + ' 刻度 ' + tl.ticks.length + ' 个、标签可读/隐藏合理', okAll, {
       total: tl.totalDays, dayW: tl.dayW, step: tl.step, ticks: tl.ticks.length, fullTicks: fullTicks.length,
       stepWidthOk, fullLabelOk, hiddenOk, monthsOk, monthDays, sample: tl.ticks.slice(0, 2).map((t) => t.label + '@' + t.width),

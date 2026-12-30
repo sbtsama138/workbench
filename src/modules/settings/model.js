@@ -31,6 +31,17 @@
   var DARK_NAMES = { a: '夜雾蓝灰', b: '夜砂陶土', c: '夜鼠尾草', d: '夜藕荷' };
   var MODE_NAMES = { light: '浅色', dark: '深色', system: '跟随系统' };
 
+  // 动效速度：off=关闭（瞬间完成）/ slow=舒缓 0.75× / normal=标准 1× / fast=轻快 1.35×
+  var DEFAULT_MOTION = 'normal';
+  var MOTION_IDS = ['off', 'slow', 'normal', 'fast'];
+  var MOTION_LEVELS = [
+    { id: 'off', name: '关闭', speed: 0 },
+    { id: 'slow', name: '舒缓 0.75×', speed: 0.75 },
+    { id: 'normal', name: '标准 1×', speed: 1 },
+    { id: 'fast', name: '轻快 1.35×', speed: 1.35 },
+  ];
+  var MOTION_NAMES = { off: '关闭', slow: '舒缓 0.75×', normal: '标准 1×', fast: '轻快 1.35×' };
+
   var DEFAULT_NAME = '工作台';
   var NAME_MAX = 20;
 
@@ -56,6 +67,15 @@
     if (m === 'dark') return 'dark';
     if (m === 'light') return 'light';
     return systemDark ? 'dark' : 'light';
+  }
+
+  function normalizeMotion(v) {
+    var s = String(v === undefined || v === null ? '' : v).trim().toLowerCase();
+    return MOTION_IDS.indexOf(s) !== -1 ? s : DEFAULT_MOTION;
+  }
+
+  function motionLabel(v) {
+    return MOTION_NAMES[normalizeMotion(v)];
   }
 
   /** 方案显示名：深色下用「夜…」名，浅色用原名 */
@@ -97,11 +117,17 @@
     SCHEME_NAMES: SCHEME_NAMES,
     DARK_NAMES: DARK_NAMES,
     MODE_NAMES: MODE_NAMES,
+    DEFAULT_MOTION: DEFAULT_MOTION,
+    MOTION_IDS: MOTION_IDS,
+    MOTION_LEVELS: MOTION_LEVELS,
+    MOTION_NAMES: MOTION_NAMES,
     DEFAULT_NAME: DEFAULT_NAME,
     NAME_MAX: NAME_MAX,
     normalizeScheme: normalizeScheme,
     normalizeMode: normalizeMode,
     normalizeAppearance: normalizeAppearance,
+    normalizeMotion: normalizeMotion,
+    motionLabel: motionLabel,
     resolveTheme: resolveTheme,
     schemeDisplayName: schemeDisplayName,
     appearanceLabel: appearanceLabel,

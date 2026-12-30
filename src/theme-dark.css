@@ -5,6 +5,11 @@
    覆盖 theme-light.css 中同名变量；末尾为少量深色专属规则。
    ============================================================ */
 html[data-theme="dark"] {
+  /* 自绘控件装饰图标（深色）：下拉箭头 / 日历 / 搜索清除用浅灰，复选勾用深色压浅品牌底 */
+  --ctl-chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2393A3AE' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8l5 5 5-5'/%3E%3C/svg%3E");
+  --ctl-cal: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2393A3AE' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4.5' width='14' height='12.5' rx='3'/%3E%3Cpath d='M3 8.5h14M7 2.8v3M13 2.8v3'/%3E%3C/svg%3E");
+  --ctl-clear: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2393A3AE' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M5 5l10 10M15 5L5 15'/%3E%3C/svg%3E");
+  --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%231b1f24' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 10.5l3.5 3.5 7.5-8'/%3E%3C/svg%3E");
   --app-text-selection: color-mix(in srgb, var(--brand) 28%, transparent);
   /* 标准件文件格式配色（跟随当前方案自动换色） */
   --ft-3d: var(--brand-dark); --ft-3d-bg: var(--brand-soft); --ft-3d-line: var(--brand-border);
@@ -50,10 +55,10 @@ html[data-scheme="a"][data-theme="dark"] {
   --prog-border: rgba(226,233,238,.28); --check-border: #6E828F; --check-ring: rgba(226,233,238,.28);
   --prog-hollow: #8DA3B0; --stage-ring-gap: #222D35; --stage-cur-ring: #8FB3C7; --stage-now-bg: rgba(15,22,28,.82);
   --stage-now-ink: #CFE4F0; --stage-ink: #DCE8EF;
-  --todo-bg: #222E36; --todo-fill: #293942; --todo-border: #7B9DB1; --doing-bg: #2F2718; --doing-1: #B98F5B;
-  --doing-2: #CBA678; --doing-3: #907c61; --overdue-bg: #31201F; --overdue-1: #B26D6D; --overdue-2: #C98A8A;
-  --overdue-3: #8f696c; --overdue-ink: #E0A3A3; --done-bg: #1C2A22; --done-1: #5F8E77; --done-2: #7BA791;
-  --done-3: #5c7c71; --done-ink: #A3CBB0; --badge-doing-bg: #2B3F4D; --badge-doing-ink: #B8D3E2;
+  --todo-bg: #222E36; --todo-fill: #24384A; --todo-border: #7FA3C0; --doing-bg: #2F2718; --doing-1: #CE964B;
+  --doing-2: #E0B06A; --doing-3: #A88A5C; --overdue-bg: #31201F; --overdue-1: #C86666; --overdue-2: #DC8787;
+  --overdue-3: #A87076; --overdue-ink: #E0A3A3; --done-bg: #1C2A22; --done-1: #579C79; --done-2: #75B892;
+  --done-3: #5F8078; --done-ink: #A3CBB0; --badge-doing-bg: #2B3F4D; --badge-doing-ink: #B8D3E2;
   --badge-done-bg: #23382E; --badge-done-ink: #A3CBB0; --tag-item-ink: var(--text-2); --tag-item-bg: var(--chip-bg);
   --ev-item: #8FB3C7; --ev-item-bg: #24343F; --ev-item-ink: #A9C7D8; --ev-pin: #B6A7D0; --ev-pin-bg: #383f4c;
   --ev-pin-ink: #B6A7D0; --ev-todo: #86C2BC; --ev-todo-bg: #314349; --ev-todo-ink: #86C2BC; --ev-meeting: #665946;
@@ -96,10 +101,10 @@ html[data-scheme="b"][data-theme="dark"] {
   --prog-border: rgba(237,228,216,.28); --check-border: #8A7B6B; --check-ring: rgba(237,228,216,.28);
   --prog-hollow: #A3937F; --stage-ring-gap: #29221D; --stage-cur-ring: #C99C80; --stage-now-bg: rgba(18,14,11,.82);
   --stage-now-ink: #EBD3B8; --stage-ink: #F0E6D9;
-  --todo-bg: #282420; --todo-fill: #302C27; --todo-border: #8B8D80; --doing-bg: #322718; --doing-1: #BE955F;
-  --doing-2: #D0AC7E; --doing-3: #967c5c; --overdue-bg: #342122; --overdue-1: #B47369; --overdue-2: #CC9086;
-  --overdue-3: #936a61; --overdue-ink: #E0A79D; --done-bg: #232B1E; --done-1: #7B906A; --done-2: #99AE88;
-  --done-3: #727d63; --done-ink: #B4C8A0; --badge-doing-bg: #3A2C21; --badge-doing-ink: #E2BE9F;
+  --todo-bg: #282420; --todo-fill: #2A3B4B; --todo-border: #7FA3C0; --doing-bg: #322718; --doing-1: #CE9555;
+  --doing-2: #E0AF78; --doing-3: #A88960; --overdue-bg: #342122; --overdue-1: #CE6A5C; --overdue-2: #E08C80;
+  --overdue-3: #AA756C; --overdue-ink: #E0A79D; --done-bg: #232B1E; --done-1: #6A9770; --done-2: #88B48E;
+  --done-3: #6F8A73; --done-ink: #B4C8A0; --badge-doing-bg: #3A2C21; --badge-doing-ink: #E2BE9F;
   --badge-done-bg: #2C3625; --badge-done-ink: #B4C8A0; --tag-item-ink: var(--text-2); --tag-item-bg: var(--chip-bg);
   --ev-item: #C99C80; --ev-item-bg: #36271D; --ev-item-ink: #D8B097; --ev-pin: #CBA9B9; --ev-pin-bg: #413634;
   --ev-pin-ink: #CBA9B9; --ev-todo: #93C4B0; --ev-todo-bg: #393a33; --ev-todo-ink: #93C4B0; --ev-meeting: #6c563b;
@@ -142,10 +147,10 @@ html[data-scheme="c"][data-theme="dark"] {
   --prog-border: rgba(225,234,226,.28); --check-border: #6F8479; --check-ring: rgba(225,234,226,.28);
   --prog-hollow: #879B8F; --stage-ring-gap: #202B25; --stage-cur-ring: #8DB49E; --stage-now-bg: rgba(13,21,18,.82);
   --stage-now-ink: #CBE3D2; --stage-ink: #E0ECE3;
-  --todo-bg: #202D30; --todo-fill: #283840; --todo-border: #7C99A4; --doing-bg: #2F2818; --doing-1: #B99B67;
-  --doing-2: #CCB381; --doing-3: #908361; --overdue-bg: #301F22; --overdue-1: #B17679; --overdue-2: #C89395;
-  --overdue-3: #8d6f6e; --overdue-ink: #DFA4A6; --done-bg: #182A22; --done-1: #5C8A73; --done-2: #7CA98F;
-  --done-3: #5c7d6a; --done-ink: #A2CDB4; --badge-doing-bg: #273B32; --badge-doing-ink: #B5D6C1;
+  --todo-bg: #202D30; --todo-fill: #243844; --todo-border: #7EA2B8; --doing-bg: #2F2818; --doing-1: #CF9B50;
+  --doing-2: #E2B372; --doing-3: #AA8E60; --overdue-bg: #301F22; --overdue-1: #CB6F70; --overdue-2: #DD9192;
+  --overdue-3: #A87375; --overdue-ink: #DFA4A6; --done-bg: #182A22; --done-1: #55987A; --done-2: #78B695;
+  --done-3: #5F7D6F; --done-ink: #A2CDB4; --badge-doing-bg: #273B32; --badge-doing-ink: #B5D6C1;
   --badge-done-bg: #21362C; --badge-done-ink: #A2CDB4; --tag-item-ink: var(--text-2); --tag-item-bg: var(--chip-bg);
   --ev-item: #8DB49E; --ev-item-bg: #24362C; --ev-item-ink: #A5C7B2; --ev-pin: #A9B8C7; --ev-pin-bg: #35403d;
   --ev-pin-ink: #A9B8C7; --ev-todo: #8AC2B8; --ev-todo-bg: #30423b; --ev-todo-ink: #8AC2B8; --ev-meeting: #655d43;
@@ -188,10 +193,10 @@ html[data-scheme="d"][data-theme="dark"] {
   --prog-border: rgba(232,226,239,.28); --check-border: #766B84; --check-ring: rgba(232,226,239,.28);
   --prog-hollow: #8E839C; --stage-ring-gap: #272331; --stage-cur-ring: #B39CC5; --stage-now-bg: rgba(18,16,23,.82);
   --stage-now-ink: #D3C3E2; --stage-ink: #EBE4F1;
-  --todo-bg: #242A33; --todo-fill: #2C3440; --todo-border: #8795AC; --doing-bg: #2F261C; --doing-1: #B9956F;
-  --doing-2: #CBAE8A; --doing-3: #927d6b; --overdue-bg: #301F28; --overdue-1: #B2768A; --overdue-2: #C993A6;
-  --overdue-3: #906c7d; --overdue-ink: #E0A6B8; --done-bg: #1A2A27; --done-1: #5D8C7A; --done-2: #7FAA98;
-  --done-3: #607b74; --done-ink: #A2CCBC; --badge-doing-bg: #32293F; --badge-doing-ink: #D4BFE4;
+  --todo-bg: #242A33; --todo-fill: #283A4C; --todo-border: #829FBD; --doing-bg: #2F261C; --doing-1: #CE9658;
+  --doing-2: #E0B078; --doing-3: #A98B69; --overdue-bg: #301F28; --overdue-1: #CB6F86; --overdue-2: #DE90A4;
+  --overdue-3: #A87584; --overdue-ink: #E0A6B8; --done-bg: #1A2A27; --done-1: #5B9985; --done-2: #7FB6A2;
+  --done-3: #638077; --done-ink: #A2CCBC; --badge-doing-bg: #32293F; --badge-doing-ink: #D4BFE4;
   --badge-done-bg: #22352F; --badge-done-ink: #A2CCBC; --tag-item-ink: var(--text-2); --tag-item-bg: var(--chip-bg);
   --ev-item: #B39CC5; --ev-item-bg: #30283D; --ev-item-ink: #C6B1D6; --ev-pin: #C5B0DB; --ev-pin-bg: #3f384a;
   --ev-pin-ink: #C5B0DB; --ev-todo: #8AC2CB; --ev-todo-bg: #363b48; --ev-todo-ink: #8AC2CB; --ev-meeting: #69564d;

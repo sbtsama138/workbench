@@ -7,7 +7,7 @@
  * 覆盖：exe 归属 / 标题规则（飞书含「飞书会议」、腾讯会议排除固定界面标题）/ 采集行解析（单对象、空、坏行、脏项、pid/hwnd保留）；
  *       状态机（基线不触发、2 次确认判开始并回退起始时间、4 次无命中≈8s 判结束、抖动重置、
  *       结束即回 idle 无冷却（连开两会不延迟）、8h 上限、数据中断重置、候选期切平台重置、
- *       非白名单忽略、多窗口并存不误结束、窗口身份换新→拆成上一场 end + 新一场 start）；
+ *       非白名单忽略、多窗口并存不误结束、同平台窗口换 hwnd/辅助窗盖顶/新旧并存/Z 序来回切→同一场静默续接不重复 start）；
  *       提示分发（聚焦不弹气泡 / 未聚焦弹气泡并带平台与时间 / 点气泡恢复窗口并发送 record / 加载中等待 / 气泡失败回退页内）；
  *       控制器（临时脚本为 ASCII 且启动后清理、分块 stdout 拼接、坏行忽略、退出重试、停止取消重试、非 Windows 不启动）。
  */
@@ -209,25 +209,25 @@ function machineHarness(opts) {
     ok('腾讯会议结束 2s 后即开飞书会议：无全局冷却，约 4s 内正常触发飞书 start（startTs=13000）', h.events.length === 3 && h.events[1].type === 'end' && h.events[1].endTs === 5000 && h.events[2].type === 'start' && h.events[2].platform === 'feishu' && h.events[2].startTs === 13000, h.events);
   }
   {
-    // 飞书里上一场未结束、接受新邀请直接换会议：会议窗口 hwnd 换新
+    // 2026-12-30 回归：同一场会议内会议窗口换成另一个 hwnd（辅助窗/浮窗盖顶、窗口重建、最小化到小窗）
+    // 旧语义会补发 end + 新 start，导致同一场会议过一会儿又弹一次确认框
     const h = machineHarness();
     const A = [winH('Feishu.exe', '飞书会议', '1001', 88)];
     const B = [winH('Feishu.exe', '飞书会议', '2002', 88)];
     h.feed(1000, A);
     h.feed(3000, A);
-    ok('直接切会议 · 第一场开始（hwnd=1001）', h.m.phase() === 'active' && h.events.length === 1 && h.events[0].startTs === 1000 && h.m.current().key === 'feishu|1001', h.events);
+    ok('同一场会议开始（hwnd=1001）', h.m.phase() === 'active' && h.events.length === 1 && h.events[0].startTs === 1000 && h.m.current().key === 'feishu|1001', h.events);
     h.feed(5000, B);
-    eq('新会议窗口首次出现：不立即拆（等连续确认，避免闪窗误判）', [h.m.phase(), h.events.length], ['active', 1]);
     h.feed(7000, B);
-    ok('连续 2 次看到新窗口 → 补发上一场 end（结束=5000，时长 4s）并立即发新一场 start（开始=5000）',
-      h.events.length === 3 && h.events[1].type === 'end' && h.events[1].startTs === 1000 && h.events[1].endTs === 5000 && h.events[1].durationMs === 4000 && h.events[2].type === 'start' && h.events[2].platform === 'feishu' && h.events[2].startTs === 5000 && h.events[2].detectedTs === 7000 && h.m.phase() === 'active' && h.m.current().startTs === 5000 && h.m.current().key === 'feishu|2002', h.events);
     h.feed(9000, B);
-    eq('第二场持续命中不重复触发', h.events.length, 3);
+    ok('窗口 hwnd 换新（重建/最小化小窗）：静默改跟新窗口，不补发 end/start，同一场只有一次 start',
+      h.events.length === 1 && h.m.phase() === 'active' && h.m.current().key === 'feishu|2002' && h.m.current().startTs === 1000, { events: h.events, cur: h.m.current() });
     for (const t of [11000, 13000, 15000, 17000]) h.feed(t, idleWins());
-    ok('第二场结束后正常发 end（endTs=11000）', h.events.length === 4 && h.events[3].type === 'end' && h.events[3].startTs === 5000 && h.events[3].endTs === 11000 && h.events[3].durationMs === 6000 && h.m.phase() === 'idle', h.events);
+    ok('整场结束只发一次 end（startTs 仍为最初 1000，endTs=首次无命中 11000，时长 10000）',
+      h.events.length === 2 && h.events[1].type === 'end' && h.events[1].startTs === 1000 && h.events[1].endTs === 11000 && h.events[1].durationMs === 10000 && h.m.phase() === 'idle', h.events);
   }
   {
-    // 旧会议窗口还开着（垫在下面），新会议窗口在最上层（EnumWindows Z 序靠前）
+    // 同平台新旧/辅助窗口并存（新窗口在 Z 序前，旧窗口垫在下面）→ 仍属同一场
     const h = machineHarness();
     const A = [winH('Feishu.exe', '飞书会议', '1001', 88)];
     const BOTH = [winH('Feishu.exe', '飞书会议', '2002', 88), winH('Feishu.exe', '飞书会议', '1001', 88)];
@@ -235,11 +235,25 @@ function machineHarness(opts) {
     h.feed(3000, A);
     h.feed(5000, BOTH);
     h.feed(7000, BOTH);
-    ok('新旧会议窗口并存（新窗口在 Z 序前）：仍按新窗口拆成两场，旧窗口不会让判定卡住',
-      h.events.length === 3 && h.events[1].type === 'end' && h.events[1].endTs === 5000 && h.events[2].type === 'start' && h.events[2].startTs === 5000 && h.m.current().key === 'feishu|2002', h.events);
+    h.feed(9000, A);
+    h.feed(11000, A);
+    ok('同平台新旧/辅助窗口并存：不拆场、不重复 start，当前窗口跟随最上层窗口（回到旧窗口也能跟回）',
+      h.events.length === 1 && h.m.phase() === 'active' && h.m.current().key === 'feishu|1001', { events: h.events, cur: h.m.current() });
   }
   {
-    // 新窗口只闪现 1 个周期又回到旧窗口（例如弹了一下提示窗）→ 不拆会议
+    // Z 序在两个同平台窗口间来回切多次
+    const h = machineHarness();
+    const A = [winH('Feishu.exe', '飞书会议', '1001', 88), winH('Feishu.exe', '飞书会议', '2002', 88)];
+    const B = [winH('Feishu.exe', '飞书会议', '2002', 88), winH('Feishu.exe', '飞书会议', '1001', 88)];
+    h.feed(1000, A);
+    h.feed(3000, A);
+    for (const t of [5000, 7000, 9000, 11000, 13000, 15000]) h.feed(t, t % 4000 === 1000 ? A : B);
+    ok('辅助窗与主窗反复交替置顶：整段只有一次 start', h.events.length === 1 && h.m.phase() === 'active', h.events);
+    for (const t of [17000, 19000, 21000, 23000]) h.feed(t, idleWins());
+    ok('全部会议窗口连续 4 次消失后发一次 end（endTs=17000）', h.events.length === 2 && h.events[1].type === 'end' && h.events[1].endTs === 17000, h.events);
+  }
+  {
+    // 新窗口只闪现 1 个周期又回到旧窗口（例如弹了一下提示窗）→ 不产生事件，当前窗口跟回旧窗口
     const h = machineHarness();
     const A = [winH('Feishu.exe', '飞书会议', '1001', 88)];
     const B = [winH('Feishu.exe', '飞书会议', '2002', 88)];
@@ -247,10 +261,10 @@ function machineHarness(opts) {
     h.feed(3000, A);
     h.feed(5000, B);
     h.feed(7000, A);
-    eq('新窗口只出现 1 次就回到旧窗口：取消切换、不产生额外事件', [h.m.phase(), h.events.length, h.m.current().key], ['active', 1, 'feishu|1001']);
+    eq('新窗口只出现 1 次就回到旧窗口：不产生额外事件、当前窗口跟回最上层', [h.m.phase(), h.events.length, h.m.current().key], ['active', 1, 'feishu|1001']);
   }
   {
-    // 旧窗口关闭：空 1 个周期后新窗口出现（未到结束宽限）→ 依然按切换拆成两场
+    // 旧窗口关闭：空 1 个周期后新窗口出现（未到结束宽限）→ 仍属同一场，静默续接
     const h = machineHarness();
     const A = [winH('Feishu.exe', '飞书会议', '1001', 88)];
     const B = [winH('Feishu.exe', '飞书会议', '2002', 88)];
@@ -259,8 +273,23 @@ function machineHarness(opts) {
     h.feed(5000, idleWins());
     h.feed(7000, B);
     h.feed(9000, B);
-    ok('旧窗口关闭 1 周期后新窗口出现（宽限内）：拆成 end(7000) + start(7000)',
-      h.events.length === 3 && h.events[1].type === 'end' && h.events[1].endTs === 7000 && h.events[2].type === 'start' && h.events[2].startTs === 7000 && h.events[2].detectedTs === 9000, h.events);
+    ok('旧窗口关闭 1 周期后新窗口出现（宽限内）：同一场静默续接，不补 end/start，startTs 保持 1000',
+      h.events.length === 1 && h.m.phase() === 'active' && h.m.current().key === 'feishu|2002' && h.m.current().startTs === 1000, { events: h.events, cur: h.m.current() });
+    for (const t of [11000, 13000, 15000, 17000]) h.feed(t, idleWins());
+    ok('随后整场结束发一次 end（endTs=11000，时长 10000）', h.events.length === 2 && h.events[1].type === 'end' && h.events[1].startTs === 1000 && h.events[1].endTs === 11000 && h.events[1].durationMs === 10000, h.events);
+  }
+  {
+    // 彻底结束后再出现会议窗口（间隔 ≥4 次无命中）才算新一场、正常再发 start
+    const h = machineHarness();
+    const A = [winH('Feishu.exe', '飞书会议', '1001', 88)];
+    const B = [winH('Feishu.exe', '飞书会议', '2002', 88)];
+    h.feed(1000, A);
+    h.feed(3000, A);
+    for (const t of [5000, 7000, 9000, 11000]) h.feed(t, idleWins());
+    h.feed(13000, B);
+    h.feed(15000, B);
+    ok('前一场结束并回到 idle 后新窗口出现：正常发第二场 start（startTs=13000）',
+      h.events.length === 3 && h.events[1].type === 'end' && h.events[2].type === 'start' && h.events[2].platform === 'feishu' && h.events[2].startTs === 13000 && h.m.phase() === 'active', h.events);
   }
   {
     // 候选期窗口换了（首场确认期间弹窗切换）→ 按新窗口重新确认，开始时间取新窗口首帧

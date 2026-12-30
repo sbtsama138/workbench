@@ -4,10 +4,12 @@
    每套方案一套节奏变量（时长 / 缓动 / 按下比例 / 悬停上浮），
    通用微交互全部轻量、短促；系统开启「减少动态效果」时自动降级。
    ============================================================ */
-html[data-scheme="a"] { --dur: 120ms; --ease: cubic-bezier(.2,.8,.2,1); --press: .97; --lift: -1px; --dur-slow: 200ms; }
-html[data-scheme="b"] { --dur: 150ms; --ease: cubic-bezier(.22,1,.36,1); --press: .975; --lift: -1px; --dur-slow: 220ms; }
-html[data-scheme="c"] { --dur: 150ms; --ease: cubic-bezier(.25,.75,.3,1); --press: .97; --lift: -1px; --dur-slow: 220ms; }
-html[data-scheme="d"] { --dur: 130ms; --ease: cubic-bezier(.2,.9,.3,1); --press: .965; --lift: -2px; --dur-slow: 190ms; }
+/* --motion-k 由 core/motion.js 按设置里的动效速度写入（0.75 / 1 / 1.35），所有时长统一按它换算 */
+html { --motion-k: 1; }
+html[data-scheme="a"] { --dur: calc(120ms * var(--motion-k)); --ease: cubic-bezier(.2,.8,.2,1); --press: .97; --lift: -1px; --dur-slow: calc(200ms * var(--motion-k)); }
+html[data-scheme="b"] { --dur: calc(150ms * var(--motion-k)); --ease: cubic-bezier(.22,1,.36,1); --press: .975; --lift: -1px; --dur-slow: calc(220ms * var(--motion-k)); }
+html[data-scheme="c"] { --dur: calc(150ms * var(--motion-k)); --ease: cubic-bezier(.25,.75,.3,1); --press: .97; --lift: -1px; --dur-slow: calc(220ms * var(--motion-k)); }
+html[data-scheme="d"] { --dur: calc(130ms * var(--motion-k)); --ease: cubic-bezier(.2,.9,.3,1); --press: .965; --lift: -2px; --dur-slow: calc(190ms * var(--motion-k)); }
 
 /* 按钮 / 小控件：按下轻缩 */
 .btn,
@@ -92,10 +94,7 @@ html[data-scheme="d"] { --dur: 130ms; --ease: cubic-bezier(.2,.9,.3,1); --press:
   100% { transform: rotate(-45deg) translate(0.5px, -1px) scale(1); opacity: 1; }
 }
 
-/* 弹窗 / 菜单 / 模块切换 */
-.wb-dialog {
-  animation: wb-pop var(--dur-slow) var(--ease);
-}
+/* 菜单 / 模块切换（弹窗进出场与模块内容浮现由 core/dialog-motion.js、core/motion.js 驱动） */
 .wb-menu {
   animation: wb-menu-in var(--dur) var(--ease);
   transform-origin: top left;
@@ -103,9 +102,6 @@ html[data-scheme="d"] { --dur: 130ms; --ease: cubic-bezier(.2,.9,.3,1); --press:
 @keyframes wb-menu-in {
   from { opacity: 0; transform: translateY(-3px) scale(.985); }
   to { opacity: 1; transform: none; }
-}
-.module-host {
-  animation: fade-in var(--dur-slow) var(--ease);
 }
 .cal-chip-ev,
 .proj-card,
@@ -171,15 +167,33 @@ body.is-nav-reordering * {
   box-shadow: var(--shadow-md);
 }
 
-/* 系统「减少动态效果」：去掉位移与动画，只保留瞬时状态 */
+/* 系统「减少动态效果」：去掉位移、缩放与循环动画，只保留 150ms 柔和淡入淡出 */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
-    animation-duration: 0.01ms !important;
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-property: opacity !important;
+    transition-duration: 150ms !important;
+    transition-delay: 0s !important;
   }
   .pn-card:hover, .sd-alert-row:hover, .cal-chip-ev:hover, .btn:active,
-  .nav-item:active, .nav-item.is-nav-dragging {
+  .nav-item:active, .nav-item.is-nav-dragging, .btn:not(:disabled):active,
+  .lc-add-group:active, .lc-mini:active, .pn-add:active, .pn-chip:active,
+  .cal-chip:active, .cal-icon-btn:active, .cal-today-btn:active, .cal-view-btn:active,
+  .ex-tool:not(:disabled):active, .ex-act:not(:disabled):active, .ex-mini:active,
+  .np-mini:not(:disabled):active, .set-mode-btn:active {
     transform: none !important;
+    scale: none !important;
   }
+}
+
+/* 设置里选「关闭」：所有过渡与动画瞬间完成（只保留基础显示切换） */
+html[data-motion="off"] *,
+html[data-motion="off"] *::before,
+html[data-motion="off"] *::after {
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
 }

@@ -637,7 +637,7 @@ async function mainFlow() {
   const savedNow = diskSettings();
   check(S6, '导出成功提示路径并写出文件', !!exportMsg && (await cfgMsg()).indexOf(cleanPath) !== -1 && fs.existsSync(cleanPath), await cfgMsg());
   check(S6, '导出默认文件名/文档目录正确（json 过滤）', exportDialogCalls.length === 1 && exportDialogCalls[0].defaultPath === path.join(tmpRoot, 'workbench-settings-20261216-090507.json') && exportDialogCalls[0].filters[0].extensions.join(',') === 'json', JSON.stringify(exportDialogCalls[0]));
-  check(S6, '导出内容：kind/version/exportedAt/4 个设置键，不含项目/画布配色/dockOrder/layout', exportedObj.kind === 'workbench-settings' && exportedObj.version === 2 && !isNaN(Date.parse(exportedObj.exportedAt)) && JSON.stringify(Object.keys(exportedObj.settings)) === JSON.stringify(['appName', 'appearance', 'standardTrees', 'newProjectPreset']) && ['"projects"', '"mindmap"', '"dockOrder"', '"layout"'].every((k) => exportedText.indexOf(k) === -1), Object.keys(exportedObj.settings || {}).join(','));
+  check(S6, '导出内容：kind/version/exportedAt/5 个设置键（含动效），不含项目/画布配色/dockOrder/layout', exportedObj.kind === 'workbench-settings' && exportedObj.version === 2 && !isNaN(Date.parse(exportedObj.exportedAt)) && JSON.stringify(Object.keys(exportedObj.settings)) === JSON.stringify(['appName', 'appearance', 'motion', 'standardTrees', 'newProjectPreset']) && ['"projects"', '"mindmap"', '"dockOrder"', '"layout"'].every((k) => exportedText.indexOf(k) === -1), Object.keys(exportedObj.settings || {}).join(','));
   check(S6, '导出值来自已保存设置且可被严格解析回读', parsedBack.ok === true && exportedObj.settings.appName === savedNow.appName && exportedObj.settings.appName === '套用名称三' && JSON.stringify(exportedObj.settings.appearance) === JSON.stringify(savedNow.appearance) && exportedObj.settings.standardTrees.activeId === savedNow.standardTrees.activeId && JSON.stringify(exportedObj.settings.standardTrees.trees.map((t) => t.name)) === JSON.stringify(['Design', 'NewOne', 'Other']) && exportedObj.settings.newProjectPreset.sections[0].tags[0].path === 'o/g', parsedBack.error || '');
   saveDialogRes = { canceled: true };
   await click('.cfg-export');
@@ -669,7 +669,8 @@ async function mainFlow() {
   const badJson = makeFile('bad.json', '{not json');
   await importViaUi(badJson);
   const badJsonMsg = await waitFor(async () => (await cfgMsg()).indexOf('不是有效的 JSON') !== -1, 4000);
-  check(S6, '坏 JSON 整份拒绝并提示原因、数据不变', !!badJsonMsg && JSON.stringify(diskData()) === beforeBad && (await run("document.querySelectorAll('.wb-dialog').length")) === 0, await cfgMsg());
+  const badJsonClosed = await waitFor(async () => (await run("document.querySelectorAll('.wb-dialog').length")) === 0, 3000);
+  check(S6, '坏 JSON 整份拒绝并提示原因、数据不变', !!badJsonMsg && JSON.stringify(diskData()) === beforeBad && !!badJsonClosed, await cfgMsg());
   const badVersion = makeFile('bad-ver.json', Object.assign(importFileObj(JSON.parse(JSON.stringify(exportedObj.settings))), { version: 3 }));
   await importViaUi(badVersion);
   const badVerMsg = await waitFor(async () => (await cfgMsg()).indexOf('版本') !== -1, 4000);
@@ -715,7 +716,7 @@ async function mainFlow() {
   const guardButtons = await leaveGuardInfo();
   check(S7, '有未保存修改离开设置页弹三按钮守卫（继续编辑 / 不保存并离开 / 保存并离开）', !!leaveGuardShown && guardButtons.join(',') === '继续编辑,不保存并离开,保存并离开' && (await run("window.Workbench.kernel.active()")) === 'settings', JSON.stringify(guardButtons));
   await run("(function(){ var ds=[].slice.call(document.querySelectorAll('.wb-dialog')); var d=ds.filter(function(x){ return (x.querySelector('.wb-dialog-title')||{}).textContent === '离开设置页？'; })[0]; if(!d) return false; var b=[].slice.call(d.querySelectorAll('.wb-dialog-foot button')).filter(function(x){ return x.textContent.trim()==='继续编辑'; })[0]; if(!b) return false; b.click(); return true; })()");
-  await sleep(150);
+  await waitFor(async () => (await run("document.querySelectorAll('.wb-dialog').length")) === 0, 3000);
   const stayState = await run("(function(){ var i=document.querySelector('input.set-input:not(.is-num)'); return { active: window.Workbench.kernel.active(), val: i ? i.value : '', leaveDlg: [].slice.call(document.querySelectorAll('.wb-dialog-title')).filter(function(t){return t.textContent==='离开设置页？';}).length }; })()");
   check(S7, '点「继续编辑」留在设置页且草稿保留、守卫弹窗关闭', stayState.active === 'settings' && stayState.val === '未保存名称' && stayState.leaveDlg === 0, JSON.stringify(stayState));
   await run("window.Workbench.kernel.open('home')");

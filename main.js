@@ -21,9 +21,11 @@ const meetingOcr = require('./lib/meeting-ocr');
 const meetingWatch = require('./lib/meeting-watch').createMeetingWatch();
 const meetingHint = require('./lib/meeting-hint').createMeetingHint({ getWindow: () => mainWindow, showMain: showMainWindow, showBalloon: (o) => !!(trayMgr && trayMgr.showBalloon(o)) });
 const trayManager = require('./lib/tray-manager');
+const { shouldHideBall, shouldShowBall } = require('./lib/tray-visibility');
 const knowledgeManager = require('./lib/knowledge-manager');
 const knowledgeObsidian = require('./lib/knowledge-obsidian');
 const { createAssetManager } = require('./lib/asset-manager');
+const windowControls = require('./lib/window-controls');
 
 const APP_TITLE = '工作台';
 
@@ -69,7 +71,7 @@ function wrapNativeDialogs() {
           if (nativeDialogDepth === 0) {
             setTimeout(function () {
               if (isQuitting) return;
-              if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isFocused()) scheduleBallOnBlur();
+              if (mainWindow && !mainWindow.isDestroyed()) scheduleBallOnBlur();
             }, 60);
           }
         });
@@ -89,8 +91,7 @@ function cancelBallOnBlur() {
 /** 主窗口真正可见且非最小化时才收起悬浮球；任务栏关闭补发的迟到 focus/show 不误销毁球 */
 function hideBallIfMainShown(win) {
   if (!win || win.isDestroyed()) return;
-  if (typeof win.isVisible === 'function' && !win.isVisible()) return;
-  if (typeof win.isMinimized === 'function' && win.isMinimized()) return;
+  if (!shouldHideBall({ visible: win.isVisible(), minimized: win.isMinimized() })) return;
   cancelBallOnBlur();
   if (trayMgr) trayMgr.hideBall();
 }
@@ -103,8 +104,7 @@ function scheduleBallOnBlur() {
     blurBallTimer = null;
     if (isQuitting || nativeDialogDepth > 0 || !trayMgr) return;
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    if (typeof mainWindow.isVisible === 'function' && !mainWindow.isVisible()) return;
-    if (typeof mainWindow.isFocused === 'function' && mainWindow.isFocused()) return;
+    if (!shouldShowBall({ visible: mainWindow.isVisible(), minimized: mainWindow.isMinimized(), focused: mainWindow.isFocused() })) return;
     trayMgr.showBall();
   }, 180);
 }
@@ -147,9 +147,6 @@ function applyWindowTheme(win, p) {
   if (!win || win.isDestroyed() || !p) return;
   try {
     win.setBackgroundColor(p.bg);
-  } catch (_) {}
-  try {
-    if (typeof win.setTitleBarOverlay === 'function') win.setTitleBarOverlay({ color: p.overlay, symbolColor: p.symbol, height: 54 });
   } catch (_) {}
 }
 
@@ -198,6 +195,7 @@ function requestQuit() {
 }
 
 function registerIpc() {
+  windowControls.attach(ipcMain, function () { return mainWindow; });
   store = createStore.init(app);
   projectUpgrade.registerIpc(ipcMain);
   createAssetManager({ ipcMain, dataDir: store.dir, shell, getMainWindow: () => mainWindow });
@@ -344,8 +342,7 @@ function createWindow() {
     backgroundColor: tp ? tp.bg : '#f6f7f9',
     show: false,
     autoHideMenuBar: true,
-    titleBarStyle: 'hidden',
-    titleBarOverlay: { color: tp ? tp.overlay : '#ffffff', symbolColor: tp ? tp.symbol : '#5b6675', height: 54 },
+    frame: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -357,6 +354,7 @@ function createWindow() {
   });
 
   mainWindow = win;
+  windowControls.watch(win);
   win.removeMenu();
   win.setMenuBarVisibility(false);
 
@@ -389,6 +387,7 @@ function createWindow() {
   win.on('focus', () => {
     hideBallIfMainShown(win);
   });
+  win.on('restore', () => hideBallIfMainShown(win));
   win.on('blur', () => {
     if (isQuitting || ocrCaptureBusy) return;
     if (nativeDialogDepth > 0) return;

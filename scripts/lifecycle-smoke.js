@@ -310,7 +310,7 @@ app.whenReady().then(async () => {
     };
   })()`);
   check('首页 .mod-home 铺满：取消 1500px 限宽（右侧留 16px 边距）', layout.modMax === 'none' && layout.modRight >= layout.vw - 24 && layout.modRight <= layout.vw - 15, JSON.stringify({ max: layout.modMax, right: layout.modRight, vw: layout.vw }));
-  check('甘特图放大到底：卡片与左侧导航底边距页面底边 16px，滚动区占满剩余高度内部纵向滚动', Math.abs(layout.cardBottom - (layout.viewBottom - 16)) <= 2 && Math.abs(layout.navBottom - (layout.viewBottom - 16)) <= 2 && layout.scrollH > layout.vh * 0.55 && layout.clientH > layout.vh * 0.5 && layout.scrollHgt > layout.clientH + 100 && layout.navW <= 230 && layout.navW >= 180, JSON.stringify({ scrollH: layout.scrollH, clientH: layout.clientH, scrollHgt: layout.scrollHgt, cardBottom: layout.cardBottom, navBottom: layout.navBottom, viewBottom: layout.viewBottom, navW: layout.navW, vh: layout.vh }));
+  check('甘特图放大到底：左侧导航通高距页面底边 16px、甘特卡片下方为 220px 卡片区（再留 16px 底边），滚动区内部纵向滚动', Math.abs(layout.cardBottom - (layout.viewBottom - 252)) <= 2 && Math.abs(layout.navBottom - (layout.viewBottom - 16)) <= 2 && layout.scrollH > layout.vh * 0.4 && layout.clientH > layout.vh * 0.4 && layout.scrollHgt > layout.clientH + 100 && layout.navW <= 230 && layout.navW >= 180, JSON.stringify({ scrollH: layout.scrollH, clientH: layout.clientH, scrollHgt: layout.scrollHgt, cardBottom: layout.cardBottom, navBottom: layout.navBottom, viewBottom: layout.viewBottom, navW: layout.navW, vh: layout.vh }));
   const sticky = await run(`(function(){
     var scroll = document.querySelector('.lc-scroll');
     scroll.scrollTop = 260;
@@ -352,7 +352,7 @@ app.whenReady().then(async () => {
   await waitFor(async () => (await run('window.innerHeight')) < 700, 4000);
   await sleep(120);
   const shortWin = await run(`(function(){ var s = document.querySelector('.lc-scroll'); var cs = getComputedStyle(s); var v = document.querySelector('#view'); var cr = document.querySelector('.lc-card').getBoundingClientRect(); var vr = v.getBoundingClientRect(); return { vh: window.innerHeight, h: s.getBoundingClientRect().height, minH: cs.minHeight, maxH: cs.maxHeight, cardBottom: cr.bottom, viewBottom: vr.bottom, viewScrollTop: v.scrollTop, viewScrollH: v.scrollHeight, viewClientH: v.clientHeight }; })()`);
-  check('矮窗口下甘特滚动区保留最小可用高度（≥180px）不再压成一条缝，卡片底边保留 16px 间距', shortWin.h >= 180 && shortWin.minH === '180px' && shortWin.maxH === 'none' && Math.abs(shortWin.viewBottom - shortWin.cardBottom - 16) <= 2, JSON.stringify(shortWin));
+  check('矮窗口下甘特滚动区保留最小可用高度（≥180px）不再压成一条缝，卡片底边仍留在可视区内', shortWin.h >= 180 && shortWin.minH === '180px' && shortWin.maxH === 'none' && shortWin.cardBottom <= shortWin.viewBottom - 16, JSON.stringify(shortWin));
   win.setSize(1440, 900);
   await waitFor(async () => (await run('window.innerHeight')) > 780, 4000);
   await sleep(150);
@@ -537,9 +537,9 @@ app.whenReady().then(async () => {
   await resolveReschedule('记录');
   await waitFor(async () => itemDisk('ti_1').start === addDays(today, 3), 3000);
   const ti1AfterMove = itemDisk('ti_1');
-  await sleep(140);
+  const ti1Closed = await waitFor(async () => (await count('.wb-dialog')) === 0, 3000);
   check('拖交付物条中段 +3 天：先弹「记录此次改期？」确认，选记录后整体平移保留 14 天且写入改期记录、状态仍 todo', ti1Prompt === '记录此次改期？' && ti1Prev && ti1Prev.dragging === true && ti1Prev.left === '192px' && ti1Prev.width === '224px' && ti1Mid.start === today && ti1Mid.end === addDays(today, 13) && ti1AfterMove.start === addDays(today, 3) && ti1AfterMove.end === addDays(today, 16) && ti1AfterMove.status === 'todo' && ti1AfterMove.reschedules && ti1AfterMove.reschedules.length === 1 && ti1AfterMove.reschedules[0].fromStart === today && ti1AfterMove.reschedules[0].toStart === addDays(today, 3), JSON.stringify({ prompt: ti1Prompt, prev: ti1Prev, mid: ti1Mid.start, after: ti1AfterMove }));
-  check('交付物条拖动结束后紧随的状态点 click 被抑制（状态仍为 todo，不误切）', itemDisk('ti_1').status === 'todo' && (await run("document.querySelector('.lc-item-bar[data-item=\"ti_1\"]').style.left")) === '192px' && (await count('.wb-dialog')) === 0, itemDisk('ti_1').status);
+  check('交付物条拖动结束后紧随的状态点 click 被抑制（状态仍为 todo，不误切）', itemDisk('ti_1').status === 'todo' && (await run("document.querySelector('.lc-item-bar[data-item=\"ti_1\"]').style.left")) === '192px' && !!ti1Closed && (await count('.wb-dialog')) === 0, itemDisk('ti_1').status);
   await sleep(450);
 
   // 左端 +3 天
